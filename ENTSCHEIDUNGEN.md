@@ -2831,3 +2831,10 @@ Die Diagnose (E249) auf dem Server über 30 s zeigte:
   - `tagIn` nutzt EINEN gemeinsamen `Intl.DateTimeFormat`: 36× schneller, identische Ergebnisse (Test über ein Jahr in 37-min-Schritten und an beiden Sommerzeit-Wechseln). Das wirkt im ganzen Dorf.
   - `heute()` findet die erste Minute von heute per Halbierung statt mit `tagIn` je Minute.
 - Meine lokale Lastprobe hatte das nicht gezeigt: Dort war `tagIn` mit voller CPU und vollem ICU schnell genug. Die Messung auf dem Server war nötig.
+
+## E251 – Zweite Formatier-Bremse, Strom in der Diagnose (28.11.)
+
+Nach E250 zeigte die Diagnose:
+- 78 % Leerlauf (vorher 1 %).
+- 12 % der CPU lagen noch in `prozent`/`usd` der Bewertung. Dieselbe Ursache wie bei `tagIn`: `toLocaleString` baut je Aufruf einen Intl-Formatierer. Jetzt gibt es feste `Intl.NumberFormat` je Nachkommastellen.
+- 0 Echtzeit-Ticks in 30 s bei 12 Strom-Tokens. Damit sich klären lässt, ob Helius getrennt ist oder die MB-Tagesgrenze erreicht hat, zeigt `/diagnose` jetzt auch den Strom-Status (online, Abos, Ticks je Minute, MB heute/Grenze, Fehler).

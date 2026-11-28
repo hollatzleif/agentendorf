@@ -55,8 +55,11 @@ export function marktAus(s: Schnappschuss): Markt | null {
   return null;
 }
 
-const prozent = (n: number, d = 1) => `${n.toLocaleString('de-DE', { maximumFractionDigits: d })} %`;
-const usd = (n: number) => `$${n >= 1000 ? `${(n / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 })}k` : Math.round(n)}`;
+// E251: feste Formatierer – toLocaleString baut je Aufruf einen neuen Intl-Formatierer (laut Diagnose 12 % der CPU im Takt)
+const ZAHL_DE = [0, 1, 2, 3].map((d) => new Intl.NumberFormat('de-DE', { maximumFractionDigits: d }));
+const zahlDe = (n: number, d: number) => (ZAHL_DE[d] ?? new Intl.NumberFormat('de-DE', { maximumFractionDigits: d })).format(n);
+const prozent = (n: number, d = 1) => `${zahlDe(n, d)} %`;
+const usd = (n: number) => `$${n >= 1000 ? `${zahlDe(n / 1000, 1)}k` : Math.round(n)}`;
 
 /** Prüfmodule, die aus den Daten einer Beobachtung ein Signal machen (Rug, Dev, Bundle, Holder, Volumen, Sniper) */
 export function pruefen(e: KryptoEinstellung, t: TokenInfo, s: Schnappschuss, rug: RugBericht | null, jetzt: number, echtzeit?: Echtzeit60 | null): Signal[] {

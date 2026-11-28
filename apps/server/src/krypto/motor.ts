@@ -723,6 +723,8 @@ export class Kryptowerk {
       positionenGesamt: (this.o.db.prepare('SELECT COUNT(*) AS n FROM positionen').get() as { n: number }).n,
       laufendeBots: this.laufendeBots().length,
       speicherMb: Math.round(process.memoryUsage().heapUsed / 1e6),
+      // E251: Echtzeit-Strom (Helius) – online, Abos, MB heute/Grenze, Fehler
+      echtzeit: this.o.strom ? JSON.stringify(this.o.strom.status()) : 'aus',
     };
   }
 
