@@ -1923,8 +1923,16 @@ export class Kryptowerk {
     const tag = tagIn(jetzt);
     const b = this.botZeile(botId);
     const reihe = this.o.db.prepare('SELECT zeit, wert FROM equity WHERE bot_id = ? AND zeit >= ? ORDER BY zeit').all(botId, Math.max(jetzt - 26 * 3_600_000, Math.floor(this.seit(b) / MINUTE) * MINUTE)) as { zeit: number; wert: number }[];
-    const ab = reihe.find((r) => tagIn(r.zeit) === tag);
-    const vorher = [...reihe].reverse().find((r) => tagIn(r.zeit) !== tag);
+    // E250: Reihe ist nach Zeit sortiert und der Tag wächst mit → erste Minute von heute per Halbierung (statt tagIn je Minute)
+    let lo = 0;
+    let hi = reihe.length;
+    while (lo < hi) {
+      const mitte = (lo + hi) >> 1;
+      if (tagIn(reihe[mitte]!.zeit) < tag) lo = mitte + 1;
+      else hi = mitte;
+    }
+    const ab = lo < reihe.length && tagIn(reihe[lo]!.zeit) === tag ? reihe[lo] : undefined;
+    const vorher = lo > 0 ? reihe[lo - 1] : undefined;
     const basis = vorher?.wert ?? ab?.wert ?? (b.live_json ? this.startSol(b) : e.startkapitalSol);
     // E235: Nachschüsse nach dem Basiswert sind kein Gewinn des Tages (Minutenwert kann einen Nachschuss derselben Minute schon enthalten)
     const basisZeit = vorher?.zeit ?? ab?.zeit ?? this.seit(b);

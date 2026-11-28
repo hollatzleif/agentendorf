@@ -2820,3 +2820,14 @@ Nach E248 antwortete das Kryptowerk immer noch erst nach 24–30 s. Der Index ha
   - CPU-Profil über den eingebauten Inspector (in-process, kein offener Port): Eigenzeit je Funktion und je Datei.
 - **Aufruf auf dem Server:** `docker exec dorf-kryptowerk-1 node -e …` (Befehl siehe Chat).
 - Danach wird gezielt das behoben, was das Profil zeigt.
+
+## E250 – Der echte Hänger: `tagIn` (28.11.)
+
+Die Diagnose (E249) auf dem Server über 30 s zeigte:
+- Der Takt rechnete 29,5 von 30 s, Leerlauf 1 %.
+- **60 % der Zeit lagen in `tagIn`**, dem Wiener Kalendertag eines Zeitpunkts. Das Muster-Training lief nebenbei, war aber nicht der Engpass.
+- Ursache: `heute()` (Gewinn des Tages, für das Risk-Gate) rief `tagIn` für jede Equity-Minute der letzten 26 h auf, also bis zu 1 560 Mal. Das passierte über `lage()` je Strom-Token, je Bot und je Takt. Und `tagIn` baute mit `toLocaleDateString` bei jedem Aufruf einen neuen Intl-Formatierer.
+- **Fix:**
+  - `tagIn` nutzt EINEN gemeinsamen `Intl.DateTimeFormat`: 36× schneller, identische Ergebnisse (Test über ein Jahr in 37-min-Schritten und an beiden Sommerzeit-Wechseln). Das wirkt im ganzen Dorf.
+  - `heute()` findet die erste Minute von heute per Halbierung statt mit `tagIn` je Minute.
+- Meine lokale Lastprobe hatte das nicht gezeigt: Dort war `tagIn` mit voller CPU und vollem ICU schnell genug. Die Messung auf dem Server war nötig.

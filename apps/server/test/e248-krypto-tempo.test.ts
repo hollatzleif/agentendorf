@@ -55,3 +55,20 @@ describe('Diagnose im Kryptowerk (E249)', () => {
     await app.close();
   }, 20_000);
 });
+
+describe('tagIn schnell und gleich (E250)', () => {
+  it('ein Formatierer für alle Aufrufe – gleiche Tage wie toLocaleDateString, auch an Sommerzeit-Wechseln', async () => {
+    const { tagIn, ZONE_WIEN } = await import('../src/zeit.js');
+    for (let t = Date.UTC(2026, 0, 1); t < Date.UTC(2027, 0, 1); t += 37 * 60_000) {
+      expect(tagIn(t)).toBe(new Date(t).toLocaleDateString('sv-SE', { timeZone: ZONE_WIEN }));
+    }
+    // Umstellung 29.03.2026 02:00 MEZ → MESZ, 25.10.2026 03:00 MESZ → MEZ: Mitternacht in Wien
+    expect(tagIn(Date.UTC(2026, 2, 28, 22, 59))).toBe('2026-03-28');
+    expect(tagIn(Date.UTC(2026, 2, 28, 23, 0))).toBe('2026-03-29');
+    expect(tagIn(Date.UTC(2026, 9, 24, 21, 59))).toBe('2026-10-24');
+    expect(tagIn(Date.UTC(2026, 9, 24, 22, 0))).toBe('2026-10-25');
+    const t0 = performance.now();
+    for (let i = 0; i < 50_000; i++) tagIn(i * 1e6);
+    expect(performance.now() - t0).toBeLessThan(1000);
+  });
+});

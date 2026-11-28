@@ -4,8 +4,10 @@
  */
 export const ZONE_WIEN = 'Europe/Vienna';
 
-/** Kalendertag (JJJJ-MM-TT) in Wien */
-export const tagIn = (ms: number) => new Date(ms).toLocaleDateString('sv-SE', { timeZone: ZONE_WIEN });
+/** Kalendertag (JJJJ-MM-TT) in Wien. E250: EIN Formatierer für alle Aufrufe – `toLocaleDateString` baute bei jedem Aufruf einen
+ *  neuen Intl-Formatierer; im Kryptowerk (je Equity-Minute, je Token, je Takt) waren das 60 % der Rechenzeit. */
+const TAG_WIEN = new Intl.DateTimeFormat('sv-SE', { timeZone: ZONE_WIEN, year: 'numeric', month: '2-digit', day: '2-digit' });
+export const tagIn = (ms: number) => TAG_WIEN.format(ms);
 
 /** Kalendertag + n Tage (reines Datumsrechnen, ohne Uhrzeit) */
 export const tagPlus = (tag: string, n: number) => {
