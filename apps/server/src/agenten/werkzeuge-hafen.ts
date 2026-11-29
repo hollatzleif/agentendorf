@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { KRYPTO_MUSTER_MODELLE, KRYPTO_RL_STANDARD, KRYPTO_STANDARD, type KryptoBacktest, type KryptoBot, type KryptoEinstellung, type KryptoKennzahlen, type KryptoMusterKonsole, type KryptoMusterModellInfo, type KryptoMusterStatus, type KryptoTerminal, type KryptoUebersicht } from '@dorf/shared';
+import { KRYPTO_BANDIT_STANDARD, KRYPTO_MUSTER_MODELLE, KRYPTO_RL_STANDARD, KRYPTO_STANDARD, KRYPTO_VORLAGEN, type KryptoWerft, type KryptoBacktest, type KryptoBot, type KryptoEinstellung, type KryptoKennzahlen, type KryptoMusterKonsole, type KryptoMusterModellInfo, type KryptoMusterStatus, type KryptoTerminal, type KryptoUebersicht } from '@dorf/shared';
 import type { DB } from '../db.js';
 import { DorfFehler } from '../fehler.js';
 import type { Hafen } from '../krypto-dorf.js';
@@ -28,7 +28,9 @@ export const HAFEN_FLOTTE_MAX = 20;
 const AGENTENBOTS = 'hafen_agentenbots';
 
 const EINSTELLUNG_BESCHREIBUNG =
-  'Teil-Einstellung – nur was vom Standard (anlegen) bzw. vom jetzigen Stand (ändern) abweicht. Felder: name (≤ 40), avatar (ein Emoji), art ("regeln" | "prompt" | "rl"), prompt (Strategie in Worten, ≤ 4000, nur art prompt), startkapitalSol (Paper-Spielgeld, Standard 10), minSicherheit (0–1, Prompt-Bots), regeln: {minPunkte 0–100, musterGewicht 0–30 (so viele Punkte darf der Rat des Muster-Modells beisteuern; 0 = nur anzeigen, Standard; > 0 heißt auch: sieht der aktive Absturz-Erkenner ≥ 70 %, verkauft auch ein Regel-/Prompt-Bot sofort), alarm: {anstiegProzent, fallProzent} (E237, Standard 15/10: Alarm der Kursvorhersage – 🚀 bei erwartetem Anstieg ≥ anstiegProzent in 2 min (oder Pump-Erkenner), 💥 bei erwartetem Fall ≥ fallProzent (oder Absturz-Erkenner); wirkt bei RL-Bots immer, bei Regel-/Prompt-Bots nur mit musterGewicht > 0: 🚀 kauft auch unter minPunkte bzw. ohne LLM-Zustimmung – Rug-/Dev-/Bundle-Sperren, Filter und Risk-Gate gelten weiter; 💥 verkauft eine gehaltene Position sofort, auch live, und kauft nie)}, rl: {minSicherheit 0–1 (Kauf erst ab dieser Wahrscheinlichkeit des Muster-Modells – oder bei Pump-Signal ≥ 0,3), erkunden 0–0,3 (Anteil zufälliger Handlungen zum Lernen), nachschuss true/false (frisches Paper-Spielgeld nach Pleite – zählt nie als Gewinn), maxAbsturz 0–1 (kein Kauf, wenn der Absturz-Erkenner mindestens so viel sieht; Standard 0,35; gehalten ab 0,7 immer sofort raus)} – nur art rl, RL-Bots handeln nur Paper, filter: {maxRugScore, keineGefahr, minVolumenUsdM5, minKaeufeM5, minKaufVerhaeltnis, minAlterSek, maxAlterSek, minMarketCapUsd, maxMarketCapUsd, maxDevProzent, maxDevTokens24h (andere Tokens desselben Erstellers in 24 h), minEchtzeitKaufVerhaeltnis (Käufe÷Verkäufe der letzten 60 s aus dem Echtzeit-Strom, 0 = aus), maxTopHalterProzent, minLiquiditaetSol}, limits: {einsatzProTradeSol, positionProzent, maxTagesverlustSol, maxOffen, maxLlmProTag}, ausstieg: {takeProfit: [{beiProzent, verkaufProzent}] (ersetzt die ganze Liste), stopLossProzent, trailingProzent, maxHaltMinuten, notausEinzelverkaufProzent (sofort raus, wenn EIN Verkauf die Liquidität um so viel % senkt, 0 = aus)}, simulation: {verzoegerungMs ≥ 300, prioritaetSol, fehlschlagProzent, portalGebuehrProzent}, slippageProzent. Unterobjekte werden Feld für Feld zusammengeführt.';
+  'Teil-Einstellung – nur was vom Standard (anlegen) bzw. vom jetzigen Stand (ändern) abweicht. Felder: name (≤ 40), avatar (ein Emoji), art ("regeln" | "prompt" | "rl"), prompt (Strategie in Worten, ≤ 4000, nur art prompt), startkapitalSol (Paper-Spielgeld, Standard 10), minSicherheit (0–1, Prompt-Bots), regeln: {minPunkte 0–100, musterGewicht 0–30 (so viele Punkte darf der Rat des Muster-Modells beisteuern; 0 = nur anzeigen, Standard; > 0 heißt auch: sieht der aktive Absturz-Erkenner ≥ 70 %, verkauft auch ein Regel-/Prompt-Bot sofort), alarm: {anstiegProzent, fallProzent} (E237, Standard 15/10: Alarm der Kursvorhersage – 🚀 bei erwartetem Anstieg ≥ anstiegProzent in 2 min (oder Pump-Erkenner), 💥 bei erwartetem Fall ≥ fallProzent (oder Absturz-Erkenner); wirkt bei RL-Bots immer, bei Regel-/Prompt-Bots nur mit musterGewicht > 0: 🚀 kauft auch unter minPunkte bzw. ohne LLM-Zustimmung – Rug-/Dev-/Bundle-Sperren, Filter und Risk-Gate gelten weiter; 💥 verkauft eine gehaltene Position sofort, auch live, und kauft nie)}, rl: {minSicherheit 0–1 (Kauf erst ab dieser Wahrscheinlichkeit des Muster-Modells – oder bei Pump-Signal ≥ 0,3), erkunden 0–0,3 (Anteil zufälliger Handlungen zum Lernen), nachschuss true/false (frisches Paper-Spielgeld nach Pleite – zählt nie als Gewinn), maxAbsturz 0–1 (kein Kauf, wenn der Absturz-Erkenner mindestens so viel sieht; Standard 0,35; gehalten ab 0,7 immer sofort raus)} – nur art rl, RL-Bots handeln nur Paper, filter: {maxRugScore, keineGefahr, minVolumenUsdM5, minKaeufeM5, minKaufVerhaeltnis, minAlterSek, maxAlterSek, minMarketCapUsd, maxMarketCapUsd, maxDevProzent, maxDevTokens24h (andere Tokens desselben Erstellers in 24 h), minEchtzeitKaufVerhaeltnis (Käufe÷Verkäufe der letzten 60 s aus dem Echtzeit-Strom, 0 = aus), maxTopHalterProzent, minLiquiditaetSol}, limits: {einsatzProTradeSol, positionProzent, maxTagesverlustSol, maxOffen, maxLlmProTag}, ausstieg: {takeProfit: [{beiProzent, verkaufProzent}] (ersetzt die ganze Liste), stopLossProzent, trailingProzent, maxHaltMinuten, notausEinzelverkaufProzent (sofort raus, wenn EIN Verkauf die Liquidität um so viel % senkt, 0 = aus)}, simulation: {verzoegerungMs ≥ 300, prioritaetSol, fehlschlagProzent, portalGebuehrProzent}, slippageProzent. Unterobjekte werden Feld für Feld zusammengeführt. ' +
+  'E252 Werft-Bausteine (für Regel-, Prompt- und Lern-Bots; verschachtelte Objekte immer vollständig angeben): filter.kurveMinProzent/kurveMaxProzent (Füllstand der Bonding Curve 0–100 %, nur Tokens dazwischen; 0/100 = aus – z. B. 60/95 für Tokens kurz vor dem Abschluss), regeln.schwarm: {an, minBots 1–20, minuten 1–240, pflicht} (je ANDERER Bot der Flotte, der den Token in den letzten minuten gekauft hat, +10 Punkte bis 30; pflicht = kein Kauf darunter), ausstieg.volatil: {an, slFaktor 0,5–10, tpFaktor 0,5–20} (Stopp und Trailing = slFaktor × Schwankung der letzten 2 min, erste Take-Profit-Stufe bei tpFaktor × Schwankung, beim Kauf festgehalten), ausstieg.zeitStopp: {minuten (0 = aus), minPlusProzent} (raus, wenn nach so vielen Minuten das Plus darunter liegt). ' +
+  'art "bandit" = Lern-Bot: bandit: {arme: [{name (eindeutig, ≤ 24), minPunkte, takeProfit: [{beiProzent, verkaufProzent}], stopLossProzent, trailingProzent, maxHaltMinuten}] (2–10 Varianten), vorwissen 1–20 (Standard 3)} – zieht je Kandidat per Thompson Sampling eine Variante, kauft ab deren minPunkte mit deren Ausstiegen und lernt aus jedem geschlossenen Trade die Rendite nach Gebühren (gute Varianten werden öfter gezogen). Ohne bandit gelten 6 Standard-Varianten. Statt alles selbst zu bauen: hafen_bot_anlegen mit vorlage (siehe hafen_vorlagen).';
 
 export const HAFEN_DEFINITIONEN: Record<HafenWerkzeug, Omit<WerkzeugDefinition, 'name'> & { name: HafenWerkzeug }> = {
   hafen_uebersicht: {
@@ -51,16 +53,38 @@ export const HAFEN_DEFINITIONEN: Record<HafenWerkzeug, Omit<WerkzeugDefinition, 
       additionalProperties: false,
     },
   },
+  hafen_vorlagen: {
+    name: 'hafen_vorlagen',
+    description:
+      'E252: Die Vorlagen der Werft (Abschluss-Jäger, Schwarm-Folger, Volatil-Momentum, Bandit-Lerner …) mit Idee und den wichtigsten Einstellungen – Grundlage für hafen_bot_anlegen {vorlage, einstellung}. Dazu die 6 Standard-Varianten des Lern-Bots. Nur lesen.',
+    input_schema: { type: 'object', properties: {}, required: [], additionalProperties: false },
+  },
+  hafen_lernbot: {
+    name: 'hafen_lernbot',
+    description:
+      'E252: Lern-Bot (art "bandit") – aktion "lesen": je Variante Trades, mittlere Rendite nach Gebühren, Unsicherheit, Ziehungen und Wahrscheinlichkeit, die beste zu sein; "vortrainieren": Backtest über die Aufzeichnungen (optional stunden) mit denselben Varianten – der Lernstand wird danach in den Bot übernommen (ersetzt den bisherigen; Ergebnis mit hafen_backtest {id}); "zuruecksetzen": Lernstand löschen, er lernt von vorn (nicht zurücknehmbar – z. B. nach geänderten Varianten). Nur Paper-Bots.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        bot: { type: 'string', description: 'Kennung oder Name eines Lern-Bots' },
+        aktion: { type: 'string', enum: ['lesen', 'vortrainieren', 'zuruecksetzen'] },
+        stunden: { type: 'number', description: 'nur vortrainieren: Zeitraum in Stunden zurück (0,2–720; Standard alle Aufzeichnungen)' },
+      },
+      required: ['bot', 'aktion'],
+      additionalProperties: false,
+    },
+  },
   hafen_bot_anlegen: {
     name: 'hafen_bot_anlegen',
-    description: `Neuen Bot anlegen – IMMER im Paper Trading (Spielgeld, echte Marktdaten, Gebühren/Slippage/Verzögerung simuliert). Er läuft sofort (starten: false = pausiert). Leif bekommt „Rückgängig“. Prompt-Bots kosten LLM-Geld (höchstens 0,50 $ je Bot und Tag). Agenten haben höchstens ${HAFEN_AGENT_MAX_BOTS} eigene Regel-/Prompt-Bots, davon höchstens ${HAFEN_AGENT_MAX_PROMPT} Prompt-Bots, dazu einen eigenen Platz für ${HAFEN_AGENT_MAX_RL} RL-Bot (art "rl": handelt nach Muster-Modell + RL-Agent, zählt nicht zu den ${HAFEN_AGENT_MAX_BOTS}). Die ganze Flotte hat höchstens ${HAFEN_FLOTTE_MAX} Bots.`,
+    description: `Neuen Bot anlegen – optional aus einer Vorlage (vorlage: Schlüssel aus hafen_vorlagen, einstellung legt sich darüber) – IMMER im Paper Trading (Spielgeld, echte Marktdaten, Gebühren/Slippage/Verzögerung simuliert). Er läuft sofort (starten: false = pausiert). Leif bekommt „Rückgängig“. Prompt-Bots kosten LLM-Geld (höchstens 0,50 $ je Bot und Tag). Agenten haben höchstens ${HAFEN_AGENT_MAX_BOTS} eigene Regel-/Prompt-Bots, davon höchstens ${HAFEN_AGENT_MAX_PROMPT} Prompt-Bots, dazu einen eigenen Platz für ${HAFEN_AGENT_MAX_RL} RL-Bot (art "rl": handelt nach Muster-Modell + RL-Agent, zählt nicht zu den ${HAFEN_AGENT_MAX_BOTS}). Die ganze Flotte hat höchstens ${HAFEN_FLOTTE_MAX} Bots.`,
     input_schema: {
       type: 'object',
       properties: {
         einstellung: { type: 'object', description: EINSTELLUNG_BESCHREIBUNG },
+        vorlage: { type: 'string', description: `E252: Vorlage als Grundlage (${KRYPTO_VORLAGEN.map((v) => v.schluessel).join(', ')})` },
         starten: { type: 'boolean', description: 'Sofort laufen lassen (Standard: ja)' },
       },
-      required: ['einstellung'],
+      required: [],
       additionalProperties: false,
     },
   },
@@ -91,7 +115,7 @@ export const HAFEN_DEFINITIONEN: Record<HafenWerkzeug, Omit<WerkzeugDefinition, 
   hafen_backtest: {
     name: 'hafen_backtest',
     description:
-      'Backtest einer REGEL-Strategie über die aufgezeichneten Marktdaten (dieselbe Maschine wie Paper; Prompt-Bots gehen nicht). Starten: bot (dessen Einstellung) und/oder einstellung (Teil-Einstellung, wird darüber gelegt), optional stunden (wie weit zurück). Ergebnis abfragen: nur id angeben (Backtests dauern Sekunden bis Minuten). Ohne alles: Liste der letzten Backtests und Datenbereich.',
+      'Backtest einer REGEL- oder LERN-Strategie (art regeln/bandit) über die aufgezeichneten Marktdaten (dieselbe Maschine wie Paper; Prompt-Bots gehen nicht; Lern-Bots zeigen danach den Lernstand je Variante). Starten: bot (dessen Einstellung) und/oder einstellung (Teil-Einstellung, wird darüber gelegt), optional stunden (wie weit zurück). Ergebnis abfragen: nur id angeben (Backtests dauern Sekunden bis Minuten). Ohne alles: Liste der letzten Backtests und Datenbereich.',
     input_schema: {
       type: 'object',
       properties: {
@@ -140,7 +164,7 @@ export interface HafenUmgebung {
 }
 
 const Teil = z.record(z.string(), z.unknown());
-const UNTER = ['filter', 'regeln', 'limits', 'ausstieg', 'simulation', 'rl'] as const;
+const UNTER = ['filter', 'regeln', 'limits', 'ausstieg', 'simulation', 'rl', 'bandit'] as const;
 
 /** Teil-Einstellung über eine vollständige legen – Unterobjekte Feld für Feld, takeProfit als ganze Liste */
 export function einstellungZusammenfuehren(basis: KryptoEinstellung, teil: Record<string, unknown>): Record<string, unknown> {
@@ -189,7 +213,16 @@ function botZeile(b: KryptoBot, eigene: string[] = []) {
 }
 
 function artText(art: KryptoEinstellung['art']) {
-  return art === 'prompt' ? 'Prompt' : art === 'rl' ? 'RL (Muster-Modell)' : 'Regeln';
+  return art === 'prompt' ? 'Prompt' : art === 'rl' ? 'RL (Muster-Modell)' : art === 'bandit' ? 'Lern-Bot (Bandit)' : 'Regeln';
+}
+
+/** E252: Lernstand eines Lern-Bots als Text */
+function lernstandText(b: NonNullable<KryptoWerft['bandit']>) {
+  const kopf = `Lernstand: ${b.trades} geschlossene Trades, Vorwissen ${b.vorwissen} (Rendite je Trade nach Gebühren, Mittel zur 0 gezogen):`;
+  const zeilen = [...b.arme]
+    .sort((x, y) => y.besteWahrscheinlichkeit - x.besteWahrscheinlichkeit)
+    .map((a) => `- ${a.name} (ab ${a.minPunkte} Punkten · ${a.profil}): ${a.n} Trades · Mittel ${pz(a.mittelProzent)} ± ${a.streuungProzent.toFixed(1)} · ${a.ziehungen} Käufe · P(beste) ${Math.round(a.besteWahrscheinlichkeit * 100)} %`);
+  return [kopf, ...zeilen].join('\n');
 }
 
 const z3 = (x: number) => x.toFixed(3).replace('.', ',');
@@ -304,7 +337,8 @@ function backtestText(j: KryptoBacktest) {
     ? `\nAbdeckung: ${a.tokens} Tokens · mit Kurs ${a.mitKurs} · mit RugCheck ${a.mitRug} · mit Echtzeit-Ticks ${a.mitStrom}${a.kursAbstandSek != null ? ` · Kurse alle ~${Math.round(a.kursAbstandSek)} s` : ''} · Käufe mit Ticks ${a.kaeufeMitStrom}${a.kaeufeVerfallen ? ` · ${a.kaeufeVerfallen} Käufe verfallen (kein Kurs nach der Verzögerung)` : ''}${a.datenende ? ` · Datenende: ${a.datenende} Position(en) zum letzten Kurs geschlossen` : ''}`
     : '';
   const hinweise = r.hinweise?.length ? `\n${r.hinweise.map((h) => `⚠ ${h}`).join('\n')}` : '';
-  return `${kopf}\n${kennzahlenText(r.kennzahlen)}\nEntscheidungen: ${r.entscheidungen.buy} buy, ${r.entscheidungen.hold} hold, ${r.entscheidungen.block} block${abdeckung}${hinweise}\nHinweis: Vergangenheit ist kein Versprechen – Aufzeichnungen decken nur ab, was das Kryptowerk beobachtet hat.`;
+  const lern = r.bandit ? `\n${lernstandText(r.bandit)}` : '';
+  return `${kopf}\n${kennzahlenText(r.kennzahlen)}\nEntscheidungen: ${r.entscheidungen.buy} buy, ${r.entscheidungen.hold} hold, ${r.entscheidungen.block} block${abdeckung}${hinweise}${lern}\nHinweis: Vergangenheit ist kein Versprechen – Aufzeichnungen decken nur ab, was das Kryptowerk beobachtet hat.`;
 }
 
 export async function hafenAufrufen(name: HafenWerkzeug, eingabe: unknown, u: HafenUmgebung): Promise<WerkzeugAufrufErgebnis> {
@@ -336,7 +370,8 @@ export async function hafenAufrufen(name: HafenWerkzeug, eingabe: unknown, u: Ha
       );
       const entscheidungen = t.entscheidungen.slice(0, e.anzahl).map((x) => `- ${zeit(x.zeit)} ${x.aktion} ${x.symbol}${x.sicherheit != null ? ` (${x.sicherheit.toFixed(2)})` : ''} [${x.quelle}] ${x.grund}`);
       u.fremd(); // Token-Namen, Symbole und LLM-Gründe stammen aus fremden Quellen
-      const text = `${botZeile(b)}\nEinstellung:\n${JSON.stringify(b.einstellung, null, 1)}\n\n${fremdinhaltHuelle(
+      const werft = t.werft ? `\nWerft: ${t.werft.bausteine.join(' · ') || 'keine Bausteine'}${t.werft.bandit ? `\n${lernstandText(t.werft.bandit)}` : ''}${t.werft.positionen.length ? `\nProfile offener Positionen: ${t.werft.positionen.map((p) => `${p.symbol}${p.variante ? ` [${p.variante}]` : ''} SL −${p.stopProzent} % · TP +${p.tpProzent.join('/+') || '–'} %${p.sigmaProzent != null ? ` · σ ${p.sigmaProzent} %` : ''}${p.kurveProzent != null ? ` · Kurve ${Math.round(p.kurveProzent)} %` : ''}`).join('; ')}` : ''}` : '';
+      const text = `${botZeile(b)}${werft}\nEinstellung:\n${JSON.stringify(b.einstellung, null, 1)}\n\n${fremdinhaltHuelle(
         'hafen',
         `Offene Positionen:\n${positionen.join('\n') || '(keine)'}\n\nLetzte Trades:\n${trades.join('\n') || '(keine)'}\n\nLetzte Entscheidungen:\n${entscheidungen.join('\n') || '(keine)'}`,
       )}`;
@@ -344,12 +379,18 @@ export async function hafenAufrufen(name: HafenWerkzeug, eingabe: unknown, u: Ha
       return { ok: true, text };
     }
     case 'hafen_bot_anlegen': {
-      const e = z.object({ einstellung: Teil, starten: z.boolean().default(true) }).parse(eingabe);
+      const e = z.object({ einstellung: Teil.default({}), vorlage: z.string().max(40).optional(), starten: z.boolean().default(true) }).parse(eingabe);
+      const vorlage = e.vorlage ? KRYPTO_VORLAGEN.find((v) => v.schluessel === e.vorlage) : undefined;
+      if (e.vorlage && !vorlage) {
+        const t = `Keine Vorlage „${e.vorlage}“. Vorlagen: ${KRYPTO_VORLAGEN.map((v) => v.schluessel).join(', ')}.`;
+        u.log(name, eingabe, t, false);
+        return { ok: false, text: t };
+      }
       const f = await flotte();
       const eigene = f.bots.filter((b) => agentenBots(u.db).includes(b.id));
       const eigeneOhneRl = eigene.filter((b) => b.einstellung.art !== 'rl'); // E237: der RL-Bot hat einen eigenen Platz
       if ('modus' in e.einstellung) delete e.einstellung.modus; // es gibt nur Paper
-      const einstellung = einstellungZusammenfuehren(KRYPTO_STANDARD, e.einstellung);
+      const einstellung = einstellungZusammenfuehren(vorlage ? vorlage.einstellung(KRYPTO_STANDARD) : KRYPTO_STANDARD, e.einstellung);
       if (einstellung.art === 'rl') einstellung.rl = { ...KRYPTO_RL_STANDARD, ...((e.einstellung.rl as object | undefined) ?? {}) };
       const grenze =
         f.bots.length >= HAFEN_FLOTTE_MAX
@@ -372,7 +413,7 @@ export async function hafenAufrufen(name: HafenWerkzeug, eingabe: unknown, u: Ha
       if (!e.starten && b.status === 'laeuft') status = (await h.anfrage<KryptoBot>('POST', `/bots/${b.id}/status`, { status: 'pausiert' })).status;
       await u.merken('hafen_bot_angelegt', `Hafen: Paper-Bot „${b.einstellung.name}“ angelegt`, { id: b.id, name: b.einstellung.name });
       const text = `${b.einstellung.avatar} ${b.einstellung.name} angelegt (Kennung ${b.id}) – Paper Trading, ${status === 'laeuft' ? 'läuft' : status}. Leif kann es zurücknehmen.${f.notaus ? ' Achtung: Not-Aus ist aktiv – der Bot handelt erst, wenn Leif ihn aufhebt.' : ''}`;
-      u.log(name, { name: b.einstellung.name, art: b.einstellung.art }, text, true, undefined, 'geschrieben');
+      u.log(name, { name: b.einstellung.name, art: b.einstellung.art, ...(e.vorlage ? { vorlage: e.vorlage } : {}) }, text, true, undefined, 'geschrieben');
       return { ok: true, text };
     }
     case 'hafen_bot_aendern': {
@@ -434,7 +475,7 @@ export async function hafenAufrufen(name: HafenWerkzeug, eingabe: unknown, u: Ha
       if (einstellung.art === 'prompt' || einstellung.art === 'rl') {
         const t =
           einstellung.art === 'rl'
-            ? 'Backtests gibt es nur für Regel-Bots – den RL-Bot prüft das Training selbst im Zeitraffer (hafen_muster). Setze einstellung.art = "regeln" für einen Backtest.'
+            ? 'Backtests gibt es nur für Regel- und Lern-Bots – den RL-Bot prüft das Training selbst im Zeitraffer (hafen_muster). Setze einstellung.art = "regeln" für einen Backtest.'
             : 'Backtests gibt es nur für Regel-Bots (ein LLM über Tausende alte Tokens wäre teuer und nicht wiederholbar). Setze einstellung.art = "regeln" und passende Filter/Punkte.';
         u.log(name, eingabe, t, false);
         return { ok: false, text: t };
@@ -484,6 +525,54 @@ export async function hafenAufrufen(name: HafenWerkzeug, eingabe: unknown, u: Ha
       const m = await h.anfrage<KryptoMusterStatus>('GET', '/muster');
       u.log(name, eingabe, m.modell ? `v${m.modell.version} ${m.modell.aktiv ? 'aktiv' : 'inaktiv'}` : 'kein Modell', true, undefined, 'gelesen');
       return { ok: true, text: musterText(m) };
+    }
+    case 'hafen_vorlagen': {
+      const text = [
+        'Vorlagen der Werft (hafen_bot_anlegen {vorlage: "<schlüssel>", einstellung: {…Abweichungen}}):',
+        ...KRYPTO_VORLAGEN.map((v) => {
+          const x = v.einstellung(KRYPTO_STANDARD);
+          const bau = [
+            x.filter.kurveMinProzent || (x.filter.kurveMaxProzent ?? 100) < 100 ? `Kurve ${x.filter.kurveMinProzent ?? 0}–${x.filter.kurveMaxProzent ?? 100} %` : null,
+            x.regeln.schwarm?.an ? `Schwarm ≥ ${x.regeln.schwarm.minBots} in ${x.regeln.schwarm.minuten} min${x.regeln.schwarm.pflicht ? ' (Pflicht)' : ''}` : null,
+            x.ausstieg.volatil?.an ? `Stopp ${x.ausstieg.volatil.slFaktor}σ / TP ${x.ausstieg.volatil.tpFaktor}σ` : null,
+            x.ausstieg.zeitStopp?.minuten ? `Zeit-Stopp ${x.ausstieg.zeitStopp.minuten} min < ${x.ausstieg.zeitStopp.minPlusProzent} %` : null,
+            x.art === 'bandit' ? `${x.bandit?.arme.length ?? 0} Varianten (Lern-Bot)` : `ab ${x.regeln.minPunkte} Punkten`,
+          ].filter(Boolean);
+          return `- ${v.avatar} ${v.name} [${v.schluessel}] – ${v.kurz}\n  Idee: ${v.idee}\n  Bausteine: ${bau.join(' · ')} · TP +${x.ausstieg.takeProfit.map((t) => t.beiProzent).join('/+')} % · SL −${x.ausstieg.stopLossProzent} % · ≤ ${x.ausstieg.maxHaltMinuten} min`;
+        }),
+        '',
+        'Standard-Varianten des Lern-Bots (bandit.arme):',
+        ...KRYPTO_BANDIT_STANDARD.arme.map((a) => `- ${a.name}: ab ${a.minPunkte} Punkten · TP +${a.takeProfit.map((t) => t.beiProzent).join('/+')} % · SL −${a.stopLossProzent} % · Trail ${a.trailingProzent} % · ≤ ${a.maxHaltMinuten} min`),
+        '',
+        'Ehrlich: Keine Vorlage ist ein Versprechen – die meisten neuen Pump.fun-Tokens verlieren. Vergleichen über mehrere Tage im Paper und mit Backtests.',
+      ].join('\n');
+      u.log(name, eingabe, `${KRYPTO_VORLAGEN.length} Vorlagen`, true, undefined, 'gelesen');
+      return { ok: true, text };
+    }
+    case 'hafen_lernbot': {
+      const e = z.object({ bot: z.string().min(1).max(100), aktion: z.enum(['lesen', 'vortrainieren', 'zuruecksetzen']), stunden: z.number().min(0.2).max(720).optional() }).parse(eingabe);
+      const b = finden(await flotte(), e.bot);
+      if (b.einstellung.art !== 'bandit') {
+        const t = `${b.einstellung.name} ist kein Lern-Bot (art ${b.einstellung.art}). Lern-Bots: art "bandit" (Vorlage „lerner“).`;
+        u.log(name, eingabe, t, false);
+        return { ok: false, text: t };
+      }
+      if (e.aktion === 'lesen') {
+        const t = await h.anfrage<KryptoTerminal>('GET', `/bots/${b.id}/terminal`);
+        const text = t.werft?.bandit ? `${b.einstellung.avatar} ${b.einstellung.name}\n${lernstandText(t.werft.bandit)}` : `${b.einstellung.name}: noch kein Lernstand.`;
+        u.log(name, eingabe, `${t.werft?.bandit?.trades ?? 0} Trades`, true, undefined, 'gelesen');
+        return { ok: true, text };
+      }
+      nurPaper(b);
+      if (e.aktion === 'zuruecksetzen') {
+        const r = await h.anfrage<{ geloescht: number }>('POST', `/bots/${b.id}/lernstand/zuruecksetzen`, {});
+        const text = `${b.einstellung.name}: Lernstand gelöscht (${r.geloescht} Varianten) – lernt von vorn.`;
+        u.log(name, eingabe, text, true, undefined, 'geschrieben');
+        return { ok: true, text };
+      }
+      const j = await h.anfrage<KryptoBacktest>('POST', '/backtests', { einstellung: b.einstellung, lernenFuer: b.id, ...(e.stunden ? { vonStunden: e.stunden } : {}) });
+      u.log(name, { bot: b.id, aktion: 'vortrainieren', stunden: e.stunden }, `Backtest ${j.id}`, true, undefined, 'geschrieben');
+      return { ok: true, text: `Vortraining gestartet (Backtest ${j.id}) – danach steht der Lernstand im Bot. Mit hafen_backtest {"id": "${j.id}"} das Ergebnis abfragen.` };
     }
     case 'hafen_notaus': {
       const e = z.object({ grund: z.string().trim().min(3).max(200) }).parse(eingabe);

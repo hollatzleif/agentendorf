@@ -112,7 +112,7 @@ export function terminal(): KryptoTerminal {
     gate: 'frei · 9.10 SOL frei',
   };
   const aus = new Set(['kol', 'x', 'hype', 'socials']);
-  const module = KRYPTO_MODULE.map((m, i) => ({
+  const module = KRYPTO_MODULE.filter((m) => !['kurve', 'schwarm', 'bandit'].includes(m.schluessel)).map((m, i) => ({
     ...m,
     an: !aus.has(m.schluessel),
     zeile: zeilen[m.schluessel] ?? '',

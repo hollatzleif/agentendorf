@@ -153,13 +153,14 @@ export function hafenRouten(app: FastifyInstance, h: Hafen, a?: { db: DB; uhr: U
     await bestaetigen(b);
     return h.anfrage('POST', `/bots/${Id.parse(req.params).id}/scharf`, { budgetSol: b.budgetSol });
   });
+  app.post('/api/krypto/bots/:id/lernstand/zuruecksetzen', async (req) => h.anfrage('POST', `/bots/${Id.parse(req.params).id}/lernstand/zuruecksetzen`, {}));
   app.post('/api/krypto/bots/:id/entschaerfen', async (req) => h.anfrage('POST', `/bots/${Id.parse(req.params).id}/entschaerfen`, {}));
   app.post('/api/krypto/bots/:id/auszahlen', async (req) => {
     await bestaetigen(req.body);
     return h.anfrage('POST', `/bots/${Id.parse(req.params).id}/auszahlen`, {});
   });
   app.get('/api/krypto/backtests', async () => h.anfrage('GET', '/backtests'));
-  app.post('/api/krypto/backtests', { bodyLimit: 64 * 1024 }, async (req) => h.anfrage('POST', '/backtests', z.object({ einstellung: z.unknown(), vonStunden: z.number().optional() }).parse(req.body)));
+  app.post('/api/krypto/backtests', { bodyLimit: 64 * 1024 }, async (req) => h.anfrage('POST', '/backtests', z.object({ einstellung: z.unknown(), vonStunden: z.number().optional(), lernenFuer: z.string().uuid().optional() }).parse(req.body)));
   app.get('/api/krypto/backtests/:id', async (req) => h.anfrage('GET', `/backtests/${Id.parse(req.params).id}`));
   app.post('/api/krypto/notaus/aufheben', async () => h.anfrage('POST', '/notaus/aufheben', {}));
   // E235: Muster-Modell – Status lesen, Training anstoßen (409, wenn schon eines läuft)

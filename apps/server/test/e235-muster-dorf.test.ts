@@ -179,7 +179,7 @@ describe('hafen_muster und RL-Bots für Agenten (E235)', () => {
     expect(t[1]).toMatch(/\(verweigert\).*Schon 1 eigener RL-Bot/);
     expect(t[2]).toMatch(/HM Muster-RL geändert \(rl\)/);
     expect(t[3]).toMatch(/HM Regeln angelegt/);
-    expect(t[4]).toMatch(/\(verweigert\).*nur für Regel-Bots.*Zeitraffer/);
+    expect(t[4]).toMatch(/\(verweigert\).*nur für Regel- und Lern-Bots.*Zeitraffer/);
     expect(HAFEN_AGENT_MAX_RL).toBe(1);
     expect(k.bots).toHaveLength(2);
     const rl = k.bots[0]!.einstellung;

@@ -2838,3 +2838,36 @@ Nach E250 zeigte die Diagnose:
 - 78 % Leerlauf (vorher 1 %).
 - 12 % der CPU lagen noch in `prozent`/`usd` der Bewertung. Dieselbe Ursache wie bei `tagIn`: `toLocaleString` baut je Aufruf einen Intl-Formatierer. Jetzt gibt es feste `Intl.NumberFormat` je Nachkommastellen.
 - 0 Echtzeit-Ticks in 30 s bei 12 Strom-Tokens. Damit sich klären lässt, ob Helius getrennt ist oder die MB-Tagesgrenze erreicht hat, zeigt `/diagnose` jetzt auch den Strom-Status (online, Abos, Ticks je Minute, MB heute/Grenze, Fehler).
+
+## E252 – Werft: mehr Bot-Arten, Bausteine, Lern-Bot (29.11.)
+
+Leif wollte neue Wege zu profitablen Bots und viel mehr Auswahl beim Bauen – auch für Hafenmeister und Agenten, mit Terminal. Ehrlich vorweg: Keiner dieser Wege verspricht Gewinn. Sie machen das Ausprobieren breiter und das Lernen schneller, alles im Paper Trading.
+
+**Zwei neue Wege:**
+- **🎰 Lern-Bot (`art: bandit`):** Regel-Bot, der vor jedem Kauf eine von 2–10 Varianten zieht. Eine Variante besteht aus Punkte-Schwelle, Take-Profit-Stufen, Stop-Loss, Trailing und Haltedauer. Gezogen wird per Thompson Sampling: je Variante die Rendite pro geschlossenem Trade nach allen Gebühren, normal angenommen, mit `vorwissen` gedachten 0-%-Trades als Bremse für frühe Ausreißer, Streuung mindestens 5 %. Gute Varianten kommen immer öfter dran, die anderen behalten Chancen. Der Lernstand liegt in `bandit_arme`. „Vortrainieren“ spielt die Aufzeichnung als Backtest ab (`lernenFuer`) und übernimmt das Gelernte, aber nur wenn die Varianten-Namen gleich sind.
+- **🎓 Abschluss-Jäger (Vorlage):** Tokens mit 60–95 % gefüllter Bonding Curve. Sie haben die erste Rug-Welle überlebt, Kauf nur mit echtem Kaufdruck der letzten 60 s.
+
+**Neue Bausteine für alle Regel-, Prompt- und Lern-Bots:**
+- **Kurven-Fortschritt:** Filter min–max %. Berechnet als (1 073 Mio. − √(K/p)) ÷ 793,1 Mio., dieselben Konstanten wie Strom und Kurve.
+- **🐝 Schwarm:** +10 Punkte je anderem Bot der Flotte, der den Token in den letzten N Minuten gekauft hat (höchstens +30). Optional „nur im Schwarm“.
+- **🌊 Stopps nach Schwankung:** σ aus den Echtzeit-Ticks der letzten 2 min (ab 8 Ticks). SL/Trailing = Faktor × σ (3–60 %), die Take-Profit-Stufen werden skaliert. Ohne Ticks gelten die festen Werte.
+- **⏱️ Zeit-Stopp:** nach N Minuten raus, wenn der Trade nicht mindestens X % im Plus ist.
+
+**Profil je Position:** Die Ausstiege werden beim Kauf festgehalten (`positionen.profil_json`), denn Variante und σ gelten für genau diesen Trade. Alte Positionen ohne Profil folgen wie bisher der Einstellung.
+
+**Vorlagen:** Abschluss-Jäger, Schwarm-Folger, Volatil-Momentum, Bandit-Lerner. Sie stehen im Formular und in `hafen_vorlagen` und werden über den Standard gelegt.
+
+**Agenten:**
+- `hafen_vorlagen` und `hafen_bot_anlegen {vorlage}`.
+- `hafen_lernbot` (lesen / vortrainieren / zurücksetzen).
+- Backtest auch für Lern-Bots.
+- Der Hafenmeister kennt die Bausteine. Seine Grenzen bleiben: nur Paper, nie scharf.
+
+**Terminal:** Tafel „🛠️ Werft“ mit:
+- Bausteinen
+- je Position Kurve, effektive Stopps, Variante, σ und Zeit-Stopp
+- Schwarm
+- Varianten-Tabelle: Rendite ± Unsicherheit, n, Ziehungen, Wahrscheinlichkeit „beste“
+- Knöpfen „Vortrainieren“ und „Lernstand zurücksetzen“
+
+Ungenutzte Werft-Module erscheinen nicht im Agenten-Kreis.

@@ -74,6 +74,9 @@ apps/server     Node + Fastify + SQLite (better-sqlite3). Einstieg: src/start.ts
                   E244: smart.ts (Smart Money über Helius: frühe Käufer, Ergebnisse, Smart-Wallets), quellen.ts Metadaten (nur IPFS) + DexScreener-Boosts.
                   E232: strom.ts – Echtzeit-Kurse per accountSubscribe auf Bonding-Curve-Konten (IDL-Layout, PDA ["bonding-curve", mint], nur
                   Quote SOL) über wss von KRYPTO_RPC_URL; gehaltene Tokens zuerst, ≤ 20 Abos, MB-Grenze je Tag, DexScreener bleibt für Volumen/Filter
+  krypto/werft.ts E252: Bausteine – kurveFortschritt, sigmaProzent, Ausstiegsprofil je Position (positionen.profil_json: Variante,
+                  Stopps nach Schwankung, Zeit-Stopp), Lern-Bot art bandit (Thompson Sampling, bandit_arme); Vorlagen KRYPTO_VORLAGEN in shared;
+                  App: apps/web/src/hafen/werft.tsx (Formular-Teile, Werft-Tafel im Terminal)
   agenten/werkzeuge-hafen.ts E231: hafen_* für Agenten (werkzeuge: [hafen], Helfer-Fähigkeit hafen, Bürgermeister) – Flotte lesen, PAPER-Bots
                   anlegen/ändern/Status (Rückgängig), eigene Paper-Bots löschen (dorf_stand hafen_agentenbots), Backtest (Regeln), Not-Aus (Meldung,
                   Rückgängig = aufheben); nie scharf/auszahlen/Wallet/Leifs Bots löschen/Live ändern
@@ -323,6 +326,7 @@ Lokal: `COOKIE_SICHER=false` setzen, wenn ohne HTTPS getestet wird (Dev-Server �
 - [x] E213 (22.11.): Handschrift kann Mathe – Formeln ($…$ oder schlicht), Rechenwege am „=“ ausgerichtet, Brüche/Wurzeln/∑∫, Markdown-Tabellen mit Handgitter (handformel.py + Hershey); „=“ wird nicht mehr zu „-“
 - [x] E214 (22.11.): Handschrift realistischer – gerade Linien wie GoodNotes (Tabellen, Bruchstriche), ruhigere Formeln, gleichmäßiger Stift, Logik-Zeichen (∧ ∨ ¬ ↔ ⊢ ⊨ ⊤ ⊥ □), Wahrheitstafeln mittig
 - [x] E215 (22.11.): Handschrift `stil: einheitlich` (Standard) – EINE Hand für Text, Formeln und Tabellen (Schreiber-Profil je Dokument, jedes Zeichen einmalig verformt, Wortgrundlinien, Unterschneiden); `stil: ki` = KI-Modell für freien Fließtext
+- [x] E252 (29.11.): Werft – Lern-Bot (Thompson Sampling über Varianten, vortrainieren per Backtest), Vorlagen (Abschluss-Jäger, Schwarm-Folger, Volatil-Momentum, Bandit-Lerner), Bausteine Kurven-Fortschritt/Schwarm/Stopps nach Schwankung/Zeit-Stopp, Profil je Position, hafen_vorlagen/hafen_lernbot, Werft-Tafel im Terminal – nur Paper, Gewinn nicht versprochen
 - [x] E251 (28.11.): Bewertungs-Formatierer fest (prozent/usd, 12 % CPU), Echtzeit-Strom-Status in `/diagnose`
 - [x] E250 (28.11.): Der echte Kryptowerk-Hänger – `tagIn` baute je Aufruf einen Intl-Formatierer, `heute()` rief es je Equity-Minute (60 % der CPU laut Diagnose); ein gemeinsamer Formatierer (36× schneller) + Halbierung
 - [x] E249 (28.11.): Diagnose im Kryptowerk – `GET /diagnose` (Zähler + CPU-Profil über den Inspector, Eigenzeit je Funktion) zur Fehlersuche auf dem Server

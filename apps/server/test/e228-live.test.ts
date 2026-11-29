@@ -255,7 +255,7 @@ describe('Backtest (E228)', () => {
       await x.schritt(ms);
     }
     const bt = new Backtests({ db: x.db, schrittMs: 2000 });
-    expect(() => bt.starten(einstellung({ art: 'prompt', prompt: 'Kaufe nur bei starkem Volumen.' }))).toThrow(/Regel-Bots/);
+    expect(() => bt.starten(einstellung({ art: 'prompt', prompt: 'Kaufe nur bei starkem Volumen.' }))).toThrow(/Regel- und Lern-Bots/);
     const job = bt.starten(einstellung({ name: 'Variante' }));
     const fertig = await bt.fertig(job.id);
     expect(fertig.status).toBe('fertig');

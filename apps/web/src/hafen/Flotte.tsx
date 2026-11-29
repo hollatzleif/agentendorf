@@ -2,13 +2,14 @@
 // Not-Aus. Jeder neue Bot läuft im Paper Trading.
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { KRYPTO_BOT_VON, KRYPTO_MUSTER_MODELLE, type KryptoBotVon, KRYPTO_PAPER_MINDESTENS_STUNDEN, KRYPTO_RL_STANDARD, KRYPTO_STANDARD, type KryptoBacktest, type KryptoBot, type KryptoEinstellung, type KryptoMusterModellInfo, type KryptoMusterStatus, type KryptoUebersicht } from '@dorf/shared';
+import { KRYPTO_BOT_VON, KRYPTO_MUSTER_MODELLE, type KryptoBotVon, KRYPTO_PAPER_MINDESTENS_STUNDEN, KRYPTO_BANDIT_STANDARD, KRYPTO_RL_STANDARD, KRYPTO_STANDARD, type KryptoBacktest, type KryptoBot, type KryptoEinstellung, type KryptoMusterModellInfo, type KryptoMusterStatus, type KryptoUebersicht } from '@dorf/shared';
 import { ApiFehler, api } from '../api';
 import { bibliothekUrl, linkKlick } from '../router';
 import { Eur, EuroKurs, KURS_QUELLE, eurJeSolAus, kursText, solEurText, useEurJeSol } from './euro';
 import { prozent, sol, solVz, uhrzeit } from './format';
 import { useDesign } from '../apple/design';
 import { Em, EmText } from './zeichen';
+import { BausteineFelder, VariantenFelder, VorlagenWahl } from './werft';
 import './hafen.css';
 
 /** feste Farbreihenfolge je Bot (nach Anlage), nie zyklisch nach Rang */
@@ -216,7 +217,7 @@ function BotKarte({ b, farbe, notaus, bearbeiten, tun, liveMoeglich, auszahlung,
             <span className={`hafen-bot-status ${b.status}`}>
               <EmText t={b.status === 'laeuft' ? '🟢 läuft' : b.status === 'pausiert' ? '⏸ pausiert' : '🛑 gestoppt'} />
             </span>{' '}
-            · {live ? <b className="hafen-live">LIVE · echtes Geld</b> : 'Paper'} · {e.art === 'prompt' ? 'Prompt' : e.art === 'rl' ? <EmText t="🧠 RL" /> : 'Regeln'}
+            · {live ? <b className="hafen-live">LIVE · echtes Geld</b> : 'Paper'} · {e.art === 'prompt' ? 'Prompt' : e.art === 'rl' ? <EmText t="🧠 RL" /> : e.art === 'bandit' ? <EmText t="🎰 Lern-Bot" /> : 'Regeln'}
           </div>
         </div>
         <strong className={k.gewinnSol >= 0 ? 'plus' : 'minus'}>{prozent(k.gewinnProzent)}</strong>
@@ -283,7 +284,7 @@ function BotKarte({ b, farbe, notaus, bearbeiten, tun, liveMoeglich, auszahlung,
         <a className="knopf klein" href={`/hafen/${b.id}`} onClick={linkKlick}>
           Terminal öffnen
         </a>
-        {!live && e.art === 'regeln' && (
+        {!live && (e.art === 'regeln' || e.art === 'bandit') && (
           <button type="button" className="klein" onClick={() => oeffnen('backtest')}>
             Backtest
           </button>
@@ -452,6 +453,7 @@ function BotFormular({ start, id, fertig, abbrechen }: { start: KryptoEinstellun
   return (
     <section className="karte innen hafen-formular" aria-label={id ? 'Bot bearbeiten' : 'Neuer Bot'}>
       <h3 style={{ marginTop: 0 }}>{id ? `${e.name} bearbeiten` : 'Neuer Bot (Paper Trading)'}</h3>
+      {!id && <VorlagenWahl setzen={setE} />}
       <fieldset>
         <legend>Bot</legend>
         <label>
@@ -476,12 +478,13 @@ function BotFormular({ start, id, fertig, abbrechen }: { start: KryptoEinstellun
             value={e.art}
             onChange={(ev) => {
               const art = ev.target.value as KryptoEinstellung['art'];
-              setE((x) => ({ ...x, art, ...(art === 'rl' && !x.rl ? { rl: { ...KRYPTO_RL_STANDARD } } : {}) }));
+              setE((x) => ({ ...x, art, ...(art === 'rl' && !x.rl ? { rl: { ...KRYPTO_RL_STANDARD } } : {}), ...(art === 'bandit' && !x.bandit ? { bandit: structuredClone(KRYPTO_BANDIT_STANDARD) } : {}) }));
             }}
           >
             <option value="regeln">Regeln (Punkte aus den Modulen)</option>
             <option value="prompt">Prompt (LLM schlägt vor, Code entscheidet)</option>
             <option value="rl">🧠 RL (Muster-Modell)</option>
+            <option value="bandit">🎰 Lern-Bot (probiert Varianten, lernt die beste)</option>
           </select>
         </label>
         {e.art === 'rl' ? (
@@ -580,9 +583,11 @@ function BotFormular({ start, id, fertig, abbrechen }: { start: KryptoEinstellun
             {zahl('limits', 'maxLlmProTag', 'LLM-Bewertungen je Tag höchstens', { schritt: 1, hilfe: 'Dazu gilt im Dorf eine harte Grenze von 0,50 $ je Bot und Tag.' })}
           </>
         ) : (
-          zahl('regeln', 'minPunkte', 'Kaufen ab Punkten (0–100)', { schritt: 1 })
+          zahl('regeln', 'minPunkte', e.art === 'bandit' ? 'Kaufen ab Punkten (Untergrenze, jede Variante hat ihre eigene)' : 'Kaufen ab Punkten (0–100)', { schritt: 1 })
         )}
       </fieldset>
+      {e.art === 'bandit' && <VariantenFelder e={e} setzen={setE} />}
+      {e.art !== 'rl' && <BausteineFelder e={e} setzen={setE} />}
       <fieldset>
         <legend>Filter (harte Regeln)</legend>
         {zahl('filter', 'maxRugScore', 'RugCheck-Score höchstens (0–100)', { schritt: 1 })}
@@ -1161,6 +1166,15 @@ function BacktestPanel({ bot, schliessen }: { bot: KryptoBot; schliessen: () => 
           <span className="leise">
             Daten: {j.daten?.tokens} Tokens, {j.daten?.kurse} Kurse, {j.daten?.rug} RugCheck-Berichte
           </span>
+          {j.ergebnis.bandit && (
+            <ul className="hafen-trades" data-testid="backtest-bandit">
+              {j.ergebnis.bandit.arme.map((x) => (
+                <li key={x.name}>
+                  <b>🎰 {x.name}</b> {x.n} Trades · {prozent(x.mittelProzent)} je Trade · {Math.round(x.besteWahrscheinlichkeit * 100)} % beste <span className="leise">{x.profil}</span>
+                </li>
+              ))}
+            </ul>
+          )}
           <ul className="hafen-trades">
             {j.ergebnis.trades.slice(0, 30).map((t) => (
               <li key={t.id}>

@@ -56,6 +56,7 @@ export function kryptoServer(werk: Kryptowerk, geheimnis: string, backtests?: Ba
   });
   // E228: scharf schalten (Passwort/TOTP prüft das Dorf vorher), entschärfen, auszahlen (nur an die feste Adresse)
   app.post('/bots/:id/scharf', async (req) => werk.scharfSchalten(Id.parse(req.params).id, z.object({ budgetSol: z.number().finite() }).parse(req.body)));
+  app.post('/bots/:id/lernstand/zuruecksetzen', async (req) => werk.lernstandZuruecksetzen(Id.parse(req.params).id));
   app.post('/bots/:id/entschaerfen', async (req) => werk.entschaerfen(Id.parse(req.params).id));
   app.post('/bots/:id/auszahlen', async (req) => werk.auszahlen(Id.parse(req.params).id));
   app.get('/backtests', async () => {
@@ -65,9 +66,9 @@ export function kryptoServer(werk: Kryptowerk, geheimnis: string, backtests?: Ba
   });
   app.post('/backtests', async (req) => {
     if (!backtests) throw new KryptoFehler(503, 'Backtest nicht verfügbar');
-    const b = z.object({ einstellung: z.unknown(), vonStunden: z.number().min(0.2).max(24 * 30).optional() }).parse(req.body);
+    const b = z.object({ einstellung: z.unknown(), vonStunden: z.number().min(0.2).max(24 * 30).optional(), lernenFuer: z.string().uuid().optional() }).parse(req.body);
     const bis = backtests.bereich().bis ?? Date.now();
-    return backtests.starten(b.einstellung, b.vonStunden ? { von: bis - b.vonStunden * 3_600_000 } : {});
+    return backtests.starten(b.einstellung, { ...(b.vonStunden ? { von: bis - b.vonStunden * 3_600_000 } : {}), ...(b.lernenFuer ? { lernenFuer: b.lernenFuer } : {}) });
   });
   app.get('/backtests/:id', async (req) => {
     if (!backtests) throw new KryptoFehler(503, 'Backtest nicht verfügbar');

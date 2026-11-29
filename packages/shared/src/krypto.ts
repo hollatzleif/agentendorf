@@ -15,8 +15,10 @@ export interface KryptoEinstellung {
   name: string;
   /** ein Emoji als Avatar */
   avatar: string;
-  /** E235: rl = handelt nach Muster-Modell + RL-Agent (nur Paper) */
-  art: 'regeln' | 'prompt' | 'rl';
+  /** E235: rl = handelt nach Muster-Modell + RL-Agent (nur Paper); E252: bandit = Lern-Bot (Regeln + Thompson Sampling über Varianten) */
+  art: 'regeln' | 'prompt' | 'rl' | 'bandit';
+  /** E252: nur bei art = bandit – die Varianten, unter denen er online lernt */
+  bandit?: KryptoBandit;
   /** E235: nur bei art = rl – Grenzen, die der Hafenmeister alle 5 h nachstellt */
   rl?: KryptoRlGrenzen;
   /** nur bei art = prompt: die Strategie in eigenen Worten */
@@ -45,6 +47,9 @@ export interface KryptoEinstellung {
     maxDevTokens24h?: number;
     /** E234: Käufe ÷ Verkäufe der letzten 60 s aus dem Echtzeit-Strom mindestens (0 = aus; ohne Strom-Daten keine Sperre) */
     minEchtzeitKaufVerhaeltnis?: number;
+    /** E252: Füllstand der Bonding Curve in % (0 = frisch, 100 = Abschluss → PumpSwap) – nur Tokens dazwischen (0/100 = aus) */
+    kurveMinProzent?: number;
+    kurveMaxProzent?: number;
   };
   regeln: {
     /** Punkte (0–100) ab denen gekauft wird */
@@ -68,6 +73,9 @@ export interface KryptoEinstellung {
      *  smart: Smart-Money-Wallets unter den ersten Käufern (über Leifs Helius-RPC)
      */
     signale?: { boost: boolean; socials: boolean; smart: boolean };
+    /** E252: Schwarm – wie viele ANDERE Bots der Flotte den Token in den letzten `minuten` gekauft haben: je Bot +10 Punkte (≤ 30);
+     *  mit `pflicht` kein Kauf unter `minBots` */
+    schwarm?: { an: boolean; minBots: number; minuten: number; pflicht: boolean };
   };
   /** nur bei art = prompt: Kauf erst ab dieser Sicherheit des LLM (0–1) */
   minSicherheit: number;
@@ -91,6 +99,11 @@ export interface KryptoEinstellung {
     maxHaltMinuten: number;
     /** E234: fällt die echte SOL-Liquidität der Kurve in EINEM Trade um so viel %, sofort verkaufen (0 = aus) */
     notausEinzelverkaufProzent?: number;
+    /** E252: Stop/Trailing/Take-Profit nach der Schwankung der letzten 2 min (σ aus dem Echtzeit-Strom, beim Kauf festgehalten):
+     *  Stop = Trailing = slFaktor × σ (3–60 %), Take-Profit-Stufen skaliert, sodass die erste bei tpFaktor × σ liegt */
+    volatil?: { an: boolean; slFaktor: number; tpFaktor: number };
+    /** E252: Zeit-Stopp – nach `minuten` raus, wenn das Plus unter `minPlusProzent` liegt (0 min = aus) */
+    zeitStopp?: { minuten: number; minPlusProzent: number };
   };
   simulation: {
     /** Zeit zwischen Entscheidung und Ausführung */
@@ -104,6 +117,21 @@ export interface KryptoEinstellung {
   };
   /** nur Live: erlaubte Abweichung beim Ausführen in % (an PumpPortal) */
   slippageProzent?: number;
+}
+
+/** E252: eine Variante des Lern-Bots – Einstiegsschwelle + Ausstiegsprofil */
+export interface KryptoBanditArm {
+  name: string;
+  minPunkte: number;
+  takeProfit: KryptoTakeProfit[];
+  stopLossProzent: number;
+  trailingProzent: number;
+  maxHaltMinuten: number;
+}
+export interface KryptoBandit {
+  arme: KryptoBanditArm[];
+  /** Vorwissen: so viele „gedachte“ Trades mit Rendite 0 je Variante (bremst frühe Ausreißer, 1–20) */
+  vorwissen: number;
 }
 
 export interface KryptoKennzahlen {
@@ -473,6 +501,8 @@ export interface KryptoBacktest {
     abdeckung?: KryptoBacktestAbdeckung;
     /** E237: Hinweise zur Aussagekraft (z. B. Muster-Rat abgeschaltet, alte Aufzeichnung ohne Kursänderung 5 min) */
     hinweise?: string[];
+    /** E252: Lernstand des Lern-Bots nach dem Backtest */
+    bandit?: KryptoWerft['bandit'];
   };
 }
 
@@ -565,7 +595,11 @@ export type KryptoModulSchluessel =
   | 'groesse'
   | 'tp'
   | 'sl'
-  | 'gate';
+  | 'gate'
+  // E252: Werft-Bausteine
+  | 'kurve'
+  | 'schwarm'
+  | 'bandit';
 
 export interface KryptoModul {
   schluessel: KryptoModulSchluessel;
@@ -623,6 +657,24 @@ export interface KryptoTerminal {
   chartTrades?: KryptoTrade[];
   /** E235: Rat des Muster-Modells zu gehaltenen und beobachteten Tokens (leer ohne aktives Modell) */
   musterRat?: KryptoMusterRat[];
+  /** E252: Werft – Bausteine und Lernstand des Bots */
+  werft?: KryptoWerft;
+}
+
+/** E252: Werft-Tafel im Terminal */
+export interface KryptoWerft {
+  /** aktive Bausteine in Worten (für die Kopfzeile) */
+  bausteine: string[];
+  /** je offene Position: Kurven-Fortschritt, effektive Ausstiege (Profil beim Kauf), Variante */
+  positionen: { id: string; symbol: string; kurveProzent: number | null; stopProzent: number; trailingProzent: number; tpProzent: number[]; maxHaltMinuten: number; zeitStopp: string | null; variante: string | null; sigmaProzent: number | null; plusProzent: number | null }[];
+  /** Tokens, die andere Bots der Flotte gerade gekauft haben (Schwarm) */
+  schwarm: { mint: string; symbol: string; bots: number }[];
+  /** Lern-Bot: Varianten mit Lernstand (Rendite je Trade nach Gebühren, %) */
+  bandit: null | {
+    vorwissen: number;
+    trades: number;
+    arme: { name: string; minPunkte: number; profil: string; n: number; mittelProzent: number; streuungProzent: number; ziehungen: number; letzteZiehung: number | null; besteWahrscheinlichkeit: number }[];
+  };
 }
 
 /** E233: Kerzen-Takt der Bot-Equity im Terminal */
@@ -747,4 +799,102 @@ export const KRYPTO_MODULE: { schluessel: KryptoModulSchluessel; name: string; b
   { schluessel: 'tp', name: 'Take-Profit', buchstabe: 'T' },
   { schluessel: 'sl', name: 'Stop-Loss', buchstabe: 'L' },
   { schluessel: 'gate', name: 'Risk-Gate', buchstabe: 'G' },
+  { schluessel: 'kurve', name: 'Kurven-Fortschritt', buchstabe: 'C' },
+  { schluessel: 'schwarm', name: 'Schwarm', buchstabe: 'W' },
+  { schluessel: 'bandit', name: 'Lern-Variante', buchstabe: 'A' },
+];
+
+
+// ---- E252: Werft – Lern-Bot, Bausteine, Vorlagen ---------------------------------------------------
+
+/** E252: Standard-Varianten des Lern-Bots – von „schnell rein, schnell raus“ bis „laufen lassen“ */
+export const KRYPTO_BANDIT_STANDARD: KryptoBandit = {
+  vorwissen: 3,
+  arme: [
+    { name: 'Scalper', minPunkte: 55, takeProfit: [{ beiProzent: 15, verkaufProzent: 100 }], stopLossProzent: 10, trailingProzent: 8, maxHaltMinuten: 10 },
+    { name: 'Schnell', minPunkte: 60, takeProfit: [{ beiProzent: 30, verkaufProzent: 60 }, { beiProzent: 60, verkaufProzent: 100 }], stopLossProzent: 15, trailingProzent: 12, maxHaltMinuten: 20 },
+    { name: 'Mittel', minPunkte: 60, takeProfit: [{ beiProzent: 50, verkaufProzent: 50 }, { beiProzent: 150, verkaufProzent: 100 }], stopLossProzent: 25, trailingProzent: 20, maxHaltMinuten: 60 },
+    { name: 'Läufer', minPunkte: 65, takeProfit: [{ beiProzent: 100, verkaufProzent: 40 }, { beiProzent: 300, verkaufProzent: 100 }], stopLossProzent: 30, trailingProzent: 30, maxHaltMinuten: 180 },
+    { name: 'Wählerisch', minPunkte: 75, takeProfit: [{ beiProzent: 40, verkaufProzent: 50 }, { beiProzent: 120, verkaufProzent: 100 }], stopLossProzent: 20, trailingProzent: 15, maxHaltMinuten: 60 },
+    { name: 'Breit', minPunkte: 45, takeProfit: [{ beiProzent: 25, verkaufProzent: 100 }], stopLossProzent: 12, trailingProzent: 10, maxHaltMinuten: 15 },
+  ],
+};
+
+/** E252: Vorlagen für neue Bots (App-Formular und hafen_vorlagen) – wird über KRYPTO_STANDARD gelegt */
+export interface KryptoVorlage {
+  schluessel: string;
+  name: string;
+  avatar: string;
+  kurz: string;
+  idee: string;
+  einstellung: (basis: KryptoEinstellung) => KryptoEinstellung;
+}
+const tief = <T,>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
+export const KRYPTO_VORLAGEN: KryptoVorlage[] = [
+  {
+    schluessel: 'abschluss',
+    name: 'Abschluss-Jäger',
+    avatar: '🎓',
+    kurz: 'Kurve 60–95 % voll, starker Kaufdruck – reitet den Weg zum Abschluss',
+    idee: 'Tokens, deren Bonding Curve schon weit gefüllt ist, haben die erste Rug-Welle überlebt. Kauf nur mit echtem Kaufdruck der letzten 60 s, enger Stopp nach Schwankung, raus spätestens nach 30 min oder wenn es nach 8 min nicht läuft.',
+    einstellung: (b) => {
+      const e = tief(b);
+      e.name = 'Abschluss-Jäger';
+      e.avatar = '🎓';
+      e.art = 'regeln';
+      e.filter = { ...e.filter, kurveMinProzent: 60, kurveMaxProzent: 95, maxAlterSek: 3 * 3600, minMarketCapUsd: 20_000, maxMarketCapUsd: 90_000, minLiquiditaetSol: 25, minEchtzeitKaufVerhaeltnis: 1.3 };
+      e.regeln = { ...e.regeln, minPunkte: 55 };
+      e.ausstieg = { ...e.ausstieg, takeProfit: [{ beiProzent: 25, verkaufProzent: 50 }, { beiProzent: 60, verkaufProzent: 100 }], volatil: { an: true, slFaktor: 1.5, tpFaktor: 2.5 }, zeitStopp: { minuten: 8, minPlusProzent: 3 }, maxHaltMinuten: 30 };
+      return e;
+    },
+  },
+  {
+    schluessel: 'schwarm',
+    name: 'Schwarm-Folger',
+    avatar: '🐝',
+    kurz: 'kauft erst, wenn mindestens 2 andere Bots der Flotte schon drin sind',
+    idee: 'Mehrere unabhängige Bots, die denselben Token wollen, sind ein stärkeres Signal als einer. Der Schwarm-Folger kommt später rein, nimmt Gewinne früh mit und hält kurz.',
+    einstellung: (b) => {
+      const e = tief(b);
+      e.name = 'Schwarm-Folger';
+      e.avatar = '🐝';
+      e.art = 'regeln';
+      e.regeln = { ...e.regeln, minPunkte: 55, schwarm: { an: true, minBots: 2, minuten: 10, pflicht: true } };
+      e.ausstieg = { ...e.ausstieg, takeProfit: [{ beiProzent: 20, verkaufProzent: 60 }, { beiProzent: 50, verkaufProzent: 100 }], stopLossProzent: 15, trailingProzent: 12, maxHaltMinuten: 25, zeitStopp: { minuten: 6, minPlusProzent: 2 } };
+      return e;
+    },
+  },
+  {
+    schluessel: 'volatil',
+    name: 'Volatil-Momentum',
+    avatar: '🌊',
+    kurz: 'Momentum mit Stopps nach Schwankung statt festen Prozenten',
+    idee: 'Feste Stopps sind bei ruhigen Tokens zu weit und bei wilden zu eng. Dieser Bot misst die Schwankung der letzten 2 min und legt Stopp, Trailing und Take-Profit danach fest – dazu ein Zeit-Stopp gegen tote Trades.',
+    einstellung: (b) => {
+      const e = tief(b);
+      e.name = 'Volatil-Momentum';
+      e.avatar = '🌊';
+      e.art = 'regeln';
+      e.filter = { ...e.filter, minEchtzeitKaufVerhaeltnis: 1.5, minKaufVerhaeltnis: 1.4 };
+      e.regeln = { ...e.regeln, minPunkte: 62 };
+      e.ausstieg = { ...e.ausstieg, volatil: { an: true, slFaktor: 2, tpFaktor: 3 }, zeitStopp: { minuten: 5, minPlusProzent: 2 }, maxHaltMinuten: 45 };
+      return e;
+    },
+  },
+  {
+    schluessel: 'lerner',
+    name: 'Bandit-Lerner',
+    avatar: '🎰',
+    kurz: 'probiert 6 Varianten aus und setzt immer öfter die, die nach Gebühren am meisten bringt',
+    idee: 'Statt einer festen Strategie hat der Lern-Bot mehrere Varianten (Einstiegsschwelle + Ausstiegsprofil). Nach jedem geschlossenen Trade lernt er (Thompson Sampling) – gute Varianten werden häufiger gezogen, schlechte seltener, ganz verschwinden sie nie.',
+    einstellung: (b) => {
+      const e = tief(b);
+      e.name = 'Bandit-Lerner';
+      e.avatar = '🎰';
+      e.art = 'bandit';
+      e.bandit = tief(KRYPTO_BANDIT_STANDARD);
+      e.limits = { ...e.limits, maxOffen: 4 };
+      return e;
+    },
+  },
 ];

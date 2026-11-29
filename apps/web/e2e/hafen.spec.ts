@@ -622,3 +622,92 @@ test('E238: Bots der Agenten – eigener Abschnitt mit Abzeichen, ⚓ in der Leg
   await expect(page.getByTestId('agenten-bots')).toContainText('Der Hafenmeister legt seine Bots täglich um 06:05 an.');
   await expect(page.getByTestId('agenten-bots').getByRole('heading')).toHaveText('⚓ Bots der Agenten (0)');
 });
+
+test('E252: Werft – Vorlage Lern-Bot im Formular (Varianten, Bausteine), Werft-Tafel im Terminal mit Lernstand und Knöpfen', async ({ page }, info) => {
+  const u = uebersicht();
+  const anfragen: { methode: string; pfad: string; body: unknown }[] = [];
+  const t = terminal();
+  const lern: typeof t = {
+    ...t,
+    bot: { ...t.bot, einstellung: { ...t.bot.einstellung, name: 'Bandit', avatar: '🎰', art: 'bandit' } },
+    werft: {
+      bausteine: ['🎰 6 Varianten', '⏱️ Zeit-Stopp 5 min < 2 %', '🌊 Stopps nach σ (SL 2×, TP 3×)'],
+      positionen: [{ id: 'p1', symbol: 'MOONCAT', kurveProzent: 72, stopProzent: 18.4, trailingProzent: 18.4, tpProzent: [27.6, 82.8], maxHaltMinuten: 20, zeitStopp: 'noch 3 min · < 2 %', variante: 'Schnell', sigmaProzent: 9.2, plusProzent: 4.1 }],
+      schwarm: [{ mint: 'M1', symbol: 'MOONCAT', bots: 2 }],
+      bandit: {
+        vorwissen: 3,
+        trades: 14,
+        arme: [
+          { name: 'Schnell', minPunkte: 60, profil: 'TP +20/+45 % · SL −12 % · ≤ 10 min', n: 9, mittelProzent: 6.3, streuungProzent: 14, ziehungen: 10, letzteZiehung: Date.now() - 60_000, besteWahrscheinlichkeit: 0.71 },
+          { name: 'Läufer', minPunkte: 70, profil: 'TP +60/+200 % · SL −25 % · Trail 20 % · ≤ 60 min', n: 5, mittelProzent: -8.1, streuungProzent: 30, ziehungen: 5, letzteZiehung: null, besteWahrscheinlichkeit: 0.29 },
+        ],
+      },
+    },
+  };
+  await page.route('**/api/krypto**', async (r) => {
+    const url = new URL(r.request().url());
+    const m = r.request().method();
+    anfragen.push({ methode: m, pfad: url.pathname, body: m === 'GET' ? null : r.request().postDataJSON() });
+    if (url.pathname === '/api/krypto') return r.fulfill({ json: u });
+    if (url.pathname === '/api/krypto/muster') return r.fulfill({ json: muster() });
+    if (/\/terminal$/.test(url.pathname)) return r.fulfill({ json: lern });
+    if (url.pathname.endsWith('/lernstand/zuruecksetzen')) return r.fulfill({ json: { geloescht: 2 } });
+    if (url.pathname === '/api/krypto/backtests' && m === 'POST') return r.fulfill({ json: { id: 'bt1', status: 'fertig', fortschritt: 100, ergebnis: { kennzahlen: { trades: 31, gewinnProzent: 4.2 } } } });
+    if (url.pathname === '/api/krypto/bots' && m === 'POST') return r.fulfill({ json: { ok: true } });
+    return r.fulfill({ json: { ok: true } });
+  });
+  await anmelden(page);
+  await page.goto('/gebaeude/Hafen');
+  await page.getByRole('button', { name: '+ Neuer Bot' }).click();
+  const form = page.getByRole('region', { name: 'Neuer Bot' });
+  await expect(form.getByTestId('vorlagen')).toContainText('Abschluss-Jäger');
+  await form.getByTestId('vorlage-lerner').click();
+  await expect(form.getByLabel('Strategie')).toHaveValue('bandit');
+  await expect(form.getByTestId('variante')).toHaveCount(6);
+  await form.getByRole('button', { name: '+ Variante' }).click();
+  await expect(form.getByTestId('variante')).toHaveCount(7);
+  await form.getByLabel('Variante 7 Take-Profit').fill('35/90');
+  await form.getByTestId('zeitstopp-min').fill('7');
+  await form.getByTestId('schwarm-an').check();
+  await form.getByRole('button', { name: 'Bot anlegen (Paper)' }).click();
+  await expect.poll(() => anfragen.some((a) => a.pfad === '/api/krypto/bots' && a.methode === 'POST')).toBe(true);
+  const e = (anfragen.find((a) => a.pfad === '/api/krypto/bots' && a.methode === 'POST')!.body as { einstellung: { art: string; bandit: { arme: { takeProfit: { beiProzent: number; verkaufProzent: number }[] }[] }; ausstieg: { zeitStopp: { minuten: number } }; regeln: { schwarm: { an: boolean } } } }).einstellung;
+  expect(e.art).toBe('bandit');
+  expect(e.bandit.arme).toHaveLength(7);
+  expect(e.bandit.arme[6]!.takeProfit).toEqual([
+    { beiProzent: 35, verkaufProzent: 50 },
+    { beiProzent: 90, verkaufProzent: 100 },
+  ]);
+  expect(e.ausstieg.zeitStopp.minuten).toBe(7);
+  expect(e.regeln.schwarm.an).toBe(true);
+  if (info.project.name === 'handy') {
+    await page.getByRole('button', { name: '+ Neuer Bot' }).click();
+    await page.getByRole('region', { name: 'Neuer Bot' }).getByTestId('vorlage-abschluss').click();
+    const breit = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(breit).toBeLessThanOrEqual(1);
+  }
+
+  // Terminal: Werft-Tafel
+  await page.goto(`/hafen/${BOT_ID}`);
+  const w = page.getByTestId('kw-werft');
+  await expect(w).toBeVisible();
+  await expect(page.getByLabel('Terminal Bandit')).toContainText('Lern-Bot (Thompson Sampling)');
+  await expect(w.getByTestId('werft-bausteine')).toContainText('Zeit-Stopp 5 min');
+  await expect(w.getByTestId('werft-arm')).toHaveCount(2);
+  await expect(w.getByTestId('werft-arm').first()).toContainText('+6,3 %');
+  await expect(w.getByTestId('werft-arm').first()).toContainText('71 %');
+  await expect(w.getByTestId('werft-positionen')).toContainText('🎰 Schnell · SL −18.4 %');
+  await expect(w.getByTestId('werft-schwarm')).toContainText('MOONCAT');
+  page.once('dialog', (d) => void d.accept());
+  await w.getByRole('button', { name: '↺ Lernstand zurücksetzen' }).click();
+  await expect(w.getByRole('status')).toContainText('Lernstand gelöscht (2 Varianten)');
+  await w.getByRole('button', { name: '⏩ Vortrainieren' }).click();
+  await expect(w.getByRole('status')).toContainText('Vortraining fertig: 31 Trades');
+  const bt = anfragen.find((a) => a.pfad === '/api/krypto/backtests' && a.methode === 'POST')!.body as { lernenFuer: string; vonStunden: number };
+  expect(bt).toMatchObject({ lernenFuer: BOT_ID, vonStunden: 72 });
+  if (info.project.name === 'handy') {
+    const breit = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(breit).toBeLessThanOrEqual(1);
+  }
+  await w.screenshot({ path: info.outputPath('werft.png') });
+});

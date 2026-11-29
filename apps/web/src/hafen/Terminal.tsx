@@ -8,6 +8,7 @@ import { linkKlick } from '../router';
 import { Eur, EuroKurs, KURS_QUELLE, eurJeSolAus, eurText, eurZusatz, kursText, useEurJeSol } from './euro';
 import { MarkerForm, useKwFarben } from './chart';
 import { Em } from './zeichen';
+import { WerftTafel } from './werft';
 import { farbeAus, prozent, sol, solVz, stundeWien, uhrzeit, usdKurz } from './format';
 import './hafen.css';
 
@@ -128,7 +129,7 @@ function Terminal({ t, jetzt, takt, taktWaehlen }: { t: KryptoTerminal; jetzt: n
               <span>{uhrzeit(jetzt, true)}</span>
               <span>seit {tage ? `${tage} T` : uhrzeit(seit)}</span>
               <span>Pump.fun · Solana</span>
-              <span>{e.art === 'prompt' ? 'Prompt + LLM' : e.art === 'rl' ? 'RL + Muster-Modell' : 'Regeln'}</span>
+              <span>{e.art === 'prompt' ? 'Prompt + LLM' : e.art === 'rl' ? 'RL + Muster-Modell' : e.art === 'bandit' ? 'Lern-Bot (Thompson Sampling)' : 'Regeln'}</span>
               <span className={`kw-online${t.datenOnline ? '' : ' aus'}`}>{t.datenOnline ? 'online' : 'offline'}</span>
               {eurJeSol != null && (
                 <span title={KURS_QUELLE} data-testid="kw-kurs">
@@ -359,6 +360,8 @@ function Terminal({ t, jetzt, takt, taktWaehlen }: { t: KryptoTerminal; jetzt: n
           </p>
         </section>
       </div>
+
+      <WerftTafel t={t} />
 
       <div className="kw-protokoll">
         <section className="kw-tafel" aria-label="Entscheidungen">

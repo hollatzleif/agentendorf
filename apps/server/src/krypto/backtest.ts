@@ -119,10 +119,19 @@ export class Backtests {
     return r;
   }
 
-  starten(roh: unknown, o: { von?: number; bis?: number } = {}): KryptoBacktest {
+  /** E252: lernenFuer = Bot-ID – der Lernstand des Lern-Bots aus dem Backtest wird danach in diesen Bot übernommen (Vortraining) */
+  starten(roh: unknown, o: { von?: number; bis?: number; lernenFuer?: string } = {}): KryptoBacktest {
     const e = einstellungPruefen(roh);
     if (e.art === 'rl') throw new KryptoFehler(400, 'RL-Bots testet der Zeitraffer im Training.');
-    if (e.art !== 'regeln') throw new KryptoFehler(400, 'Backtests gehen nur mit Regel-Bots – die Antworten eines LLM lassen sich nicht wiederholen. Prompt-Bots testest du im Paper Trading.');
+    if (e.art !== 'regeln' && e.art !== 'bandit') throw new KryptoFehler(400, 'Backtests gehen nur mit Regel- und Lern-Bots – die Antworten eines LLM lassen sich nicht wiederholen. Prompt-Bots testest du im Paper Trading.');
+    if (o.lernenFuer && e.art !== 'bandit') throw new KryptoFehler(400, 'Vortrainieren geht nur mit Lern-Bots (art „bandit“).');
+    if (o.lernenFuer) {
+      const ziel = this.o.db.prepare('SELECT einstellung_json FROM bots WHERE id = ?').get(o.lernenFuer) as { einstellung_json: string } | undefined;
+      if (!ziel) throw new KryptoFehler(404, 'Bot nicht gefunden');
+      const ze = JSON.parse(ziel.einstellung_json) as KryptoEinstellung;
+      const namen = (x: KryptoEinstellung) => (x.bandit?.arme ?? []).map((a) => a.name).join('|');
+      if (ze.art !== 'bandit' || namen(ze) !== namen(e)) throw new KryptoFehler(400, 'Vortrainieren nur mit denselben Varianten wie der Ziel-Bot.');
+    }
     if (this.laeuft) throw new KryptoFehler(409, 'Es läuft schon ein Backtest – bitte warten.');
     const b = this.bereich();
     if (!b.von || !b.bis) throw new KryptoFehler(409, 'Noch keine Aufzeichnungen – das Kryptowerk zeichnet auf, sobald ein Bot läuft.');
@@ -133,7 +142,7 @@ export class Backtests {
     const job: KryptoBacktest = { id, status: 'laeuft', fortschritt: 0, von: new Date(von).toISOString(), bis: new Date(bis).toISOString(), name: e.name, erstellt: new Date(this.o.jetzt?.() ?? Date.now()).toISOString() };
     this.jobs.set(id, job);
     this.laeuft = true;
-    void this.lauf(job, e, von, bis)
+    void this.lauf(job, e, von, bis, o.lernenFuer)
       .catch((err) => Object.assign(job, { status: 'fehler', fehler: (err as Error).message }))
       .finally(() => {
         this.laeuft = false;
@@ -147,7 +156,7 @@ export class Backtests {
     return this.hole(id);
   }
 
-  private async lauf(job: KryptoBacktest, e: KryptoEinstellung, von: number, bis: number) {
+  private async lauf(job: KryptoBacktest, e: KryptoEinstellung, von: number, bis: number, lernenFuer?: string) {
     const q = this.o.db;
     // spätestens alle ~25 ms Rechenzeit an das Kryptowerk zurückgeben (Takt, HTTP-Anfragen des Dorfs, Echtzeit-Kurse)
     let letzteAbgabe = Date.now();
@@ -309,7 +318,19 @@ export class Backtests {
       entscheidungen: { buy: anzahl.buy ?? 0, hold: anzahl.hold ?? 0, block: anzahl.block ?? 0 },
       abdeckung,
       hinweise,
+      // E252: Lernstand des Lern-Bots nach dem Backtest
+      ...(e.art === 'bandit' ? { bandit: werk.werftTafel(bot.id, e).bandit } : {}),
     };
+    // E252: Vortraining – Lernstand in den echten Bot übernehmen (ersetzt seinen bisherigen)
+    if (lernenFuer && e.art === 'bandit') {
+      const zeilen = wdb.prepare('SELECT arm, n, summe, summe_q FROM bandit_arme WHERE bot_id = ?').all(bot.id) as { arm: string; n: number; summe: number; summe_q: number }[];
+      this.o.db.transaction(() => {
+        this.o.db.prepare('DELETE FROM bandit_arme WHERE bot_id = ?').run(lernenFuer);
+        const ein = this.o.db.prepare('INSERT INTO bandit_arme (bot_id, arm, n, summe, summe_q, ziehungen, letzte) VALUES (?, ?, ?, ?, ?, 0, NULL)');
+        for (const z of zeilen) ein.run(lernenFuer, z.arm, z.n, z.summe, z.summe_q);
+      })();
+      job.ergebnis.hinweise = [...(job.ergebnis.hinweise ?? []), `Lernstand (${zeilen.reduce((x, z) => x + z.n, 0)} Trades) in den Bot übernommen – er startet mit diesem Vorwissen.`];
+    }
     job.fortschritt = 100;
     job.status = 'fertig';
     werk.beenden();

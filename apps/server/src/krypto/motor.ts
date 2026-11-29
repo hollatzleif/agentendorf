@@ -21,6 +21,7 @@ import {
   type KryptoMusterRat,
   type KryptoPosition,
   type KryptoTerminal,
+  type KryptoWerft,
   type KryptoTrade,
   type KryptoUebersicht,
 } from '@dorf/shared';
@@ -39,6 +40,10 @@ import { ratAus, schichtUrteil } from './muster/merkmale.js';
 import { rlEinsatz, rlEinstiegErfuellt, rlEinstiegText, rlEinstiegWert, rlHandlung, type RlLageMitAlarm } from './muster/rl.js';
 import { alarmAus, musterSignale as signaleRechnen } from './muster/signale.js';
 import type { MusterSignale, Tick } from './muster/typen.js';
+import { banditGezogen, banditLernen, banditZuruecksetzen, banditStaende, banditZiehen, besteWahrscheinlichkeiten, armSchaetzung, kurveFortschritt, profilBauen, profilText, profilVon, sigmaProzent, type Profil } from './werft.js';
+
+/** E252: Werft-Module erscheinen im Agenten-Kreis nur, wenn der Bot sie nutzt */
+const WERFT_MODULE = new Set(['kurve', 'schwarm', 'bandit']);
 
 export type KDB = Database.Database;
 
@@ -127,6 +132,10 @@ const MIGRATIONEN = [
   `CREATE INDEX positionen_offen ON positionen (offen) WHERE offen = 1;
    CREATE INDEX trades_position ON trades (position_id);
    CREATE INDEX tokens_erstellt ON tokens (erstellt);`,
+  // E252: Werft – Ausstiegsprofil je Position (beim Kauf festgehalten) und Lernstand des Lern-Bots je Variante
+  `ALTER TABLE positionen ADD COLUMN profil_json TEXT;
+   CREATE TABLE bandit_arme (bot_id TEXT NOT NULL, arm TEXT NOT NULL, n INTEGER NOT NULL, summe REAL NOT NULL, summe_q REAL NOT NULL,
+     ziehungen INTEGER NOT NULL, letzte INTEGER, PRIMARY KEY (bot_id, arm)) WITHOUT ROWID;`,
 ];
 
 export function kryptoDb(datei: string): KDB {
@@ -222,6 +231,8 @@ interface Auftrag {
   versuche: number;
   /** Live: erledigt (ein Kauf wird nur EINMAL versucht, ein Verkauf bis er klappt) */
   erledigt?: boolean;
+  /** E252: Ausstiegsprofil für die neue Position (Kauf) */
+  profil?: Profil;
 }
 
 interface BotZeile {
@@ -254,6 +265,8 @@ interface PositionZeile {
   offen: number;
   geschlossen: number | null;
   gewinn_sol: number | null;
+  /** E252 */
+  profil_json?: string | null;
 }
 
 const MINUTE = 60_000;
@@ -375,6 +388,49 @@ export class Kryptowerk {
   /** E232: letzter Kurs aus dem Strom je Token + Ticks für Kerzen und Kauf/Verkauf */
   private stromKurs = new Map<string, { zeit: number; preis: number; vSol: number; echtSol: number }>();
   private stromTicks = new Map<string, { zeit: number; preis: number; kauf: boolean; sol: number; echtSol: number }[]>();
+  /** E252: Schwarm – letzte Käufe je Token und Bot (Zeit); beim ersten Gebrauch aus den Trades der letzten 4 h gefüllt */
+  private kaeufeJeMint: Map<string, Map<string, number>> | null = null;
+
+  private kaufMerken(mint: string, botId: string, zeit: number) {
+    const m = this.schwarmKarte();
+    let j = m.get(mint);
+    if (!j) m.set(mint, (j = new Map()));
+    j.set(botId, zeit);
+  }
+
+  private schwarmKarte() {
+    if (!this.kaeufeJeMint) {
+      this.kaeufeJeMint = new Map();
+      const ab = this.o.uhr.jetzt() - 4 * 3_600_000;
+      for (const z of this.o.db.prepare("SELECT bot_id, mint, MAX(zeit) AS zeit FROM trades WHERE art = 'kauf' AND zeit >= ? GROUP BY bot_id, mint").all(ab) as { bot_id: string; mint: string; zeit: number }[]) {
+        let j = this.kaeufeJeMint.get(z.mint);
+        if (!j) this.kaeufeJeMint.set(z.mint, (j = new Map()));
+        j.set(z.bot_id, z.zeit);
+      }
+    }
+    return this.kaeufeJeMint;
+  }
+
+  /** E252: wie viele ANDERE Bots den Token in den letzten `minuten` gekauft haben */
+  schwarmZahl(mint: string, botId: string, minuten: number) {
+    const j = this.schwarmKarte().get(mint);
+    if (!j) return 0;
+    const ab = this.o.uhr.jetzt() - minuten * MINUTE;
+    let n = 0;
+    for (const [b, z] of j) if (b !== botId && z >= ab) n++;
+    return n;
+  }
+
+  /** E252: Schwankung der letzten 2 min aus dem Echtzeit-Strom (%), null ohne genug Ticks */
+  private sigma(mint: string) {
+    return sigmaProzent(this.stromTicks.get(mint) ?? [], this.o.uhr.jetzt());
+  }
+
+  /** E252: Position geschlossen – Lern-Bot lernt die Rendite der Variante */
+  private geschlossen(p: PositionZeile, gewinnSol: number) {
+    const prof = p.profil_json ? profilVon(p.profil_json, this.einstellung(this.botZeile(p.bot_id))) : null;
+    if (prof?.arm && p.einsatz_sol > 0) banditLernen(this.o.db, p.bot_id, prof.arm, (gewinnSol / p.einsatz_sol) * 100);
+  }
   /** E235: Ticks, die noch in strom_ticks geschrieben werden (gesammelt im Takt, eine Transaktion) */
   private tickPuffer: [string, number, number, number, number][] = [];
   /** E235/E236: Muster-Signale je Token (gedrosselt) und letzte RL-Entscheidung je Position */
@@ -492,6 +548,13 @@ export class Kryptowerk {
     return this.bot(id);
   }
 
+  /** E252: Lernstand eines Lern-Bots löschen – er lernt von vorn */
+  lernstandZuruecksetzen(id: string) {
+    const e = this.einstellung(this.botZeile(id));
+    if (e.art !== 'bandit') throw new KryptoFehler(400, 'Nur Lern-Bots (art „bandit“) haben einen Lernstand.');
+    return { geloescht: banditZuruecksetzen(this.o.db, id) };
+  }
+
   loeschen(id: string) {
     const b = this.botZeile(id);
     if (b.modus === 'live') throw new KryptoFehler(409, 'Der Bot ist scharf – erst entschärfen (und auszahlen).');
@@ -499,7 +562,7 @@ export class Kryptowerk {
     if (g && g.sol > 0.001) throw new KryptoFehler(409, `Im Wallet liegen noch ${g.sol.toFixed(4)} SOL – erst auszahlen.`);
     this.o.tresor?.archivieren(id);
     const tx = this.o.db.transaction(() => {
-      for (const t of ['positionen', 'trades', 'entscheidungen', 'equity', 'equity_fein']) this.o.db.prepare(`DELETE FROM ${t} WHERE bot_id = ?`).run(id);
+      for (const t of ['positionen', 'trades', 'entscheidungen', 'equity', 'equity_fein', 'bandit_arme']) this.o.db.prepare(`DELETE FROM ${t} WHERE bot_id = ?`).run(id);
       this.o.db.prepare('DELETE FROM bots WHERE id = ?').run(id);
     });
     tx();
@@ -710,6 +773,22 @@ export class Kryptowerk {
   }
 
   /** ein Takt: Kurse holen, Aufträge ausführen, Positionen pflegen, Neues bewerten, Equity merken */
+  /** E252: Lern-Bot – Thompson-Ziehung über die Varianten; Kauf, wenn die Punkte die Schwelle der gezogenen Variante erreichen */
+  private banditBewerten(botId: string, e: KryptoEinstellung, b: Beobachtung, groesse: number, p: number, signale: Signal[]) {
+    const ba = e.bandit;
+    if (!ba?.arme.length) return;
+    const staende = banditStaende(this.o.db, botId, ba);
+    const { index, ziehung } = banditZiehen(staende, ba.vorwissen, this.o.zufall ?? Math.random);
+    const arm = ba.arme[index]!;
+    this.modulMerken(botId, 'bandit', `${arm.name}: Ziehung ${ziehung >= 0 ? '+' : ''}${ziehung.toFixed(1)} %`, 'neutral');
+    if (p < arm.minPunkte) {
+      this.entscheidungMerken(botId, b.info.mint, b.info.symbol, 'hold', p / 100, `${p} Punkte < ${arm.minPunkte} · 🎰 ${arm.name}`, 'regeln', signale);
+      return;
+    }
+    const prof = profilBauen(e, arm, e.ausstieg.volatil?.an ? this.sigma(b.info.mint) : null);
+    this.kaufVersuchen(botId, e, b, groesse, `${p} Punkte · 🎰 ${arm.name} (${profilText(prof)})`, 'regeln', p / 100, signale, prof);
+  }
+
   /** E249: Zähler für /diagnose (Summen wachsen nur – die Differenz zweier Stände ergibt die Rate) */
   private zaehler = { summeTicks: 0, summeTakte: 0, summeTaktMs: 0, summeTaktUebersprungen: 0 };
   zaehlerStand(): Record<string, number | string> {
@@ -955,7 +1034,8 @@ export class Kryptowerk {
         const zuletzt = b.bewertet.get(bot.id) ?? 0;
         if (jetzt - zuletzt < NEU_BEWERTEN) continue;
         b.bewertet.set(bot.id, jetzt);
-        const signale = pruefen(e, b.info, b.letzter, b.rug, jetzt, this.echtzeit60(b.info.mint));
+        const sw = e.regeln.schwarm;
+        const signale = pruefen(e, b.info, b.letzter, b.rug, jetzt, this.echtzeit60(b.info.mint), sw?.an ? { schwarm: this.schwarmZahl(b.info.mint, bot.id, sw.minuten) } : undefined);
         this.musterEinrechnen(e, b.info.mint, signale);
         this.zuletztBewertet.set(bot.id, jetzt);
         for (const s of signale) this.modulMerken(bot.id, s.schluessel, `${b.info.symbol}: ${s.zeile}`, s.ton);
@@ -978,6 +1058,10 @@ export class Kryptowerk {
           continue;
         }
         const groesse = positionsGroesse(e, bot.kasse_sol - this.reserviert(bot.id));
+        if (e.art === 'bandit') {
+          this.banditBewerten(bot.id, e, b, groesse, p, signale);
+          continue;
+        }
         if (e.art === 'regeln') {
           if (p < e.regeln.minPunkte) {
             this.entscheidungMerken(bot.id, b.info.mint, b.info.symbol, 'hold', p / 100, `${p} Punkte < ${e.regeln.minPunkte}`, 'regeln', signale);
@@ -1043,7 +1127,7 @@ export class Kryptowerk {
   }
 
   /** Vorschlag „kaufen“ → das Risk-Gate entscheidet */
-  private kaufVersuchen(botId: string, e: KryptoEinstellung, b: Beobachtung, groesse: number, grund: string, quelle: 'regeln' | 'llm' | 'modell', sicherheit: number, signale: Signal[]) {
+  private kaufVersuchen(botId: string, e: KryptoEinstellung, b: Beobachtung, groesse: number, grund: string, quelle: 'regeln' | 'llm' | 'modell', sicherheit: number, signale: Signal[], profil?: Profil) {
     // E242: Muster-Schicht – kein Kauf, wenn das Muster-Modell einen Fall vorhersagt (auch nach der LLM-Antwort noch einmal geprüft)
     const veto = this.schichtSperre(e, b.info.mint);
     if (veto) return this.entscheidungMerken(botId, b.info.mint, b.info.symbol, 'hold', sicherheit, `Muster-Schicht: ${veto} – kein Kauf (${grund})`.slice(0, 400), 'modell', signale);
@@ -1052,7 +1136,9 @@ export class Kryptowerk {
     this.modulMerken(botId, 'gate', g.erlaubt ? `frei · ${g.grund}` : g.grund, g.erlaubt ? 'gut' : 'schlecht');
     if (!g.erlaubt) return this.entscheidungMerken(botId, b.info.mint, b.info.symbol, 'hold', sicherheit, `Gate: ${g.grund} (${grund})`, quelle, signale);
     const jetzt = this.o.uhr.jetzt();
-    this.auftraege.push({ botId, art: 'kauf', mint: b.info.mint, symbol: b.info.symbol, name: b.info.name, menge: groesse, grund, entschieden: jetzt, ab: jetzt + this.verzoegerung(botId, e), versuche: 0 });
+    // E252: Ausstiegsprofil beim Entscheiden festhalten (Variante des Lern-Bots, Stopps nach Schwankung)
+    const prof = profil ?? profilBauen(e, null, e.ausstieg.volatil?.an ? this.sigma(b.info.mint) : null);
+    this.auftraege.push({ botId, art: 'kauf', mint: b.info.mint, symbol: b.info.symbol, name: b.info.name, menge: groesse, grund, entschieden: jetzt, ab: jetzt + this.verzoegerung(botId, e), versuche: 0, profil: prof });
     b.aufzeichnen = true;
     this.entscheidungMerken(botId, b.info.mint, b.info.symbol, 'buy', sicherheit, grund, quelle, signale);
   }
@@ -1654,8 +1740,9 @@ export class Kryptowerk {
     this.o.db.transaction(() => {
       this.o.db.prepare('UPDATE bots SET kasse_sol = kasse_sol - ? WHERE id = ?').run(ausgegeben, a.botId);
       this.o.db
-        .prepare('INSERT INTO positionen (id, bot_id, mint, symbol, name, geoeffnet, token, rest_token, einsatz_sol, einstieg_preis, einstieg_spot, hoechst, live) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)')
-        .run(id, a.botId, a.mint, a.symbol, a.name, jetzt, r.tokenDelta, r.tokenDelta, ausgegeben, ausgegeben / r.tokenDelta, spot, spot);
+        .prepare('INSERT INTO positionen (id, bot_id, mint, symbol, name, geoeffnet, token, rest_token, einsatz_sol, einstieg_preis, einstieg_spot, hoechst, live, profil_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)')
+        .run(id, a.botId, a.mint, a.symbol, a.name, jetzt, r.tokenDelta, r.tokenDelta, ausgegeben, ausgegeben / r.tokenDelta, spot, spot, a.profil ? JSON.stringify(a.profil) : null);
+      if (a.profil?.arm) banditGezogen(this.o.db, a.botId, a.profil.arm, jetzt);
       this.o.db
         .prepare("INSERT INTO trades (bot_id, position_id, zeit, art, mint, symbol, sol, token, preis, gebuehr_sol, portal_sol, netz_sol, slippage, verzoegerung_ms, grund, signatur, live) VALUES (?, ?, ?, 'kauf', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)")
         .run(a.botId, id, jetzt, a.mint, a.symbol, ausgegeben, r.tokenDelta, ausgegeben / r.tokenDelta, pump, a.menge * this.portalSatz(e), r.netzSol, (ausgegeben / r.tokenDelta / spot - 1) * 100, jetzt - start + (start - a.entschieden), a.grund, r.signatur);
@@ -1705,6 +1792,7 @@ export class Kryptowerk {
         .prepare("INSERT INTO trades (bot_id, position_id, zeit, art, mint, symbol, sol, token, preis, gebuehr_sol, portal_sol, netz_sol, slippage, verzoegerung_ms, grund, signatur, live) VALUES (?, ?, ?, 'verkauf', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)")
         .run(a.botId, p.id, jetzt, a.mint, a.symbol, erhalten, verkauft, erhalten / verkauft, verkauft * spot * gebuehrSatz(s?.dex === 'pumpfun' || !s ? 'kurve' : 'pool', spot * ANGEBOT), verkauft * spot * this.portalSatz(e), r.netzSol, (1 - erhalten / verkauft / spot) * 100, verz, a.grund, r.signatur);
     })();
+    if (zu) this.geschlossen(p, erloes - p.einsatz_sol);
   }
 
   /** Scharf schalten: nur nach Paper-Mindestzeit, ohne offene Positionen, mit Wallet-Guthaben ≥ Budget (Dorf prüft Passwort/TOTP) */
@@ -1804,12 +1892,14 @@ export class Kryptowerk {
     this.o.db.transaction(() => {
       this.o.db.prepare('UPDATE bots SET kasse_sol = kasse_sol - ? WHERE id = ?').run(a.menge + netz, a.botId);
       this.o.db
-        .prepare('INSERT INTO positionen (id, bot_id, mint, symbol, name, geoeffnet, token, rest_token, einsatz_sol, einstieg_preis, einstieg_spot, hoechst) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(id, a.botId, a.mint, a.symbol, a.name, jetzt, f.token, f.token, a.menge + netz, f.preis, s.preisSol, s.preisSol);
+        .prepare('INSERT INTO positionen (id, bot_id, mint, symbol, name, geoeffnet, token, rest_token, einsatz_sol, einstieg_preis, einstieg_spot, hoechst, profil_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(id, a.botId, a.mint, a.symbol, a.name, jetzt, f.token, f.token, a.menge + netz, f.preis, s.preisSol, s.preisSol, a.profil ? JSON.stringify(a.profil) : null);
+      if (a.profil?.arm) banditGezogen(this.o.db, a.botId, a.profil.arm, jetzt);
       this.o.db
         .prepare("INSERT INTO trades (bot_id, position_id, zeit, art, mint, symbol, sol, token, preis, gebuehr_sol, portal_sol, netz_sol, slippage, verzoegerung_ms, grund) VALUES (?, ?, ?, 'kauf', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .run(a.botId, id, jetzt, a.mint, a.symbol, a.menge, f.token, f.preis, f.gebuehrSol, f.portalSol, netz, f.slippageProzent, verz, a.grund);
     })();
+    this.kaufMerken(a.mint, a.botId, jetzt);
   }
 
   /** false = fehlgeschlagen (wird erneut versucht) */
@@ -1840,6 +1930,7 @@ export class Kryptowerk {
         .prepare("INSERT INTO trades (bot_id, position_id, zeit, art, mint, symbol, sol, token, preis, gebuehr_sol, portal_sol, netz_sol, slippage, verzoegerung_ms, grund) VALUES (?, ?, ?, 'verkauf', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .run(a.botId, p.id, jetzt, a.mint, a.symbol, f.sol, menge, f.preis, f.gebuehrSol, f.portalSol, netz, f.slippageProzent, verz, a.grund);
     })();
+    if (zu) this.geschlossen(p, erloes - p.einsatz_sol);
     return true;
   }
 
@@ -1861,13 +1952,17 @@ export class Kryptowerk {
         this.entscheidungMerken(p.bot_id, p.mint, p.symbol, 'sell', null, grund, 'code');
         this.modulMerken(p.bot_id, modul, `${p.symbol}: ${grund}`, modul === 'tp' ? 'gut' : 'schlecht');
       };
-      if (plus <= -e.ausstieg.stopLossProzent) verkauf(p.rest_token, `Stop-Loss ${plus.toFixed(1)} %`, 'sl');
-      else if (e.ausstieg.trailingProzent > 0 && hoechst > p.einstieg_spot && kurs <= hoechst * (1 - e.ausstieg.trailingProzent / 100)) verkauf(p.rest_token, `Trailing Stop ${((kurs / hoechst - 1) * 100).toFixed(1)} % vom Hoch`, 'sl');
-      else if (jetzt - p.geoeffnet >= e.ausstieg.maxHaltMinuten * MINUTE) verkauf(p.rest_token, `Haltedauer ${e.ausstieg.maxHaltMinuten} min erreicht`, 'sl');
+      // E252: Ausstiegsprofil der Position (Variante/Schwankung beim Kauf); alte Positionen folgen der Einstellung
+      const pr = profilVon(p.profil_json, e);
+      const zs = pr.zeitStopp;
+      if (plus <= -pr.stopLossProzent) verkauf(p.rest_token, `Stop-Loss ${plus.toFixed(1)} %${pr.sigma != null ? ` (σ-Stopp −${pr.stopLossProzent} %)` : ''}`, 'sl');
+      else if (pr.trailingProzent > 0 && hoechst > p.einstieg_spot && kurs <= hoechst * (1 - pr.trailingProzent / 100)) verkauf(p.rest_token, `Trailing Stop ${((kurs / hoechst - 1) * 100).toFixed(1)} % vom Hoch`, 'sl');
+      else if (jetzt - p.geoeffnet >= pr.maxHaltMinuten * MINUTE) verkauf(p.rest_token, `Haltedauer ${pr.maxHaltMinuten} min erreicht`, 'sl');
+      else if (zs && zs.minuten > 0 && jetzt - p.geoeffnet >= zs.minuten * MINUTE && plus < zs.minPlusProzent) verkauf(p.rest_token, `Zeit-Stopp: nach ${zs.minuten} min nur ${plus >= 0 ? '+' : ''}${plus.toFixed(1)} % (< ${zs.minPlusProzent} %)`, 'sl');
       else {
-        const stufe = e.ausstieg.takeProfit[p.tp_stufe];
+        const stufe = pr.takeProfit[p.tp_stufe];
         if (stufe && plus >= stufe.beiProzent) {
-          const letzte = p.tp_stufe === e.ausstieg.takeProfit.length - 1;
+          const letzte = p.tp_stufe === pr.takeProfit.length - 1;
           const menge = letzte ? p.rest_token : Math.min(p.rest_token, (p.token * stufe.verkaufProzent) / 100);
           this.o.db.prepare('UPDATE positionen SET tp_stufe = tp_stufe + 1 WHERE id = ?').run(p.id);
           verkauf(menge, `Take-Profit ${p.tp_stufe + 1}: +${plus.toFixed(0)} %`, 'tp');
@@ -2168,9 +2263,13 @@ export class Kryptowerk {
       if (x.schluessel === 'hype' && !sig?.boost) return { ...x, an: false, zeile: 'aus – Häkchen „Boost & Profil“', zuletzt: null, ton: 'neutral' };
       if (x.schluessel === 'socials' && !sig?.socials) return { ...x, an: false, zeile: 'aus – Häkchen „Socials“', zuletzt: null, ton: 'neutral' };
       if (x.schluessel === 'x') return { ...x, an: false, zeile: 'aus – braucht Grok-Schlüssel', zuletzt: null, ton: 'neutral' };
+      // E252: Werft-Bausteine nur, wenn eingeschaltet
+      if (x.schluessel === 'kurve' && !((e.filter.kurveMinProzent ?? 0) > 0 || (e.filter.kurveMaxProzent ?? 100) < 100)) return { ...x, an: false, zeile: 'aus – Filter „Kurven-Fortschritt“', zuletzt: null, ton: 'neutral' };
+      if (x.schluessel === 'schwarm' && !e.regeln.schwarm?.an) return { ...x, an: false, zeile: 'aus – Baustein „Schwarm“', zuletzt: null, ton: 'neutral' };
+      if (x.schluessel === 'bandit' && e.art !== 'bandit') return { ...x, an: false, zeile: 'nur Lern-Bots', zuletzt: null, ton: 'neutral' };
       const ersatz = x.schluessel === 'groesse' ? `${positionsGroesse(e, this.botZeile(id).kasse_sol).toFixed(3)} SOL je Trade` : x.schluessel === 'tp' ? tpZeile : x.schluessel === 'sl' ? `−${e.ausstieg.stopLossProzent} % · Trail ${e.ausstieg.trailingProzent} %` : x.schluessel === 'gate' ? `${bot.kennzahlen.offen}/${e.limits.maxOffen} offen · Tag ${bot.kennzahlen.heuteSol >= 0 ? '+' : ''}${bot.kennzahlen.heuteSol.toFixed(2)}` : 'wartet';
       return { ...x, an: true, zeile: z?.zeile ?? ersatz, zuletzt: z?.zeit ?? null, ton: z?.ton ?? 'neutral' };
-    });
+    }).filter((x) => x.an || !WERFT_MODULE.has(x.schluessel)); // E252: ungenutzte Werft-Bausteine nicht im Kreis
     const zuletzt = this.zuletztBewertet.get(id) ?? 0;
     const status = this.notaus ? 'Not-Aus' : bot.status === 'pausiert' ? 'pausiert' : bot.status === 'gestoppt' ? 'gestoppt' : e.art === 'rl' && !this.o.muster?.rlBereit ? 'wartet auf Modell' : this.llmLaeuft.has(id) ? 'LLM denkt …' : jetzt - zuletzt < 10_000 ? 'scoring …' : this.o.portal?.online ? 'lauscht …' : 'wartet auf Daten';
     const beobachtet = [...this.tokens.values()].filter((b) => b.letzter && jetzt - b.letzter.zeit < 5 * MINUTE);
@@ -2221,7 +2320,59 @@ export class Kryptowerk {
       echtzeit: this.o.strom?.status() ?? null,
       tokenKerzen: this.tokenKerzenFuer(positionen.map((p) => ({ mint: p.mint, symbol: p.symbol })), alarmGrenzen(e)),
       musterRat: this.musterRatFuer(positionen.map((p) => ({ mint: p.mint, symbol: p.symbol })), alarmGrenzen(e)),
+      werft: this.werftTafel(id, e),
     };
+  }
+
+  /** E252: Werft-Tafel – aktive Bausteine, Profil je offene Position, Schwarm, Lernstand des Lern-Bots */
+  werftTafel(id: string, e: KryptoEinstellung): KryptoWerft {
+    const jetzt = this.o.uhr.jetzt();
+    const f = e.filter;
+    const a = e.ausstieg;
+    const bausteine: string[] = [];
+    if (e.art === 'bandit') bausteine.push(`🎰 Lern-Bot · ${e.bandit?.arme.length ?? 0} Varianten`);
+    if ((f.kurveMinProzent ?? 0) > 0 || (f.kurveMaxProzent ?? 100) < 100) bausteine.push(`🎓 Kurve ${f.kurveMinProzent ?? 0}–${f.kurveMaxProzent ?? 100} %`);
+    if (e.regeln.schwarm?.an) bausteine.push(`🐝 Schwarm ≥ ${e.regeln.schwarm.minBots} in ${e.regeln.schwarm.minuten} min${e.regeln.schwarm.pflicht ? ' (Pflicht)' : ''}`);
+    if (a.volatil?.an) bausteine.push(`🌊 Stopp ${a.volatil.slFaktor}σ · TP ${a.volatil.tpFaktor}σ`);
+    if (a.zeitStopp && a.zeitStopp.minuten > 0) bausteine.push(`⏱ Zeit-Stopp ${a.zeitStopp.minuten} min < ${a.zeitStopp.minPlusProzent} %`);
+    const positionen = this.offenePositionen(id).map((p) => {
+      const sn = this.tokens.get(p.mint)?.letzter;
+      const pr = profilVon(p.profil_json, e);
+      const zs = pr.zeitStopp && pr.zeitStopp.minuten > 0 ? `${Math.max(0, Math.ceil((p.geoeffnet + pr.zeitStopp.minuten * MINUTE - jetzt) / MINUTE))} min · < ${pr.zeitStopp.minPlusProzent} %` : null;
+      return {
+        id: p.id,
+        symbol: p.symbol,
+        kurveProzent: sn ? (sn.dex === 'pumpfun' ? kurveFortschritt(sn.preisSol) : 100) : null,
+        stopProzent: pr.stopLossProzent,
+        trailingProzent: pr.trailingProzent,
+        tpProzent: pr.takeProfit.slice(p.tp_stufe).map((t) => t.beiProzent),
+        maxHaltMinuten: pr.maxHaltMinuten,
+        zeitStopp: zs,
+        variante: pr.arm ?? null,
+        sigmaProzent: pr.sigma ?? null,
+        plusProzent: sn ? (sn.preisSol / p.einstieg_spot - 1) * 100 : null,
+      };
+    });
+    const fenster = e.regeln.schwarm?.minuten ?? 10;
+    const schwarm = [...this.schwarmKarte()]
+      .map(([mint]) => ({ mint, symbol: this.tokens.get(mint)?.info.symbol ?? `${mint.slice(0, 4)}…`, bots: this.schwarmZahl(mint, id, fenster) }))
+      .filter((x) => x.bots > 0)
+      .sort((x, y) => y.bots - x.bots)
+      .slice(0, 6);
+    let bandit: KryptoWerft['bandit'] = null;
+    if (e.art === 'bandit' && e.bandit) {
+      const st = banditStaende(this.o.db, id, e.bandit);
+      const beste = besteWahrscheinlichkeiten(st, e.bandit.vorwissen);
+      bandit = {
+        vorwissen: e.bandit.vorwissen,
+        trades: st.reduce((x, y) => x + y.n, 0),
+        arme: e.bandit.arme.map((arm, i) => {
+          const sch = armSchaetzung(st[i]!, e.bandit!.vorwissen);
+          return { name: arm.name, minPunkte: arm.minPunkte, profil: profilText(arm), n: st[i]!.n, mittelProzent: Math.round(sch.mittel * 10) / 10, streuungProzent: Math.round(sch.unsicher * 10) / 10, ziehungen: st[i]!.ziehungen, letzteZiehung: st[i]!.letzte, besteWahrscheinlichkeit: beste[i]! };
+        }),
+      };
+    }
+    return { bausteine, positionen, schwarm, bandit };
   }
 }
 

@@ -167,6 +167,7 @@ const VORLAGE_FRUEHERE_FASSUNGEN: Record<string, string[]> = {
     '0948db9c4de5dc3d90ff58a4fc69940e32ce5ccd0680037547ce1f105661fc7f', // E231 (ein Backtest-Fenster, ohne Tage im Plus)
     '39905afd63ff5b8b330fd5672ea2429837578301b53088cc3a5e2d8e6ab9d84d', // E234 (ohne Muster-Modell)
     '47918450a391ebc15934415de003e83f4aae0f15c7502a80c30b17f4682576a2', // E235 (höchstens 6 eigene Bots, RL-Bot zählt mit)
+    'e129f3fbd2c12748b92018bcc548fdea2ab9f9be765472001bbe5b2485577005', // vor E252 (ohne Werft: Vorlagen, Bausteine, Lern-Bots)
   ],
   'Hafen/aktionen/muster-meister.md': [
     '5bc10bdc2be0f0f5467b8f6e86efe51ab5edf5235826e50c120527b440797d0f', // E235 (nur Grundsignal)

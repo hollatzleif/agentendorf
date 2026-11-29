@@ -3,6 +3,7 @@
 import type { KryptoEinstellung, KryptoModulSchluessel } from '@dorf/shared';
 import { ANGEBOT, type Markt, kurveAusKurs, liquiditaetSol } from './kurve.js';
 import type { RugBericht, Schnappschuss } from './quellen.js';
+import { kurveFortschritt } from './werft.js';
 
 export interface TokenInfo {
   mint: string;
@@ -62,7 +63,12 @@ const prozent = (n: number, d = 1) => `${zahlDe(n, d)} %`;
 const usd = (n: number) => `$${n >= 1000 ? `${zahlDe(n / 1000, 1)}k` : Math.round(n)}`;
 
 /** Prüfmodule, die aus den Daten einer Beobachtung ein Signal machen (Rug, Dev, Bundle, Holder, Volumen, Sniper) */
-export function pruefen(e: KryptoEinstellung, t: TokenInfo, s: Schnappschuss, rug: RugBericht | null, jetzt: number, echtzeit?: Echtzeit60 | null): Signal[] {
+/** E252: Zusatzdaten aus der Flotte (Schwarm: wie viele ANDERE Bots den Token zuletzt gekauft haben) */
+export interface PruefExtra {
+  schwarm?: number | null;
+}
+
+export function pruefen(e: KryptoEinstellung, t: TokenInfo, s: Schnappschuss, rug: RugBericht | null, jetzt: number, echtzeit?: Echtzeit60 | null, extra?: PruefExtra): Signal[] {
   const f = e.filter;
   const r: Signal[] = [];
   const gefahr = rug?.risiken.filter((x) => x.stufe === 'danger') ?? [];
@@ -123,6 +129,21 @@ export function pruefen(e: KryptoEinstellung, t: TokenInfo, s: Schnappschuss, ru
     const n = t.smartKaeufer ?? 0;
     const p = Math.min(HYPE_PUNKTE.smartMax, n * HYPE_PUNKTE.jeSmart);
     r.push({ schluessel: 'kol', sperre: false, punkte: p, ton: p ? 'gut' : 'neutral', zeile: t.smartZeit == null ? 'noch nicht geprüft' : n ? `${n} Smart-Wallet${n === 1 ? '' : 's'} unter den ersten Käufern` : 'keine Smart-Wallets' });
+  }
+  // E252: Kurven-Fortschritt (nur Pump.fun-Kurve; nach dem Abschluss = 100 %)
+  const kMin = f.kurveMinProzent ?? 0;
+  const kMax = f.kurveMaxProzent ?? 100;
+  if (kMin > 0 || kMax < 100) {
+    const k = s.dex === 'pumpfun' ? kurveFortschritt(s.preisSol) : 100;
+    const drin = k != null && k >= kMin && k <= kMax;
+    r.push({ schluessel: 'kurve', sperre: !drin, punkte: drin ? 5 : 0, ton: drin ? 'gut' : 'schlecht', zeile: k == null ? 'Kurve unbekannt' : `Kurve ${zahlDe(k, 0)} % (${kMin}–${kMax} %)` });
+  }
+  // E252: Schwarm – andere Bots der Flotte im selben Token
+  const sw = e.regeln.schwarm;
+  if (sw?.an) {
+    const n = extra?.schwarm ?? 0;
+    const zuWenig = sw.pflicht && n < sw.minBots;
+    r.push({ schluessel: 'schwarm', sperre: zuWenig, punkte: Math.min(30, n * 10), ton: n >= sw.minBots ? 'gut' : zuWenig ? 'schlecht' : 'neutral', zeile: `${n} Bot${n === 1 ? '' : 's'} in ${sw.minuten} min${sw.pflicht ? ` (mind. ${sw.minBots})` : ''}` });
   }
   r.push({ schluessel: 'sniper', sperre: !imFenster, punkte: imFenster ? Math.round(Math.max(0, Math.min(30, 10 + schwung / 3))) : 0, ton: imFenster ? (schwung > 0 ? 'gut' : 'neutral') : 'schlecht', zeile: `${alter < 120 ? `${alter}s` : `${Math.round(alter / 60)}m`} · MC ${usd(mw)} · ${liq.toFixed(1)} SOL${schwung ? ` · ${schwung > 0 ? '+' : ''}${prozent(schwung, 0)}` : ''}` });
   return r;
