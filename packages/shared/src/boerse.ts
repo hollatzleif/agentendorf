@@ -4,9 +4,9 @@
  */
 export type Punkt = [string, number]; // [JJJJ-MM-TT, Wert]
 
-export const ZEITRAEUME = ['1W', '1M', '3M', '6M', 'YTD', '1J', '3J', '5J', 'MAX'] as const;
+export const ZEITRAEUME = ['24H', '1W', '1M', '3M', '6M', 'YTD', '1J', '3J', '5J', 'MAX'] as const;
 export type Zeitraum = (typeof ZEITRAEUME)[number];
-export const ZEITRAUM_TEXT: Record<Zeitraum, string> = { '1W': '1 Woche', '1M': '1 Monat', '3M': '3 Monate', '6M': '6 Monate', YTD: 'Seit Jahresbeginn', '1J': '1 Jahr', '3J': '3 Jahre', '5J': '5 Jahre', MAX: 'Alles' };
+export const ZEITRAUM_TEXT: Record<Zeitraum, string> = { '24H': '24 Stunden', '1W': '1 Woche', '1M': '1 Monat', '3M': '3 Monate', '6M': '6 Monate', YTD: 'Seit Jahresbeginn', '1J': '1 Jahr', '3J': '3 Jahre', '5J': '5 Jahre', MAX: 'Alles' };
 
 const tagPlus = (tag: string, n: number) => new Date(Date.parse(`${tag}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const monatePlus = (tag: string, n: number) => {
@@ -18,6 +18,8 @@ const monatePlus = (tag: string, n: number) => {
 /** Erster Tag des Zeitraums (inklusive) – MAX = null (alles) */
 export function zeitraumVon(z: Zeitraum, heute: string): string | null {
   switch (z) {
+    case '24H':
+      return tagPlus(heute, -1);
     case '1W':
       return tagPlus(heute, -7);
     case '1M':
@@ -56,6 +58,10 @@ export interface Kennzahlen {
   bis: string;
   differenz: number;
   prozent: number | null;
+  /** E253: Gewinn/Verlust durch Kurse (ohne Ein-/Auszahlungen) – nur mit zeitgewichteter Rendite, sonst null */
+  gewinn: number | null;
+  /** E253: Ein- minus Auszahlungen im Zeitraum (= Wertänderung − Gewinn) – nur mit zeitgewichteter Rendite */
+  einzahlungen: number | null;
   hoch: { wert: number; datum: string };
   tief: { wert: number; datum: string };
   /** größter Rückgang vom Hoch, als Anteil (−0,12 = −12 %) */
@@ -98,6 +104,7 @@ export function kennzahlen(p: Punkt[], rendite?: Punkt[]): Kennzahlen | null {
   const sortiert = [...tage].sort((a, b) => a.anteil - b.anteil);
   const gesamt = rendite && rendite.length >= 2 ? (1 + rendite.at(-1)![1]) / (1 + rendite[0]![1]) - 1 : start ? ende / start - 1 : null;
   const jahre = (Date.parse(w.at(-1)![0]) - Date.parse(w[0]![0])) / (365.25 * 86_400_000);
+  const g = rendite && rendite.length >= 2 ? gewinnAusRendite(w, rendite) : null;
   return {
     start,
     ende,
@@ -105,6 +112,8 @@ export function kennzahlen(p: Punkt[], rendite?: Punkt[]): Kennzahlen | null {
     bis: w.at(-1)![0],
     differenz: ende - start,
     prozent: gesamt,
+    gewinn: g,
+    einzahlungen: g == null ? null : ende - start - g,
     hoch,
     tief,
     maxRueckgang: mdd,
@@ -114,6 +123,103 @@ export function kennzahlen(p: Punkt[], rendite?: Punkt[]): Kennzahlen | null {
     plusTage: tage.length ? tage.filter((t) => t.anteil > 0).length / tage.length : null,
     proJahr: gesamt != null && jahre >= 1 ? (1 + gesamt) ** (1 / jahre) - 1 : null,
   };
+}
+
+/**
+ * E253: Gewinn in Geld aus Wertreihe und zeitgewichteter Rendite: je Schritt Wert davor × Rendite des Schritts.
+ * Ein-/Auszahlungen bewegen den Wert, aber nicht die Rendite – sie zählen so nicht als Gewinn. Tage nach dem letzten
+ * Rendite-Punkt (Saxo rechnet nachts) zählen als reine Kursänderung.
+ */
+export function gewinnAusRendite(werte: Punkt[], rendite: Punkt[]): number | null {
+  const wert = (d: string) => {
+    let v: number | null = null;
+    for (const [t, x] of werte) {
+      if (t > d) break;
+      v = x;
+    }
+    return v;
+  };
+  let g = 0;
+  let schritte = 0;
+  for (let i = 1; i < rendite.length; i++) {
+    const v = wert(rendite[i - 1]![0]);
+    const a = 1 + rendite[i - 1]![1];
+    if (v == null || !(a > 0)) continue;
+    g += v * ((1 + rendite[i]![1]) / a - 1);
+    schritte++;
+  }
+  if (!schritte) return null;
+  const letzte = rendite.at(-1)![0];
+  const nach = werte.filter(([d]) => d > letzte);
+  const basis = wert(letzte);
+  if (nach.length && basis != null) g += nach.at(-1)![1] - basis;
+  return g;
+}
+
+/** E253: Kerze (Eröffnung = Schluss der Kerze davor, Hoch/Tief aus allen Ständen dazwischen) */
+export interface BoerseKerze {
+  /** Beginn (ms) */
+  zeit: number;
+  ms: number;
+  o: number;
+  h: number;
+  l: number;
+  c: number;
+  /** Anzahl Stände in der Kerze */
+  n: number;
+}
+
+/** Zeitpunkt eines Punkts in ms: Tageswerte (JJJJ-MM-TT) gelten als Schluss des Tages, Zwischenstände tragen ihre Uhrzeit */
+export function punktZeit(d: string) {
+  return d.length <= 10 ? Date.parse(`${d}T23:59:00Z`) : Date.parse(d);
+}
+
+/** E253: Stände zu Kerzen gleicher Länge bündeln (Woche ab Montag, Monat ab dem 1.; sonst feste Länge ab Mitternacht UTC) */
+export function kerzenBauen(p: Punkt[], takt: KerzenTakt): BoerseKerze[] {
+  const punkte = p.map(([d, v]) => [punktZeit(d), v] as const).filter(([t, v]) => Number.isFinite(t) && Number.isFinite(v)).sort((a, b) => a[0] - b[0]);
+  const beginn = (t: number) => {
+    const d = new Date(t);
+    if (takt === '1Mo') return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
+    if (takt === '1Wo') {
+      const m = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+      return m - ((d.getUTCDay() + 6) % 7) * 86_400_000;
+    }
+    const ms = KERZEN_MS[takt];
+    return Math.floor(t / ms) * ms;
+  };
+  const r: BoerseKerze[] = [];
+  let vorher: number | null = null;
+  for (const [t, v] of punkte) {
+    const b = beginn(t);
+    const k = r.at(-1);
+    if (k && k.zeit === b) {
+      k.h = Math.max(k.h, v);
+      k.l = Math.min(k.l, v);
+      k.c = v;
+      k.n++;
+    } else {
+      const o = vorher ?? v;
+      const ms = takt === '1Mo' ? Date.UTC(new Date(b).getUTCFullYear(), new Date(b).getUTCMonth() + 1, 1) - b : takt === '1Wo' ? 7 * 86_400_000 : KERZEN_MS[takt];
+      r.push({ zeit: b, ms, o, h: Math.max(o, v), l: Math.min(o, v), c: v, n: 1 });
+    }
+    vorher = v;
+  }
+  return r;
+}
+
+export const KERZEN_TAKTE = ['1h', '4h', '1T', '1Wo', '1Mo'] as const;
+export type KerzenTakt = (typeof KERZEN_TAKTE)[number];
+export const KERZEN_TAKT_TEXT: Record<KerzenTakt, string> = { '1h': '1 Stunde', '4h': '4 Stunden', '1T': '1 Tag', '1Wo': '1 Woche', '1Mo': '1 Monat' };
+const KERZEN_MS: Record<KerzenTakt, number> = { '1h': 3_600_000, '4h': 4 * 3_600_000, '1T': 86_400_000, '1Wo': 7 * 86_400_000, '1Mo': 30 * 86_400_000 };
+
+/** E253: passender Kerzen-Takt für eine Zeitspanne (ms): höchstens ~90 Kerzen */
+export function kerzenTaktFuer(spanneMs: number): KerzenTakt {
+  const tag = 86_400_000;
+  if (spanneMs <= 2 * tag) return '1h';
+  if (spanneMs <= 10 * tag) return '4h';
+  if (spanneMs <= 100 * tag) return '1T';
+  if (spanneMs <= 2 * 365 * tag) return '1Wo';
+  return '1Mo';
 }
 
 /** Monatsrenditen (Anteil) aus einer Index- oder Wertreihe: { 2026: { 1: 0.02, … } } – Monat 1–12 */

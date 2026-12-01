@@ -4,6 +4,10 @@ import {
   aufHundert,
   jahresRendite,
   kennzahlen,
+  kerzenBauen,
+  kerzenTaktFuer,
+  KERZEN_TAKT_TEXT,
+  punktZeit,
   konzentration,
   korrelation,
   monatsRenditen,
@@ -20,10 +24,13 @@ import {
 import { api, ApiFehler } from '../api';
 import { useDesign } from '../apple/design';
 import { Em, EmText } from '../hafen/zeichen';
-import { AnteilBalken, FARBEN, LinienDiagramm, datumKurz, geldFormat, prozentText, usePrivat, type Reihe } from './teile';
+import { AnteilBalken, FARBEN, KerzenDiagramm, LinienDiagramm, datumKurz, geldFormat, prozentText, usePrivat, type Reihe } from './teile';
 
 const heute = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Vienna' });
 type Anzeige = 'wert' | 'prozent' | 'index';
+/** E253: Linie oder Kerzen */
+type Ansicht = 'linie' | 'kerzen';
+const ISO_MINUTE = (ms: number) => new Date(ms).toISOString().slice(0, 16);
 type Gruppe = 'position' | 'art' | 'waehrung' | 'depot';
 
 interface Teil {
@@ -40,6 +47,8 @@ interface Teil {
   reihe: Punkt[];
   /** zeitgewichtete Rendite (nur Saxo-Konto) */
   rendite?: Punkt[];
+  /** E253: Zwischenstände (alle 30 min, letzte 8 Tage) – Zeit als ISO bis zur Minute */
+  stunden?: Punkt[];
   /** Hinweis zur Herkunft der Reihe */
   quelle: string;
   /** Einstand (Kaufwert) in Kontowährung, wenn bekannt */
@@ -72,11 +81,14 @@ function teileBauen(a: BoerseAnalyse): Teil[] {
     const zusammen = new Map<string, number>(konto);
     for (const [d, v] of tageGesamt) if (!zusammen.has(d)) zusammen.set(d, v);
     const rendite: Punkt[] = s.verlauf.filter((v) => v.rendite != null).map((v) => [v.datum, v.rendite!]);
-    teile.push({ schluessel: 'saxo', name: 'Saxo-Konto gesamt', depot: 'Saxo', art: 'Konto', waehrung: s.waehrung, wert: s.gesamt, reihe: [...zusammen.entries()].sort((x, y) => x[0].localeCompare(y[0])), rendite, quelle: 'Saxo-Performance (Kontowert, inkl. Ein-/Auszahlungen)', gesamt: true });
+    const stunden = s.stunden ?? [];
+    const zwischen = (f: (x: (typeof stunden)[number]) => number | null | undefined): Punkt[] => stunden.map((x) => [ISO_MINUTE(x.zeit), f(x)] as [string, number | null | undefined]).filter((x): x is Punkt => x[1] != null && Number.isFinite(x[1]));
+    teile.push({ schluessel: 'saxo', name: 'Saxo-Konto gesamt', depot: 'Saxo', art: 'Konto', waehrung: s.waehrung, wert: s.gesamt, reihe: [...zusammen.entries()].sort((x, y) => x[0].localeCompare(y[0])), rendite, stunden: zwischen((x) => x.gesamt), quelle: 'Saxo-Performance (Kontowert, inkl. Ein-/Auszahlungen)', gesamt: true });
     for (const p of s.positionen) {
       const r = saxoReihe(a, p.symbol, p.name);
+      const st = zwischen((x) => x.werte[p.symbol ?? p.name]);
       const faktor = p.wert && p.kurs && p.stueck ? p.wert / (p.kurs * p.stueck) : null;
-      teile.push({ schluessel: `saxo:${p.symbol ?? p.name}`, name: p.name, ...(p.geschaetzt ? { geschaetzt: true } : {}), depot: 'Saxo', art: p.art ?? 'Sonstiges', waehrung: p.waehrung ?? s.waehrung, wert: p.wert ?? null, reihe: r.reihe, quelle: r.quelle, ...(p.einstand && p.stueck && faktor ? { einstandWert: p.einstand * p.stueck * faktor } : {}) });
+      teile.push({ schluessel: `saxo:${p.symbol ?? p.name}`, name: p.name, ...(p.geschaetzt ? { geschaetzt: true } : {}), depot: 'Saxo', art: p.art ?? 'Sonstiges', waehrung: p.waehrung ?? s.waehrung, wert: p.wert ?? null, reihe: r.reihe, stunden: st, quelle: r.quelle, ...(p.einstand && p.stueck && faktor ? { einstandWert: p.einstand * p.stueck * faktor } : {}) });
     }
     if (s.bar) teile.push({ schluessel: 'saxo:bar', name: 'Bargeld (Saxo)', depot: 'Saxo', art: 'Bargeld', waehrung: s.waehrung, wert: s.bar, reihe: s.tage.length ? [] : [], quelle: 'nur aktueller Stand' });
   }
@@ -116,6 +128,7 @@ export function BoerseAnalyseAnsicht() {
   const [zeitraum, setZeitraum] = useState<Zeitraum | 'eigen'>(() => (localStorage.getItem('dorf-boerse-zeitraum') as Zeitraum | null) ?? '1J');
   const [eigenVon, setEigenVon] = useState('');
   const [eigenBis, setEigenBis] = useState('');
+  const [ansicht, setAnsicht] = useState<Ansicht>(() => (localStorage.getItem('dorf-boerse-ansicht') as Ansicht | null) ?? 'linie');
   const [anzeige, setAnzeige] = useState<Anzeige>(() => (localStorage.getItem('dorf-boerse-anzeige') as Anzeige | null) ?? 'wert');
   const [sichtbarRoh, setSichtbarRoh] = useState<string[] | null>(sichtbarLaden);
   const [summeZeigen, setSummeZeigen] = useState(false);
@@ -128,8 +141,24 @@ export function BoerseAnalyseAnsicht() {
   const teile = useMemo(() => (a ? teileBauen(a) : []), [a]);
   const von = zeitraum === 'eigen' ? eigenVon || null : zeitraumVon(zeitraum, heute());
   const bis = zeitraum === 'eigen' ? eigenBis || null : null;
+  // E253: 24 h aus den Zwischenständen (alle 30 min); ohne sie letzter Tag gegen den Vortag
+  const tag24 = zeitraum === '24H';
+  const von24 = useMemo(() => ISO_MINUTE(Date.now() - 24 * 3_600_000), [zeitraum, a]);
+  const mitStunden = (t: Teil) => tag24 && (t.stunden?.filter(([d]) => d >= von24).length ?? 0) >= 2;
+  const ausschnitt = (t: Teil): { reihe: Punkt[]; rendite?: Punkt[] } => (mitStunden(t) ? { reihe: schneiden(t.stunden!, von24) } : { reihe: schneiden(t.reihe, von, bis), ...(t.rendite ? { rendite: schneiden(t.rendite, von, bis) } : {}) });
   // Kennzahlen aller Teile nur neu rechnen, wenn sich Daten oder Zeitraum ändern (nicht bei jedem Klick)
-  const kz = useMemo(() => new Map<string, Kennzahlen | null>(teile.map((t) => [t.schluessel, kennzahlen(schneiden(t.reihe, von, bis), t.rendite ? schneiden(t.rendite, von, bis) : undefined)])), [teile, von, bis]);
+  const kz = useMemo(
+    () =>
+      new Map<string, Kennzahlen | null>(
+        teile.map((t) => {
+          const x = ausschnitt(t);
+          const k = kennzahlen(x.reihe, x.rendite);
+          // Zwischenstände sind keine Tage: Tageskennzahlen gäbe es hier nicht
+          return [t.schluessel, k && mitStunden(t) ? { ...k, volatilitaet: null, besterTag: null, schlechtesterTag: null, plusTage: null } : k];
+        }),
+      ),
+    [teile, von, bis, tag24, von24],
+  );
   if (q.isLoading) return <p className="leise">Lade …</p>;
   if (q.error) return <p className="fehler">{(q.error as Error).message}</p>;
   if (!a || !teile.length)
@@ -164,6 +193,10 @@ export function BoerseAnalyseAnsicht() {
     setZeitraum(z);
     if (z !== 'eigen') localStorage.setItem('dorf-boerse-zeitraum', z);
   };
+  const ansichtWaehlen = (x: Ansicht) => {
+    setAnsicht(x);
+    localStorage.setItem('dorf-boerse-ansicht', x);
+  };
   const anzeigeWaehlen = (x: Anzeige) => {
     setAnzeige(x);
     localStorage.setItem('dorf-boerse-anzeige', x);
@@ -173,14 +206,14 @@ export function BoerseAnalyseAnsicht() {
   const geld = geldFormat(privat, waehrung);
   const geld0 = geldFormat(privat, waehrung, 0);
   // Reihen im Zeitraum
-  const imZeitraum = (t: Teil) => schneiden(t.reihe, von, bis);
+  const imZeitraum = (t: Teil) => ausschnitt(t).reihe;
   const sichtbare = teile.filter((t) => sichtbar.has(t.schluessel));
   const nurKurs = sichtbare.some((t) => t.nurKurs);
   const anzeigeJetzt: Anzeige = nurKurs && anzeige === 'wert' ? 'index' : anzeige;
   const reihen: Reihe[] = sichtbare
     .map((t) => {
       const p = imZeitraum(t);
-      const twr = t.rendite ? schneiden(t.rendite, von, bis) : null;
+      const twr = ausschnitt(t).rendite ?? null;
       let punkte: Punkt[] = p;
       if (anzeigeJetzt === 'index') punkte = twr && twr.length > 1 ? twr.map(([d, r]) => [d, ((1 + r) / (1 + twr[0]![1])) * 100]) : aufHundert(p);
       if (anzeigeJetzt === 'prozent') punkte = twr && twr.length > 1 ? twr.map(([d, r]) => [d, (1 + r) / (1 + twr[0]![1]) - 1]) : aufHundert(p).map(([d, v]) => [d, v / 100 - 1]);
@@ -196,6 +229,20 @@ export function BoerseAnalyseAnsicht() {
     if (teilReihen.length > 1) reihen.push({ schluessel: 'summe', name: 'Summe der sichtbaren Positionen', farbe: 'var(--text)', punkte: summieren(teilReihen), strich: true });
   }
   const format = anzeigeJetzt === 'wert' ? (n: number) => geld0(n) : anzeigeJetzt === 'index' ? (n: number) => n.toLocaleString('de-DE', { maximumFractionDigits: 1 }) : (n: number) => prozentText(n);
+
+  // E253: Kerzen für den ersten sichtbaren Teil – Tageswerte + Zwischenstände (Dochte), im Zeitraum
+  const kerzenTeil = sichtbare.find((t) => t.reihe.length || t.stunden?.length) ?? null;
+  const kerzenPunkte: Punkt[] = (() => {
+    if (!kerzenTeil) return [];
+    const x = ausschnitt(kerzenTeil).reihe;
+    if (mitStunden(kerzenTeil)) return x;
+    const st = (kerzenTeil.stunden ?? []).filter(([d]) => (!von || d >= von) && (!bis || d.slice(0, 10) <= bis));
+    // Tageswerte gelten als Tagesschluss; Zwischenstände desselben Tages verfeinern Hoch/Tief
+    return [...x, ...st].sort((p, q) => punktZeit(p[0]) - punktZeit(q[0]));
+  })();
+  const kerzenTakt = kerzenTaktFuer(kerzenPunkte.length > 1 ? punktZeit(kerzenPunkte.at(-1)![0]) - punktZeit(kerzenPunkte[0]![0]) : 0);
+  const kerzen = kerzenBauen(kerzenPunkte, kerzenTakt);
+  const kerzenFormat = kerzenTeil?.nurKurs ? (n: number) => n.toLocaleString('de-DE', { maximumFractionDigits: 2 }) : (n: number) => geld0(n);
 
   // Kennzahlen-Karte: erster sichtbarer Teil mit Werten
   const fokus = sichtbare.find((t) => kz.get(t.schluessel)) ?? teile.find((t) => kz.get(t.schluessel));
@@ -262,7 +309,7 @@ export function BoerseAnalyseAnsicht() {
         <div className="ba-chips" role="group" aria-label="Zeitraum">
           {ZEITRAEUME.map((z) => (
             <button key={z} type="button" className={`klein${zeitraum === z ? ' an' : ''}`} aria-pressed={zeitraum === z} title={ZEITRAUM_TEXT[z]} onClick={() => zeitraumWaehlen(z)}>
-              {z === 'MAX' ? 'Max' : z}
+              {z === 'MAX' ? 'Max' : z === '24H' ? '24 h' : z}
             </button>
           ))}
           <button type="button" className={`klein${zeitraum === 'eigen' ? ' an' : ''}`} aria-pressed={zeitraum === 'eigen'} onClick={() => zeitraumWaehlen('eigen')}>
@@ -287,6 +334,13 @@ export function BoerseAnalyseAnsicht() {
               {text}
             </button>
           ))}
+          <span className="ba-trenner" aria-hidden />
+          <button type="button" className={`klein${ansicht === 'linie' ? ' an' : ''}`} aria-pressed={ansicht === 'linie'} onClick={() => ansichtWaehlen('linie')}>
+            Linie
+          </button>
+          <button type="button" className={`klein${ansicht === 'kerzen' ? ' an' : ''}`} aria-pressed={ansicht === 'kerzen'} onClick={() => ansichtWaehlen('kerzen')}>
+            Kerzen
+          </button>
           <button type="button" className={`klein${privat ? ' an' : ''}`} aria-pressed={privat} title="Beträge verbergen" onClick={() => setPrivat(!privat)}>
             <EmText t={privat ? '🙈 Beträge aus' : '👁 Beträge'} />
           </button>
@@ -302,7 +356,24 @@ export function BoerseAnalyseAnsicht() {
           <div className="bank-kachel">
             <span className="leise">{zeitraum === 'eigen' ? 'Im Zeitraum' : ZEITRAUM_TEXT[zeitraum]}</span>
             <strong className={(k.prozent ?? 0) >= 0 ? 'plus' : 'minus'}>{prozentText(k.prozent)}</strong>
-            {!fokus.nurKurs && <span className="leise">{geld(k.differenz, true)}</span>}
+            {!fokus.nurKurs &&
+              (k.gewinn != null ? (
+                // E253: Prozent = Rendite ohne Ein-/Auszahlungen → daneben der Gewinn in Geld, Einzahlungen getrennt
+                <span className="leise" data-testid="ba-gewinn">
+                  <span className={k.gewinn >= 0 ? 'plus' : 'minus'}>{geld(k.gewinn, true)}</span> Kursgewinn
+                  {Math.abs(k.einzahlungen ?? 0) >= 0.5 && (
+                    <>
+                      <br />
+                      {geld(k.einzahlungen, true)} {(k.einzahlungen ?? 0) >= 0 ? 'eingezahlt' : 'ausgezahlt'} · Wert {geld(k.differenz, true)}
+                    </>
+                  )}
+                </span>
+              ) : (
+                <span className="leise" title={fokus.gesamt ? 'Wertänderung – Ein- und Auszahlungen sind hier enthalten' : undefined}>
+                  {geld(k.differenz, true)}
+                  {fokus.gesamt && mitStunden(fokus) ? ' inkl. Ein-/Auszahlungen' : ''}
+                </span>
+              ))}
           </div>
           {k.proJahr != null && (
             <div className="bank-kachel">
@@ -344,12 +415,28 @@ export function BoerseAnalyseAnsicht() {
       <DepotZiel jetzt={(a.saxo?.gesamt ?? 0) + a.eigen.reduce((x, w) => x + (w.wertEur ?? 0), 0)} geld={geld0} />
 
       <section className="karte innen ba-diagramm" aria-label="Verlauf">
+        {ansicht === 'kerzen' && kerzenTeil ? (
+          <>
+            <KerzenDiagramm kerzen={kerzen} takt={kerzenTakt} format={kerzenFormat} name={kerzenTeil.name} />
+            <p className="leise" data-testid="kerzen-hinweis">
+              {kerzenTeil.name} · eine Kerze = {KERZEN_TAKT_TEXT[kerzenTakt]}. Eröffnung = Schluss der Kerze davor; Hoch und Tief kommen aus den Ständen dazwischen
+              {kerzenTeil.stunden?.length ? ' (Zwischenstände alle 30 min der letzten 8 Tage, davor Tageswerte)' : ' (Tageswerte)'}
+              {sichtbare.length > 1 ? ' – Kerzen zeigen immer nur einen Teil: den ersten sichtbaren.' : '.'}
+            </p>
+          </>
+        ) : (
         <LinienDiagramm
           reihen={reihen}
           format={format}
           nullLinie={anzeigeJetzt === 'prozent' ? 0 : anzeigeJetzt === 'index' ? 100 : undefined}
           referenz={anzeigeJetzt === 'wert' && sichtbare.length === 1 && sichtbare[0]!.einstandWert ? { wert: sichtbare[0]!.einstandWert, text: `Einstand ${geld0(sichtbare[0]!.einstandWert)}` } : undefined}
         />
+        )}
+        {tag24 && sichtbare.some((t) => !mitStunden(t) && !t.nurKurs) && (
+          <p className="leise" role="status">
+            24 h: Zwischenstände (alle 30 min) gibt es nur für Saxo und erst ab jetzt – {sichtbare.some((t) => mitStunden(t)) ? 'die anderen Teile zeigen' : 'bis dahin zeigt die Ansicht'} den letzten Tag gegen den Vortag.
+          </p>
+        )}
         {nurKurs && anzeige === 'wert' && <p className="leise">Watchlist-Werte haben keinen Depotwert – darum als Index (Start = 100).</p>}
         {ohneLinie.length > 0 && (
           <p className="leise ba-hinweis" role="status">
@@ -409,7 +496,7 @@ export function BoerseAnalyseAnsicht() {
                     Zeitraum {sortierung === 'prozent' ? '▾' : ''}
                   </button>
                 </th>
-                <th>€ im Zeitraum</th>
+                <th>Gewinn im Zeitraum</th>
                 <th>
                   <button type="button" className="ba-sort" onClick={() => setSortierung('rueckgang')}>
                     Max. Rückgang {sortierung === 'rueckgang' ? '▾' : ''}
@@ -733,7 +820,9 @@ function ZeileTeil({ t, k, an, farbe, umschalten, einzeln, geld, summe }: { t: T
       <td title={t.geschaetzt ? 'Saxo meldet hier keinen Marktwert – aus Stück × Kurs nachgerechnet' : undefined}>{t.nurKurs ? '' : !t.wert && !t.gesamt ? '–' : `${t.geschaetzt ? '≈ ' : ''}${geld(t.wert)}`}</td>
       <td>{!t.nurKurs && !t.gesamt && summe && t.wert ? `${((t.wert / summe) * 100).toLocaleString('de-DE', { maximumFractionDigits: 1 })} %` : ''}</td>
       <td className={(k?.prozent ?? 0) >= 0 ? 'plus' : 'minus'}>{prozentText(k?.prozent)}</td>
-      <td className={(k?.differenz ?? 0) >= 0 ? 'plus' : 'minus'}>{t.nurKurs || !k ? '' : geld(k.differenz, true)}</td>
+      <td className={(k?.gewinn ?? k?.differenz ?? 0) >= 0 ? 'plus' : 'minus'} title={k?.gewinn != null ? `Kursgewinn ohne Ein-/Auszahlungen · Wertänderung ${geld(k.differenz, true)}` : undefined}>
+        {t.nurKurs || !k ? '' : geld(k.gewinn ?? k.differenz, true)}
+      </td>
       <td className="minus">{k?.maxRueckgang ? prozentText(k.maxRueckgang.anteil) : '–'}</td>
       <td>{k?.volatilitaet == null ? '–' : `${(k.volatilitaet * 100).toLocaleString('de-DE', { maximumFractionDigits: 0 })} %`}</td>
     </tr>

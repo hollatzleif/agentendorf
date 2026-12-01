@@ -44,6 +44,14 @@ function saxoText(roh: string) {
 export const STAND_ALLE_MS = 30 * 60_000;
 /** E222: so viele Tage Tagesstände (letzter Stand je Wiener Kalendertag) */
 export const TAGE_BEHALTEN = 120;
+/** E253: Zwischenstände (alle 30 min) so lange behalten – für „24 h“ und Kerzen mit Docht */
+export const STUNDEN_BEHALTEN_MS = 8 * 86_400_000;
+/** E253: Zwischenstand – Kontowert und Wert je Position (Schlüssel = Symbol, sonst Name) */
+export interface SaxoZwischenstand {
+  zeit: number;
+  gesamt: number | null;
+  werte: Record<string, number>;
+}
 /** E222: Bericht des Helfers „Depot-Tagesbericht“ (Boerse/aktionen/tagesbericht.md) – die Morgenzeitung nimmt daraus „Für die Zeitung“ */
 export const TAGESBERICHT_PFAD = 'Boerse/00_Tagesbericht.md';
 
@@ -346,6 +354,7 @@ export class Saxo {
       });
       // E222: letzter Stand je Tag (Wien) – daraus liest das Dorf, was sich bewegt hat (gekauft, verkauft, Kurse)
       this.tagesstandMerken({ tag: tagIn(jetzt), zeit: jetzt, waehrung, gesamt: saldo.TotalValue ?? null, positionen });
+      this.zwischenstandMerken(jetzt, saldo.TotalValue ?? null, positionen);
       // Performance: einmal am Tag (oder sofort nach dem Verbinden)
       const perf = this.stand<{ tag: string }>('saxo_verlauf');
       const heute = new Date(jetzt).toISOString().slice(0, 10);
@@ -432,6 +441,14 @@ export class Saxo {
     this.merken('saxo_tage', tage.slice(-TAGE_BEHALTEN));
   }
 
+  /** E253: Zwischenstand merken (jeder Abruf, alle 30 min) – nur die letzten 8 Tage */
+  private zwischenstandMerken(zeit: number, gesamt: number | null, positionen: SaxoPosition[]) {
+    const werte: Record<string, number> = {};
+    for (const p of positionen) if (p.wert != null && Number.isFinite(p.wert) && p.wert !== 0) werte[p.symbol ?? p.name] = p.wert;
+    const alt = (this.stand<SaxoZwischenstand[]>('saxo_stunden') ?? []).filter((x) => x.zeit >= zeit - STUNDEN_BEHALTEN_MS && x.zeit < zeit);
+    this.merken('saxo_stunden', [...alt, { zeit, gesamt, werte }]);
+  }
+
   /** Gespeicherte Tagesstände (ältester zuerst) */
   tagesstaende(): SaxoTagesstand[] {
     const tage = this.stand<SaxoTagesstand[]>('saxo_tage') ?? [];
@@ -512,6 +529,7 @@ export class Saxo {
       waehrung: stand?.waehrung ?? 'EUR',
       verlauf,
       tage: this.tagesstaende().map((t) => ({ tag: t.tag, gesamt: t.gesamt, positionen: t.positionen })),
+      stunden: this.stand<SaxoZwischenstand[]>('saxo_stunden') ?? [],
       positionen: stand?.positionen ?? [],
       bar: stand?.bar ?? null,
       gesamt: stand?.gesamt ?? null,

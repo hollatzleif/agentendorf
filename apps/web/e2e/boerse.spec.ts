@@ -138,3 +138,37 @@ test('E226: Börse-Analyse im schmalen Gebäude-Fenster des Dorfs – nachgerech
   expect(await panel.evaluate((el) => [el.scrollTop, el.scrollHeight - el.clientHeight])).toEqual([0, 0]);
   await page.screenshot({ path: info.outputPath('panel.png') });
 });
+
+test('E253: Kursgewinn getrennt von Einzahlungen, 24 h aus Zwischenständen, Kerzen statt Linie', async ({ page }, info) => {
+  await anmelden(page);
+  await page.goto('/gebaeude/Boerse?reiter=analyse');
+  const kacheln = page.getByLabel('Kennzahlen: Saxo-Konto gesamt');
+  const zr = page.getByRole('group', { name: 'Zeitraum' });
+  // 3 Jahre: in den Daten steckt eine Einzahlung von 3 000 → Kursgewinn und Einzahlung getrennt
+  await zr.getByRole('button', { name: '3J' }).click();
+  await expect(kacheln.getByTestId('ba-gewinn')).toContainText('Kursgewinn');
+  await expect(kacheln.getByTestId('ba-gewinn')).toContainText(/eingezahlt/);
+  // 24 h aus den Zwischenständen
+  await zr.getByRole('button', { name: '24 h' }).click();
+  await expect(kacheln).toContainText('24 Stunden');
+  await expect(page.locator('.diagramm-achse', { hasText: ':' }).first()).toBeVisible();
+  // Kerzen: 24 h → Stunden-Kerzen, 1 Monat → Tages-Kerzen
+  await page.getByRole('group', { name: 'Anzeige' }).getByRole('button', { name: 'Kerzen' }).click();
+  await expect(page.getByTestId('kerzen')).toBeVisible();
+  await expect(page.getByTestId('kerzen-hinweis')).toContainText('1 Stunde');
+  expect(await page.locator('.ba-kerze').count()).toBeGreaterThan(15);
+  await page.getByTestId('kerzen').hover({ position: { x: 300, y: 100 } });
+  await expect(page.locator('.diagramm-tip')).toContainText('Eröffnung');
+  await zr.getByRole('button', { name: '1M' }).click();
+  await expect(page.getByTestId('kerzen-hinweis')).toContainText('1 Tag');
+  // gemerkt
+  await page.reload();
+  await expect(page.getByTestId('kerzen')).toBeVisible();
+  if (info.project.name === 'handy') {
+    const breit = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(breit).toBeLessThanOrEqual(1);
+  }
+  await page.getByRole('region', { name: 'Verlauf' }).screenshot({ path: info.outputPath('kerzen.png') });
+  await page.getByRole('group', { name: 'Anzeige' }).getByRole('button', { name: 'Linie' }).click();
+  await expect(page.getByTestId('kerzen')).toHaveCount(0);
+});

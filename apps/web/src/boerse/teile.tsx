@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { DIAGRAMM_FARBEN, type Punkt } from '@dorf/shared';
+import { DIAGRAMM_FARBEN, type BoerseKerze, type KerzenTakt, type Punkt } from '@dorf/shared';
 import { useDesign } from '../apple/design';
 
 /** E240: Reihenfolge der Reihen-Farben in der Apple-Oberfläche (Systemfarben; Grün/Rot bleiben für Plus/Minus) */
@@ -42,7 +42,11 @@ export function geldFormat(privat: boolean, waehrung = 'EUR', nachkomma = 2) {
   };
 }
 export const prozentText = (a: number | null | undefined, stellen = 1) => (a == null || !Number.isFinite(a) ? '–' : `${a > 0 ? '+' : a < 0 ? '−' : ''}${Math.abs(a * 100).toLocaleString('de-DE', { minimumFractionDigits: stellen, maximumFractionDigits: stellen })} %`);
-export const datumKurz = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('de-AT', { day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'UTC' });
+export const datumKurz = (d: string) =>
+  d.length > 10
+    ? // E253: Zwischenstand mit Uhrzeit (Wiener Zeit)
+      new Date(d).toLocaleString('de-AT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Vienna' })
+    : new Date(`${d}T12:00:00Z`).toLocaleDateString('de-AT', { day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'UTC' });
 
 export interface Reihe {
   schluessel: string;
@@ -236,5 +240,113 @@ export function Sparkline({ punkte, breite = 90, hoehe = 26 }: { punkte: Punkt[]
     <svg className="sparkline" width={breite} height={hoehe} viewBox={`0 0 ${breite} ${hoehe}`} role="img" aria-label={`Verlauf: ${pr >= 0 ? '+' : ''}${pr.toFixed(1)} %`}>
       <path d={d} fill="none" stroke={plus ? 'var(--gruen)' : 'var(--rot)'} strokeWidth={1.8} strokeLinejoin="round" className={plus ? 'sparkline-plus' : 'sparkline-minus'} />
     </svg>
+  );
+}
+
+/** E253: Kerzen-Beschriftung je Takt (Wiener Zeit) */
+function kerzeText(k: BoerseKerze, takt: KerzenTakt, mitJahr = false) {
+  const d = new Date(k.zeit);
+  if (takt === '1h' || takt === '4h') return d.toLocaleString('de-AT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Vienna' });
+  if (takt === '1Mo') return d.toLocaleDateString('de-AT', { month: 'short', year: '2-digit', timeZone: 'UTC' });
+  return d.toLocaleDateString('de-AT', { day: '2-digit', month: '2-digit', ...(mitJahr ? { year: '2-digit' } : {}), timeZone: 'UTC' });
+}
+
+/**
+ * E253: Kerzen-Diagramm wie im Hafen – grün = Schluss über Eröffnung, rot = darunter. Eröffnung = Schluss der Kerze davor;
+ * Dochte (Hoch/Tief) gibt es nur, wo mehrere Stände in eine Kerze fallen.
+ */
+export function KerzenDiagramm({ kerzen, takt, format, hoehe = 280, name }: { kerzen: BoerseKerze[]; takt: KerzenTakt; format: (n: number) => string; hoehe?: number; name: string }) {
+  const [B, setB] = useState(820);
+  const rahmen = useRef<HTMLDivElement>(null);
+  const ref = useRef<SVGSVGElement>(null);
+  const [zeiger, setZeiger] = useState<number | null>(null);
+  useEffect(() => {
+    const el = rahmen.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setB(Math.max(300, Math.round(e!.contentRect.width))));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  if (kerzen.length < 2)
+    return (
+      <div className="diagramm" ref={rahmen}>
+        <p className="leise">Für Kerzen gibt es in diesem Zeitraum zu wenige Stände.</p>
+      </div>
+    );
+  const H = B < 500 ? Math.round(hoehe * 0.8) : hoehe;
+  const L = B < 500 ? 62 : 78;
+  const R = 12;
+  const O = 12;
+  const U = 28;
+  let min = Math.min(...kerzen.map((k) => k.l));
+  let max = Math.max(...kerzen.map((k) => k.h));
+  if (min === max) {
+    min -= 1;
+    max += 1;
+  }
+  const rand = (max - min) * 0.06;
+  min -= rand;
+  max += rand;
+  const breite = (B - L - R) / kerzen.length;
+  const kx = (i: number) => L + breite * (i + 0.5);
+  const y = (v: number) => O + (1 - (v - min) / (max - min)) * (H - O - U);
+  const ticks = Array.from({ length: 5 }, (_, i) => min + ((max - min) * i) / 4);
+  const nx = Math.min(kerzen.length, B < 500 ? 3 : 5);
+  const xTicks = Array.from({ length: nx }, (_, i) => Math.round(((kerzen.length - 1) * i) / Math.max(1, nx - 1)));
+  const k = zeiger == null ? null : kerzen[zeiger]!;
+  const bewegen = (e: React.PointerEvent) => {
+    const box = ref.current!.getBoundingClientRect();
+    const px = ((e.clientX - box.left) / box.width) * B;
+    setZeiger(Math.max(0, Math.min(kerzen.length - 1, Math.floor((px - L) / breite))));
+  };
+  const plusK = kerzen.filter((x) => x.c >= x.o).length;
+  return (
+    <div className="diagramm" ref={rahmen}>
+      <svg ref={ref} viewBox={`0 0 ${B} ${H}`} role="img" aria-label={`Kerzen ${name}: ${kerzen.length} Kerzen je ${takt}, ${plusK} steigend, ${kerzen.length - plusK} fallend`} onPointerMove={bewegen} onPointerLeave={() => setZeiger(null)} data-testid="kerzen">
+        {ticks.map((v) => (
+          <g key={v}>
+            <line x1={L} x2={B - R} y1={y(v)} y2={y(v)} className="diagramm-gitter" />
+            <text x={L - 6} y={y(v) + 4} textAnchor="end" className="diagramm-achse">
+              {format(v)}
+            </text>
+          </g>
+        ))}
+        {xTicks.map((i, j) => (
+          <text key={`${i}-${j}`} x={kx(i)} y={H - 8} textAnchor={j === 0 ? 'start' : j === nx - 1 ? 'end' : 'middle'} className="diagramm-achse">
+            {kerzeText(kerzen[i]!, takt, true)}
+          </text>
+        ))}
+        {kerzen.map((x, i) => {
+          const plus = x.c >= x.o;
+          const kw = Math.max(1.5, Math.min(14, breite * 0.62));
+          const oben = y(Math.max(x.o, x.c));
+          const unten = y(Math.min(x.o, x.c));
+          return (
+            <g key={x.zeit} className={`ba-kerze ${plus ? 'plus' : 'minus'}${zeiger === i ? ' an' : ''}`}>
+              <line x1={kx(i)} x2={kx(i)} y1={y(x.h)} y2={y(x.l)} />
+              <rect x={kx(i) - kw / 2} y={oben} width={kw} height={Math.max(1.2, unten - oben)} rx={Math.min(2, kw / 4)} />
+            </g>
+          );
+        })}
+        {k && <line x1={kx(zeiger!)} x2={kx(zeiger!)} y1={O} y2={H - U} className="diagramm-zeiger" />}
+      </svg>
+      {k && (
+        <div className="diagramm-tip" style={{ left: `${Math.min(76, Math.max(2, (kx(zeiger!) / B) * 100 - 8))}%` }} role="status">
+          <strong>{kerzeText(k, takt, true)}</strong>
+          <div>
+            Eröffnung <strong>{format(k.o)}</strong>
+          </div>
+          <div>
+            Hoch <strong>{format(k.h)}</strong> · Tief <strong>{format(k.l)}</strong>
+          </div>
+          <div>
+            Schluss <strong className={k.c >= k.o ? 'plus' : 'minus'}>{format(k.c)}</strong> ({k.o ? `${k.c >= k.o ? '+' : '−'}${Math.abs((k.c / k.o - 1) * 100).toLocaleString('de-DE', { maximumFractionDigits: 2 })} %` : '–'})
+          </div>
+          <div className="leise">
+            {k.n} {k.n === 1 ? 'Stand' : 'Stände'}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

@@ -1871,6 +1871,7 @@ a.datei-karte:hover { border-color: var(--gruen-dunkel); }
 .boerse-analyse, .boerse-rechner, .boerse-berater { display: grid; gap: 0.9rem; }
 .ba-leiste { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; justify-content: space-between; align-items: center; }
 .ba-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
+.ba-trenner { width: 1px; align-self: stretch; background: var(--rand, #ccd); margin: 0 0.15rem; }
 .ba-chips button.klein { margin-left: 0; }
 .ba-chips button.klein.an, .berater-schnell button.an { background: var(--gruen); color: #fff; border-color: var(--gruen-dunkel); box-shadow: 0 2px 0 var(--gruen-dunkel); }
 .ba-chips input[type='date'] { width: auto; padding: 0.2rem 0.4rem; }
@@ -1908,6 +1909,17 @@ details.karte > summary { cursor: pointer; }
 .diagramm-null { stroke: var(--leise); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
 .diagramm-achse { font-size: 11px; fill: var(--leise); font-variant-numeric: tabular-nums; }
 .diagramm-zeiger { stroke: var(--text); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+/* E253: Kerzen in der Börsen-Analyse */
+.ba-kerze line { stroke-width: 1.2; vector-effect: non-scaling-stroke; }
+.ba-kerze.plus line { stroke: var(--gruen); }
+.ba-kerze.plus rect { fill: var(--gruen); }
+.ba-kerze.minus line { stroke: var(--rot); }
+.ba-kerze.minus rect { fill: var(--rot); }
+.ba-kerze.an rect { stroke: var(--text); stroke-width: 1; }
+:root[data-design='apple'] .ba-kerze.plus line { stroke: var(--a-gruen); }
+:root[data-design='apple'] .ba-kerze.plus rect { fill: var(--a-gruen); }
+:root[data-design='apple'] .ba-kerze.minus line { stroke: var(--a-rot); }
+:root[data-design='apple'] .ba-kerze.minus rect { fill: var(--a-rot); }
 .diagramm-tip { position: absolute; top: 0.3rem; min-width: 11rem; max-width: 18rem; padding: 0.45rem 0.6rem; background: var(--karte); border: 2px solid var(--navy); border-radius: 10px; box-shadow: 0 3px 0 var(--navy); font-size: 0.8rem; pointer-events: none; display: grid; gap: 0.1rem; }
 .diagramm-punkt { display: inline-block; width: 0.7rem; height: 0.7rem; border-radius: 50%; flex: none; }
 .diagramm-punkt.strich { border-radius: 2px; height: 0.25rem; }

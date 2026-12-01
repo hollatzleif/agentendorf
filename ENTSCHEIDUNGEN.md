@@ -2871,3 +2871,27 @@ Leif wollte neue Wege zu profitablen Bots und viel mehr Auswahl beim Bauen – a
 - Knöpfen „Vortrainieren“ und „Lernstand zurücksetzen“
 
 Ungenutzte Werft-Module erscheinen nicht im Agenten-Kreis.
+
+## E253 – Börse: Gewinn ohne Einzahlungen, 24 h, Kerzen (01.12.)
+
+**Problem:** In der Analyse stand „1 Woche −0,2 %“ neben „+546,73 CHF“. Die beiden Zahlen messen Verschiedenes:
+- Die Prozentzahl ist Saxos zeitgewichtete Rendite (`TimeWeighted.Accumulated`). Sie lässt Ein- und Auszahlungen außen vor.
+- Der Betrag war die reine Änderung des Kontowerts, also inklusive dessen, was Leif eingezahlt hat.
+
+**Lösung:**
+- `gewinnAusRendite` rechnet je Schritt „Wert davor × Rendite des Schritts“. Das ergibt den Kursgewinn in Geld.
+- Die Ein- und Auszahlungen sind der Rest: Wertänderung − Gewinn. Saxo liefert die Zahlungen nicht getrennt in der Reihe, die wir abfragen. Darum rechnen wir sie so aus, statt eine weitere Schnittstelle anzunehmen.
+- Die Kachel zeigt Prozent und Kursgewinn mit demselben Vorzeichen. Darunter stehen die Einzahlung und die Wertänderung. Die Tabelle zeigt den Gewinn, die Wertänderung steht im Tooltip.
+- Einzelne Positionen haben keine Rendite-Reihe. Dort bleibt es bei der Wertänderung.
+
+**24 h:**
+- Bisher gab es nur einen Stand je Tag. Neu merkt sich jeder Saxo-Abruf (alle 30 min) einen Zwischenstand (`saxo_stunden`, 8 Tage): Kontowert und Wert je Position.
+- „24 h“ nutzt diese Zwischenstände, Tageskennzahlen wie Schwankung oder bester Tag entfallen dort.
+- Ohne Zwischenstände, also für das eigene Depot, die Watchlist und vor dem ersten Abruf, gilt der letzte Tag gegen den Vortag. Das steht als Hinweis dabei.
+- Die Zwischenstände haben keine zeitgewichtete Rendite. Bei 24 h ist eine Einzahlung deshalb im Betrag enthalten, und das steht auch so da.
+
+**Kerzen:**
+- Die zweite Ansicht neben „Linie“ zeigt Kerzen für den ersten sichtbaren Teil.
+- Eröffnung = Schluss der Kerze davor. Hoch und Tief kommen aus allen Ständen dazwischen, also aus Tageswerten plus Zwischenständen.
+- Der Takt richtet sich nach der Spanne: 1 h, 4 h, 1 Tag, 1 Woche (ab Montag) oder 1 Monat, höchstens etwa 90 Kerzen.
+- Echte Tages-Hochs und -Tiefs von EODHD lädt das Dorf nicht (es holt nur `close`). Dochte gibt es darum nur, wo mehrere Stände in eine Kerze fallen.

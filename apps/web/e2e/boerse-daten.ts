@@ -37,8 +37,14 @@ export function analyseDaten(heute = new Date().toISOString().slice(0, 10)): Boe
     return { ...v, rendite: Math.round(r * 10000) / 10000 };
   });
   mitRendite[mitRendite.length - 1]!.wert = Math.round(gesamt * 100) / 100;
+  // E253: Zwischenstände alle 30 min der letzten 2 Tage (fest, ohne Zufall)
+  const jetzt = Date.parse(`${heute}T12:00:00Z`);
+  const stunden = Array.from({ length: 96 }, (_, i) => {
+    const w = Math.round(gesamt * (1 + 0.004 * Math.sin(i / 3) - 0.0002 * (95 - i)) * 100) / 100;
+    return { zeit: jetzt - (95 - i) * 30 * 60_000, gesamt: w, werte: { 'VWCE:xetr': Math.round((w - bar) * 0.6 * 100) / 100 } };
+  });
   return {
-    saxo: { verbunden: true, waehrung: 'EUR', verlauf: mitRendite, tage: [], positionen: pos, bar, gesamt },
+    saxo: { verbunden: true, waehrung: 'EUR', verlauf: mitRendite, tage: [], stunden, positionen: pos, bar, gesamt },
     eigen: [{ index: 0, name: 'iShares Core MSCI EM', symbol: 'IS3N.XETRA', stueck: 100, einstand: 28, kurs: 31.2, waehrung: 'EUR', wertEur: 3120, gewinnEur: 320, gewinnProzent: 11.4 }],
     watchlist: [{ index: 0, name: 'ASML', symbol: 'ASML.AS', kurs: 640, waehrung: 'EUR' }],
     historien: {
