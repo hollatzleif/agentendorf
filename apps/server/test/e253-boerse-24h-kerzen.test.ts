@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gewinnAusRendite, kennzahlen, kerzenBauen, kerzenTaktFuer, schneiden, zeitraumVon, type Punkt } from '@dorf/shared';
+import { gewinnAusRendite, kennzahlen, kerzenBauen, kerzenTaktFuer, kursGewinn, medianAbstand, renditeFortsetzen, schneiden, zeitraumVon, type Depotstand, type Punkt } from '@dorf/shared';
 import { testDorf } from './hilfen.js';
 import { kopf } from './etappe7.test.js';
 
@@ -42,6 +42,50 @@ describe('Börse: Gewinn ohne Einzahlungen (E253)', () => {
   });
 });
 
+describe('Börse: Kursgewinn aus den Positionen (E253)', () => {
+  const st = (d: string, gesamt: number, pos: Depotstand['pos']): Depotstand => ({ d, gesamt, pos });
+  it('Einzahlung und Kauf zählen nicht – nur Kursbewegung bei gleicher Stückzahl', () => {
+    const a = st('2026-11-28', 10_000, { A: { wert: 6000, stueck: 60 }, B: { wert: 3000, stueck: 10 } });
+    // A +1 %, B: 5 Stück dazugekauft bei gleichem Kurs, 1000 eingezahlt (Bargeld), C neu
+    const b = st('2026-11-29', 12_560, { A: { wert: 6060, stueck: 60 }, B: { wert: 4500, stueck: 15 }, C: { wert: 500, stueck: 1 } });
+    expect(kursGewinn(a, b)).toBeCloseTo(60, 6);
+  });
+
+  it('Saxos Rendite hinkt nach → mit den Tagesständen fortgeschrieben; Prozent und Kursgewinn haben dasselbe Vorzeichen', () => {
+    // Saxo-Rendite bis 26.11.; danach −1 % Kurs und 600 eingezahlt
+    const saxo: Punkt[] = [
+      ['2026-11-25', 0.05],
+      ['2026-11-26', 0.05],
+    ];
+    const tage = [
+      st('2026-11-26', 10_000, { A: { wert: 9000, stueck: 90 } }),
+      st('2026-11-27', 10_510, { A: { wert: 8910, stueck: 90 } }),
+    ];
+    const r = renditeFortsetzen(saxo, tage);
+    expect(r.at(-1)![0]).toBe('2026-11-27');
+    expect(r.at(-1)![1]).toBeCloseTo(1.05 * (1 - 90 / 10_000) - 1, 9);
+    const k = kennzahlen(
+      [
+        ['2026-11-25', 10_000],
+        ['2026-11-26', 10_000],
+        ['2026-11-27', 10_510],
+      ],
+      r,
+    )!;
+    expect(k.prozent!).toBeLessThan(0);
+    expect(k.gewinn!).toBeCloseTo(-90, 6);
+    expect(k.einzahlungen!).toBeCloseTo(600, 6);
+  });
+
+  it('ohne Saxo-Reihe (Zwischenstände) beginnt die Rendite beim ersten Stand mit 0', () => {
+    const r = renditeFortsetzen([], [st('2026-12-01T08:00', 1000, { A: { wert: 900, stueck: 9 } }), st('2026-12-01T08:30', 1009, { A: { wert: 909, stueck: 9 } })]);
+    expect(r).toEqual([
+      ['2026-12-01T08:00', 0],
+      ['2026-12-01T08:30', expect.closeTo(0.009, 9)],
+    ]);
+  });
+});
+
 describe('Börse: 24 h und Kerzen (E253)', () => {
   it('24 h startet beim Vortag; Zwischenstände mit Uhrzeit lassen sich schneiden', () => {
     expect(zeitraumVon('24H', '2026-12-01')).toBe('2026-11-30');
@@ -79,11 +123,19 @@ describe('Börse: 24 h und Kerzen (E253)', () => {
     expect(w).toHaveLength(2);
     expect(new Date(w[1]!.zeit).toISOString().slice(0, 10)).toBe('2026-11-30');
     expect(w[1]).toMatchObject({ o: 10, h: 12, l: 10, c: 11 });
-    expect(kerzenTaktFuer(86_400_000)).toBe('1h');
-    expect(kerzenTaktFuer(7 * 86_400_000)).toBe('4h');
-    expect(kerzenTaktFuer(60 * 86_400_000)).toBe('1T');
-    expect(kerzenTaktFuer(365 * 86_400_000)).toBe('1Wo');
-    expect(kerzenTaktFuer(5 * 365 * 86_400_000)).toBe('1Mo');
+    const H = 3_600_000;
+    const T = 86_400_000;
+    // Zwischenstände alle 30 min: 24 h → 30-min-Kerzen
+    expect(kerzenTaktFuer(T, H / 2)).toBe('30m');
+    expect(kerzenTaktFuer(4 * T, H / 2)).toBe('1h');
+    // nur Tageswerte: nie feiner als 1 Tag (sonst Stunden-Kerzen mit Lücken)
+    expect(kerzenTaktFuer(2 * T, T)).toBe('1T');
+    expect(kerzenTaktFuer(60 * T, T)).toBe('1T');
+    expect(kerzenTaktFuer(365 * T, T)).toBe('1Wo');
+    expect(kerzenTaktFuer(5 * 365 * T, T)).toBe('1Mo');
+    expect(medianAbstand(p)).toBe(30 * 60_000);
+    // 30-min-Kerzen: jede halbe Stunde eine eigene Kerze
+    expect(kerzenBauen(p, '30m')).toHaveLength(5);
   });
 });
 
@@ -124,6 +176,7 @@ describe('Saxo-Zwischenstände (E253)', () => {
     const a = d.saxo.analyse()!;
     expect(a.stunden!.map((x) => x.gesamt)).toEqual([12500, 12600, 12700, 12800]);
     expect(a.stunden![3]!.werte['NESN:xswx']).toBe(12300);
+    expect(a.stunden![3]!.stueck?.['NESN:xswx']).toBe(10);
     expect(a.stunden![0]!.zeit).toBe(start);
     // nach 8 Tagen sind die alten weg
     for (let m = 0; m < 8 * 24 * 6 + 1; m++) {

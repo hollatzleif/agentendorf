@@ -51,6 +51,8 @@ export interface SaxoZwischenstand {
   zeit: number;
   gesamt: number | null;
   werte: Record<string, number>;
+  /** E253: Stückzahl je Position (Kursgewinn bei gleicher Stückzahl – Käufe zählen nicht als Gewinn) */
+  stueck?: Record<string, number>;
 }
 /** E222: Bericht des Helfers „Depot-Tagesbericht“ (Boerse/aktionen/tagesbericht.md) – die Morgenzeitung nimmt daraus „Für die Zeitung“ */
 export const TAGESBERICHT_PFAD = 'Boerse/00_Tagesbericht.md';
@@ -444,9 +446,14 @@ export class Saxo {
   /** E253: Zwischenstand merken (jeder Abruf, alle 30 min) – nur die letzten 8 Tage */
   private zwischenstandMerken(zeit: number, gesamt: number | null, positionen: SaxoPosition[]) {
     const werte: Record<string, number> = {};
-    for (const p of positionen) if (p.wert != null && Number.isFinite(p.wert) && p.wert !== 0) werte[p.symbol ?? p.name] = p.wert;
+    const stueck: Record<string, number> = {};
+    for (const p of positionen)
+      if (p.wert != null && Number.isFinite(p.wert) && p.wert !== 0) {
+        werte[p.symbol ?? p.name] = p.wert;
+        if (p.stueck != null && Number.isFinite(p.stueck)) stueck[p.symbol ?? p.name] = p.stueck;
+      }
     const alt = (this.stand<SaxoZwischenstand[]>('saxo_stunden') ?? []).filter((x) => x.zeit >= zeit - STUNDEN_BEHALTEN_MS && x.zeit < zeit);
-    this.merken('saxo_stunden', [...alt, { zeit, gesamt, werte }]);
+    this.merken('saxo_stunden', [...alt, { zeit, gesamt, werte, stueck }]);
   }
 
   /** Gespeicherte Tagesstände (ältester zuerst) */

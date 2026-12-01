@@ -155,7 +155,14 @@ test('E253: Kursgewinn getrennt von Einzahlungen, 24 h aus Zwischenständen, Ker
   // Kerzen: 24 h → Stunden-Kerzen, 1 Monat → Tages-Kerzen
   await page.getByRole('group', { name: 'Anzeige' }).getByRole('button', { name: 'Kerzen' }).click();
   await expect(page.getByTestId('kerzen')).toBeVisible();
+  await expect(page.getByTestId('kerzen-hinweis')).toContainText('30 Minuten');
+  await expect(page.getByTestId('ba-datenstand')).toContainText('96 Zwischenstände');
+  // Takt von Hand: 1 h halbiert die Kerzen
+  const n30 = await page.locator('.ba-kerze').count();
+  await page.getByRole('group', { name: 'Kerzen-Takt' }).getByRole('button', { name: '1h', exact: true }).click();
   await expect(page.getByTestId('kerzen-hinweis')).toContainText('1 Stunde');
+  expect(await page.locator('.ba-kerze').count()).toBeLessThan(n30);
+  await page.getByRole('group', { name: 'Kerzen-Takt' }).getByRole('button', { name: 'Auto' }).click();
   expect(await page.locator('.ba-kerze').count()).toBeGreaterThan(15);
   await page.getByTestId('kerzen').hover({ position: { x: 300, y: 100 } });
   await expect(page.locator('.diagramm-tip')).toContainText('Eröffnung');

@@ -156,6 +156,57 @@ export function gewinnAusRendite(werte: Punkt[], rendite: Punkt[]): number | nul
   return g;
 }
 
+/** E253: Depotstand für den Kursgewinn – Gesamtwert (mit Bargeld) und je Position Wert + Stückzahl */
+export interface Depotstand {
+  /** JJJJ-MM-TT oder ISO mit Uhrzeit */
+  d: string;
+  gesamt: number;
+  pos: Record<string, { wert: number; stueck?: number }>;
+}
+
+/**
+ * E253: Kursgewinn zwischen zwei Ständen bei gleicher Stückzahl: je Position, die in beiden vorkommt, Wert jetzt × (Stück davor ÷
+ * Stück jetzt) − Wert davor. Käufe/Verkäufe (Stückzahl ändert sich), neue und verkaufte Positionen und Bargeld (Einzahlungen) zählen nicht.
+ */
+export function kursGewinn(a: Depotstand, b: Depotstand): number {
+  let g = 0;
+  for (const [k, vb] of Object.entries(b.pos)) {
+    const va = a.pos[k];
+    if (!va || !(va.wert > 0) || !(vb.wert > 0)) continue;
+    const faktor = va.stueck && vb.stueck ? va.stueck / vb.stueck : 1;
+    g += vb.wert * faktor - va.wert;
+  }
+  return g;
+}
+
+/**
+ * E253: Zeitgewichtete Rendite über die letzten Saxo-Werte hinaus verlängern (Saxo rechnet sie nachts und hinkt nach):
+ * jeder spätere Stand verkettet Kursgewinn ÷ Gesamtwert davor. Ohne Saxo-Reihe beginnt sie beim ersten Stand mit 0.
+ */
+export function renditeFortsetzen(rendite: Punkt[], staende: Depotstand[]): Punkt[] {
+  const r = [...rendite];
+  const st = [...staende].filter((x) => x.gesamt > 0).sort((a, b) => punktZeit(a.d) - punktZeit(b.d));
+  if (!st.length) return r;
+  const letzte = r.at(-1);
+  let basis: Depotstand | null = null;
+  let wert = letzte ? letzte[1] : 0;
+  for (const x of st) {
+    if (letzte && punktZeit(x.d) <= punktZeit(letzte[0])) {
+      basis = x;
+      continue;
+    }
+    if (!basis) {
+      basis = x;
+      if (!letzte) r.push([x.d, 0]);
+      continue;
+    }
+    wert = (1 + wert) * (1 + kursGewinn(basis, x) / basis.gesamt) - 1;
+    r.push([x.d, wert]);
+    basis = x;
+  }
+  return r;
+}
+
 /** E253: Kerze (Eröffnung = Schluss der Kerze davor, Hoch/Tief aus allen Ständen dazwischen) */
 export interface BoerseKerze {
   /** Beginn (ms) */
@@ -207,19 +258,30 @@ export function kerzenBauen(p: Punkt[], takt: KerzenTakt): BoerseKerze[] {
   return r;
 }
 
-export const KERZEN_TAKTE = ['1h', '4h', '1T', '1Wo', '1Mo'] as const;
+export const KERZEN_TAKTE = ['30m', '1h', '4h', '1T', '1Wo', '1Mo'] as const;
 export type KerzenTakt = (typeof KERZEN_TAKTE)[number];
-export const KERZEN_TAKT_TEXT: Record<KerzenTakt, string> = { '1h': '1 Stunde', '4h': '4 Stunden', '1T': '1 Tag', '1Wo': '1 Woche', '1Mo': '1 Monat' };
-const KERZEN_MS: Record<KerzenTakt, number> = { '1h': 3_600_000, '4h': 4 * 3_600_000, '1T': 86_400_000, '1Wo': 7 * 86_400_000, '1Mo': 30 * 86_400_000 };
+export const KERZEN_TAKT_TEXT: Record<KerzenTakt, string> = { '30m': '30 Minuten', '1h': '1 Stunde', '4h': '4 Stunden', '1T': '1 Tag', '1Wo': '1 Woche', '1Mo': '1 Monat' };
+export const KERZEN_MS: Record<KerzenTakt, number> = { '30m': 1_800_000, '1h': 3_600_000, '4h': 4 * 3_600_000, '1T': 86_400_000, '1Wo': 7 * 86_400_000, '1Mo': 30 * 86_400_000 };
+/** höchstens so viele Kerzen (danach die jüngsten) */
+export const KERZEN_MAX = 400;
 
-/** E253: passender Kerzen-Takt für eine Zeitspanne (ms): höchstens ~90 Kerzen */
-export function kerzenTaktFuer(spanneMs: number): KerzenTakt {
-  const tag = 86_400_000;
-  if (spanneMs <= 2 * tag) return '1h';
-  if (spanneMs <= 10 * tag) return '4h';
-  if (spanneMs <= 100 * tag) return '1T';
-  if (spanneMs <= 2 * 365 * tag) return '1Wo';
+/**
+ * E253: passender Kerzen-Takt – nie feiner als die Daten (Median-Abstand der Stände; Tageswerte → mindestens 1 Tag) und höchstens ~150 Kerzen.
+ * Zwischenstände kommen alle 30 min: 24 h → 30-min-Kerzen.
+ */
+export function kerzenTaktFuer(spanneMs: number, abstandMs = 0): KerzenTakt {
+  for (const t of KERZEN_TAKTE) if (KERZEN_MS[t] >= abstandMs * 0.9 && spanneMs / KERZEN_MS[t] <= 150) return t;
   return '1Mo';
+}
+
+/** E253: typischer Abstand zwischen Ständen (Median, ms) */
+export function medianAbstand(p: Punkt[]): number {
+  const t = p.map(([d]) => punktZeit(d)).sort((a, b) => a - b);
+  const ab: number[] = [];
+  for (let i = 1; i < t.length; i++) if (t[i]! > t[i - 1]!) ab.push(t[i]! - t[i - 1]!);
+  if (!ab.length) return 0;
+  ab.sort((a, b) => a - b);
+  return ab[Math.floor(ab.length / 2)]!;
 }
 
 /** Monatsrenditen (Anteil) aus einer Index- oder Wertreihe: { 2026: { 1: 0.02, … } } – Monat 1–12 */

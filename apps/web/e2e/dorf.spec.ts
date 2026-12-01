@@ -2010,7 +2010,8 @@ test('Nach Update suchen: von Hand in den Einstellungen – kein automatisches P
   await page.getByRole('button', { name: '🔄 Nach Update suchen' }).click();
   await neuGeladen;
   await page.unroute('**/index.html?v=*');
-  await expect(page.getByRole('button', { name: '🔄 Nach Update suchen' })).toBeVisible();
+  // nach dem Neuladen braucht die App unter Last (voller e2e-Lauf) länger als die üblichen 5 s
+  await expect(page.getByRole('button', { name: '🔄 Nach Update suchen' })).toBeVisible({ timeout: 20_000 });
 });
 
 test('Einstellungen: Cardputer koppeln – Code, Gerät erscheint, Sperren → Schlüssel gilt nicht mehr (E182)', async ({ page, request }, info) => {

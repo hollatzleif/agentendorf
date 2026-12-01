@@ -923,7 +923,7 @@ export interface BoerseAnalyse {
     /** letzter Stand je Tag seit dem Verbinden (E222) */
     tage: { tag: string; gesamt: number | null; positionen: SaxoPosition[] }[];
     /** E253: Zwischenstände der letzten 8 Tage (alle 30 min): Kontowert + Wert je Position (Symbol, sonst Name) */
-    stunden?: { zeit: number; gesamt: number | null; werte: Record<string, number> }[];
+    stunden?: { zeit: number; gesamt: number | null; werte: Record<string, number>; stueck?: Record<string, number> }[];
     /** jetzt */
     positionen: SaxoPosition[];
     bar: number | null;

@@ -2895,3 +2895,22 @@ Ungenutzte Werft-Module erscheinen nicht im Agenten-Kreis.
 - Eröffnung = Schluss der Kerze davor. Hoch und Tief kommen aus allen Ständen dazwischen, also aus Tageswerten plus Zwischenständen.
 - Der Takt richtet sich nach der Spanne: 1 h, 4 h, 1 Tag, 1 Woche (ab Montag) oder 1 Monat, höchstens etwa 90 Kerzen.
 - Echte Tages-Hochs und -Tiefs von EODHD lädt das Dorf nicht (es holt nur `close`). Dochte gibt es darum nur, wo mehrere Stände in eine Kerze fallen.
+
+## E254 – Börse: Kursgewinn auch nach Saxos letztem Rendite-Tag, 30-min-Kerzen (02.12.)
+
+**Problem:** Nach E253 stand bei Leif „1 Monat −0,7 %“ neben „+132,85 CHF Kursgewinn“.
+- Saxo rechnet die zeitgewichtete Rendite nachts und hinkt einige Tage nach. Die Wertreihe reicht dagegen bis heute (Tagesstände).
+- `gewinnAusRendite` zählte die Tage nach dem letzten Rendite-Punkt als reine Wertänderung. Die Einzahlung der letzten Tage landete so im „Kursgewinn“.
+- Auch die Prozentzahl deckte diese Tage gar nicht ab.
+
+**Lösung:**
+- `renditeFortsetzen` verlängert Saxos Rendite mit den eigenen Tagesständen: je Tag Kursgewinn der Positionen ÷ Kontowert davor.
+- `kursGewinn` rechnet je Position Wert jetzt × (Stück davor ÷ Stück jetzt) − Wert davor. Käufe, neue oder verkaufte Positionen und Bargeld (Einzahlungen) zählen nicht.
+- Die Zwischenstände speichern dafür auch die Stückzahl. Ältere Stände ohne Stückzahl gelten als gleiche Stückzahl.
+- 24 h hat damit eine eigene Rendite und zeigt den Kursgewinn ohne Einzahlungen.
+- Unter dem Diagramm steht der Datenstand: Zahl der Zwischenstände, erster und letzter, und bis wann Saxos eigene Rendite reicht.
+
+**Kerzen:**
+- Neuer Takt „30 min“ und eine Takt-Auswahl (Auto, 30 min … 1 M, gemerkt).
+- „Auto“ wird nie feiner als die Daten (Median-Abstand der Stände, also bei reinen Tageswerten mindestens 1 Tag) und erzeugt höchstens etwa 150 Kerzen. Bei 24 h mit Zwischenständen sind das 30-min-Kerzen.
+- Leifs erste Ansicht zeigte drei Tageswerte als „1-Stunden-Kerzen“ mit großen Lücken, weil es kurz nach dem Deploy noch keine Zwischenstände gab.
