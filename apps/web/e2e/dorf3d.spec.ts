@@ -324,7 +324,7 @@ test('Agent fertig: Ticker meldet ✅ und über dem Gebäude regnet Konfetti', a
   await page.waitForFunction(() => !!window.__dorf?.bildschirmPunkt('gebaeude', 'Rathaus'), null, { timeout: 20_000 });
   const r = await page.request.post('/api/aktionen/starten', {
     headers: { origin: new URL(page.url()).origin },
-    data: { id: 'Bibliothek/notizen-zusammenfassen', eingaben: { thema: 'Konfetti [warte 7000]' } },
+    data: { id: 'Bibliothek/notizen-zusammenfassen', eingaben: { thema: 'Konfetti [warte 20000]' } }, // lang genug, dass die Seite ihn auch unter Volllast „laufen“ sieht
   });
   expect(r.ok()).toBe(true);
   // Der Ticker zeigt höchstens 4 Meldungen – im vollen Lauf verdrängen Läufe anderer Tests sie manchmal. Feiern (Konfetti)

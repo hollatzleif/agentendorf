@@ -243,8 +243,8 @@ export function AusAblageWahl({ gewaehlt, setGewaehlt }: { gewaehlt: AblageEintr
     const weg = (e: MouseEvent) => {
       if (!ref.current?.contains(e.target as Node)) setOffen(false);
     };
-    document.addEventListener('mousedown', weg);
-    return () => document.removeEventListener('mousedown', weg);
+    document.addEventListener('pointerdown', weg);
+    return () => document.removeEventListener('pointerdown', weg);
   }, [offen]);
   if (!l.length) return null;
   const an = (id: string) => gewaehlt.some((x) => x.id === id);
@@ -261,6 +261,8 @@ export function AusAblageWahl({ gewaehlt, setGewaehlt }: { gewaehlt: AblageEintr
                 type="checkbox"
                 checked={an(e.id)}
                 onChange={async () => {
+                  // nach jeder Wahl zuklappen – die Liste liegt sonst (am Handy) über „Senden“
+                  setOffen(false);
                   if (an(e.id)) return setGewaehlt(gewaehlt.filter((x) => x.id !== e.id));
                   // Chats vor dem Anhängen auffrischen (der Chat lief vielleicht weiter)
                   const neu = e.art === 'chat' ? await api<AblageEintrag>(`/api/ablage/${e.id}/auffrischen`, { body: {} }).catch(() => e) : e;
