@@ -2284,3 +2284,5 @@ a.ablage-titel:hover { text-decoration: underline; }
   .kopf .dunkel-schalter { display: none; }
   .kopf .ablage-knopf { min-width: 1.8rem; height: 1.8rem; padding: 0 0.2rem; }
 }
+/* E258: die Eingabe (mit „Aus Ablage“, das nach oben aufklappt) liegt über den Nachrichten – sonst fängt am Handy der Chat den Tipp ab */
+.chat-eingabe { z-index: 20; }

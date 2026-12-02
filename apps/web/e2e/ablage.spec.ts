@@ -47,7 +47,7 @@ test('Zwischenablage: ablegen, Panel, im Chat anhängen (Knopf und Ziehen)', asy
   await panel.getByRole('button', { name: 'Schließen' }).click();
   // „Aus Ablage“ → Datei anhängen und senden
   await page.getByTestId('aus-ablage').click();
-  await page.getByRole('listbox', { name: 'Aus der Zwischenablage anhängen' }).getByText(/skript-/).click();
+  await page.getByRole('listbox', { name: 'Aus der Zwischenablage anhängen' }).locator('label', { hasText: /skript-/ }).click();
   await expect(page.getByTestId('ablage-chip')).toHaveCount(1);
   await page.getByPlaceholder('Weiter im Gespräch …').fill('Fass das Skript zusammen');
   await page.getByRole('button', { name: 'Senden' }).click();
