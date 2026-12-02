@@ -2914,3 +2914,29 @@ Ungenutzte Werft-Module erscheinen nicht im Agenten-Kreis.
 - Neuer Takt „30 min“ und eine Takt-Auswahl (Auto, 30 min … 1 M, gemerkt).
 - „Auto“ wird nie feiner als die Daten (Median-Abstand der Stände, also bei reinen Tageswerten mindestens 1 Tag) und erzeugt höchstens etwa 150 Kerzen. Bei 24 h mit Zwischenständen sind das 30-min-Kerzen.
 - Leifs erste Ansicht zeigte drei Tageswerte als „1-Stunden-Kerzen“ mit großen Lücken, weil es kurz nach dem Deploy noch keine Zwischenstände gab.
+
+## E255 – Sparplan-Rechner: thesaurierend oder ausschüttend (02.12.)
+
+Bisher hatte der Sparplan nur ein Feld „Rendite p. a.“. Gemeint war die Gesamtrendite, die Vergleichswerte im Hinweis (5–8 %) schließen die Dividenden ein. Wer so rechnete, rechnete also schon thesaurierend, ohne dass es dastand. Leif wollte das ausdrücklich wählen können.
+
+**Neu:**
+- Getrennte Felder „Kursrendite p. a.“ und „Dividendenrendite p. a.“ (Standard 4 % + 2 % = die bisherigen 6 %) und ein Häkchen „Thesaurierend“ (Standard an).
+- **Thesaurierend:** Der Wert wächst mit Kurs + Dividende − TER.
+- **Ausschüttend:** Der Wert wächst nur mit dem Kurs − TER. Die Dividenden laufen monatlich aufs Konto (`ausgeschuettet`) und wachsen im Rechner nicht weiter mit.
+- Eine Kachel vergleicht mit der jeweils anderen Variante. Steuern sind weiterhin nicht eingerechnet, das steht auch im Hinweis unter dem Rechner.
+- Neuer Speicher-Name `dorf-rechner-sparplan2`: Die alten Eingaben meinten die Gesamtrendite und würden jetzt doppelt zählen. Darum startet der Sparplan einmal mit den Standardwerten.
+
+## E256 – Börse: „nicht durch Kurse erklärt“ statt „eingezahlt“, mit Aufschlüsselung (02.12.)
+
+Leif hatte nichts eingezahlt, die Kachel zeigte aber „+246 CHF eingezahlt“.
+
+**Warum die Beschriftung falsch war:** Das Dorf kennt keine Einzahlungen, Saxo liefert sie in den Reihen, die wir abfragen, nicht mit. Die Zahl ist nur der Rest: Wertänderung minus Kursgewinn. Thesaurierte Dividenden stecken übrigens im Kurs, gehören also zum Kursgewinn und nicht zum Rest.
+
+**Neu:**
+- Die Kachel heißt jetzt „± X nicht durch Kurse erklärt“ und hat einen Tooltip mit den möglichen Gründen.
+- Darunter klappt „Woher kommen die ± X?“ auf (`restAufschluesseln`, aus den eigenen Depotständen im Zeitraum):
+  - **Bargeld:** Gesamtwert minus Positionen. Hier landen Einzahlungen, Zinsen, Ausschüttungen und Währungsschwankungen; Käufe ziehen ab.
+  - **Käufe, Verkäufe, neue Positionen:** Wert der gekauften oder verkauften Stücke. Ein Kauf aus dem Bargeld ergibt zusammen mit der Bargeld-Zeile 0.
+  - **= Geld von außen:** Bargeld + Käufe.
+  - **Außerhalb der eigenen Stände:** der Rest. Dazu gehören Zeiträume ohne eigenen Tagesstand (nur Saxos Performance-Reihe), der Sprung zwischen Saxos Performance-Kontowert und dem eigenen Tagesstand (andere Uhrzeit oder Bewertung) und nachgerechnete Positionen (≈).
+- Ist das „Geld von außen“ nahe 0 und der Rest groß, liegt es an den Saxo-Daten, nicht an Geldbewegungen. Dann wissen wir, wo wir weiter suchen müssen.

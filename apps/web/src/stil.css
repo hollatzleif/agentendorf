@@ -1938,6 +1938,8 @@ details.karte > summary { cursor: pointer; }
 .rechner-feld { display: grid; gap: 0.2rem; font-size: 0.85rem; font-weight: 700; }
 .rechner-eingabe { display: flex; align-items: center; gap: 0.35rem; }
 .rechner-eingabe input { flex: 1; min-width: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.rechner-eingabe input[type='checkbox'] { flex: none; width: 1.15rem; height: 1.15rem; }
+.rechner-haken .rechner-eingabe .leise { font-weight: 400; font-size: 0.78rem; }
 .rechner-klein { width: 5rem; text-align: right; padding: 0.2rem 0.4rem; }
 .rechner-ergebnis { font-size: 1.05rem; }
 
@@ -2151,3 +2153,9 @@ details.karte > summary { cursor: pointer; }
   .letzte-chats-text { display: none; }
   .letzte-chats-symbol { display: inline; }
 }
+/* E256: Aufschlüsselung des Rests (Börse → Analyse) */
+.ba-rest summary { cursor: pointer; }
+.ba-rest-liste { list-style: none; padding: 0; margin: 0.4rem 0 0; display: grid; gap: 0.45rem; }
+.ba-rest-liste li { display: grid; grid-template-columns: minmax(10rem, 1fr) auto; gap: 0.1rem 0.8rem; align-items: baseline; }
+.ba-rest-liste li small { grid-column: 1 / -1; }
+.ba-rest-liste li[data-testid='rest-aussen'] { border-top: 1px dashed var(--rand, #ccd); padding-top: 0.35rem; }

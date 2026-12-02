@@ -180,6 +180,33 @@ export function kursGewinn(a: Depotstand, b: Depotstand): number {
 }
 
 /**
+ * E256: Woher der Rest kommt (Wertänderung − Kursgewinn) – aus aufeinanderfolgenden Depotständen:
+ * - bargeld: Änderung des Bargelds (Gesamtwert − Positionen) – Einzahlungen, Zinsen, Ausschüttungen, Währung; Käufe ziehen hier ab …
+ * - handel: … und kommen hier wieder dazu: Wert gekaufter/verkaufter Stücke, neue und verkaufte Positionen
+ * - bargeld + handel = Geld, das von außen kam (oder hinausging), inkl. Zinsen/Währung des Bargelds
+ * Was danach übrig bleibt, liegt außerhalb der Stände (Saxo-Reihe ohne Tagesstand, unterschiedliche Saxo-Zahlen) – das rechnet die App.
+ */
+export function restAufschluesseln(staende: Depotstand[]): { bargeld: number; handel: number; schritte: number } {
+  const st = [...staende].filter((x) => x.gesamt > 0).sort((a, b) => punktZeit(a.d) - punktZeit(b.d));
+  const bar = (x: Depotstand) => x.gesamt - Object.values(x.pos).reduce((s, p) => s + (p.wert > 0 ? p.wert : 0), 0);
+  let bargeld = 0;
+  let handel = 0;
+  for (let i = 1; i < st.length; i++) {
+    const a = st[i - 1]!;
+    const b = st[i]!;
+    bargeld += bar(b) - bar(a);
+    for (const [k, vb] of Object.entries(b.pos)) {
+      if (!(vb.wert > 0)) continue;
+      const va = a.pos[k];
+      if (!va || !(va.wert > 0)) handel += vb.wert;
+      else if (va.stueck && vb.stueck && va.stueck !== vb.stueck) handel += vb.wert - vb.wert * (va.stueck / vb.stueck);
+    }
+    for (const [k, va] of Object.entries(a.pos)) if (va.wert > 0 && !((b.pos[k]?.wert ?? 0) > 0)) handel -= va.wert;
+  }
+  return { bargeld, handel, schritte: Math.max(0, st.length - 1) };
+}
+
+/**
  * E253: Zeitgewichtete Rendite über die letzten Saxo-Werte hinaus verlängern (Saxo rechnet sie nachts und hinkt nach):
  * jeder spätere Stand verkettet Kursgewinn ÷ Gesamtwert davor. Ohne Saxo-Reihe beginnt sie beim ersten Stand mit 0.
  */
@@ -334,21 +361,33 @@ export interface SparplanZeile {
   ertrag: number;
   /** in heutiger Kaufkraft */
   real: number;
+  /** E255: bis dahin ausgeschüttete Dividenden (nur ausschüttend – liegen nicht im Wert, sondern auf dem Konto) */
+  ausgeschuettet: number;
 }
-/** Sparplan mit monatlicher Einzahlung, jährlicher Erhöhung (Dynamik), Rendite p. a. nach Kosten, Inflation */
-export function sparplan(o: { start: number; monatlich: number; jahre: number; rendite: number; kosten?: number; dynamik?: number; inflation?: number }): SparplanZeile[] {
+/**
+ * Sparplan mit monatlicher Einzahlung, jährlicher Erhöhung (Dynamik), Rendite p. a. nach Kosten, Inflation.
+ * E255: `rendite` = Kursrendite; `dividende` = Dividendenrendite p. a. (Standard 0). Thesaurierend (Standard) legt der Fonds die
+ * Dividenden selbst wieder an (wächst mit Kurs + Dividende); ausschüttend fließen sie aufs Konto (`ausgeschuettet`) und wachsen nicht mit.
+ * Steuern sind nicht eingerechnet.
+ */
+export function sparplan(o: { start: number; monatlich: number; jahre: number; rendite: number; kosten?: number; dynamik?: number; inflation?: number; dividende?: number; thesaurierend?: boolean }): SparplanZeile[] {
   const zeilen: SparplanZeile[] = [];
-  const rMonat = (1 + o.rendite - (o.kosten ?? 0)) ** (1 / 12) - 1;
+  const div = o.dividende ?? 0;
+  const thes = o.thesaurierend ?? true;
+  const rMonat = (1 + o.rendite + (thes ? div : 0) - (o.kosten ?? 0)) ** (1 / 12) - 1;
+  const dMonat = thes ? 0 : (1 + div) ** (1 / 12) - 1;
   let wert = o.start;
   let eingezahlt = o.start;
+  let ausgeschuettet = 0;
   let rate = o.monatlich;
   for (let j = 1; j <= Math.min(o.jahre, 80); j++) {
     for (let m = 0; m < 12; m++) {
+      ausgeschuettet += wert * dMonat;
       wert = wert * (1 + rMonat) + rate;
       eingezahlt += rate;
     }
     rate *= 1 + (o.dynamik ?? 0);
-    zeilen.push({ jahr: j, eingezahlt, wert, ertrag: wert - eingezahlt, real: wert / (1 + (o.inflation ?? 0)) ** j });
+    zeilen.push({ jahr: j, eingezahlt, wert, ertrag: wert + ausgeschuettet - eingezahlt, real: wert / (1 + (o.inflation ?? 0)) ** j, ausgeschuettet });
   }
   return zeilen;
 }

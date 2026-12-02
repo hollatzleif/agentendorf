@@ -187,3 +187,20 @@ describe('Saxo-Zwischenstände (E253)', () => {
     expect(d.saxo.analyse()!.stunden).toHaveLength(1);
   });
 });
+
+describe('Börse: Rest aufschlüsseln (E256)', () => {
+  it('Kauf aus Bargeld ergibt zusammen 0, Einzahlung und Zinsen landen im Bargeld', async () => {
+    const { restAufschluesseln } = await import('@dorf/shared');
+    const st = (d: string, gesamt: number, pos: Record<string, { wert: number; stueck?: number }>) => ({ d, gesamt, pos });
+    // Tag 1: 1000 bar + A 9000 (90 Stk); Tag 2: 500 eingezahlt; Tag 3: 1000 in A gekauft (10 Stk, Kurs gleich) + 3 Zinsen
+    const r = restAufschluesseln([
+      st('2026-11-27', 10_000, { A: { wert: 9000, stueck: 90 } }),
+      st('2026-11-28', 10_500, { A: { wert: 9000, stueck: 90 } }),
+      st('2026-11-29', 10_503, { A: { wert: 10_000, stueck: 100 } }),
+    ]);
+    expect(r.handel).toBeCloseTo(1000, 6);
+    expect(r.bargeld).toBeCloseTo(500 + 3 - 1000, 6);
+    expect(r.bargeld + r.handel).toBeCloseTo(503, 6);
+    expect(r.schritte).toBe(2);
+  });
+});

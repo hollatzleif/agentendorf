@@ -184,3 +184,19 @@ describe('Börse-Rechnungen 2 (E224)', async () => {
     expect(b.wasWaereWenn(p, { von: '2027-01-01', einmal: 1, monatlich: 0 })).toBeNull();
   });
 });
+
+describe('E255: Sparplan thesaurierend/ausschüttend', () => {
+  it('thesaurierend wächst mit Kurs + Dividende, ausschüttend nur mit dem Kurs – Dividenden daneben', async () => {
+    const b = await import('@dorf/shared');
+    const t = b.sparplan({ start: 10_000, monatlich: 0, jahre: 10, rendite: 0, dividende: 0.03, thesaurierend: true }).at(-1)!;
+    expect(t.wert).toBeCloseTo(10_000 * 1.03 ** 10, 0);
+    expect(t.ausgeschuettet).toBe(0);
+    const a = b.sparplan({ start: 10_000, monatlich: 0, jahre: 10, rendite: 0, dividende: 0.03, thesaurierend: false }).at(-1)!;
+    expect(a.wert).toBeCloseTo(10_000, 6);
+    expect(a.ausgeschuettet).toBeCloseTo(10 * 10_000 * (1.03 ** (1 / 12) - 1) * 12, 6);
+    // Zinseszins: wieder angelegt bringt mehr als ausgeschüttet
+    expect(t.wert).toBeGreaterThan(a.wert + a.ausgeschuettet);
+    // ohne Dividende wie früher
+    expect(b.sparplan({ start: 1000, monatlich: 0, jahre: 2, rendite: 0.1 })[1]!.wert).toBeCloseTo(1210);
+  });
+});

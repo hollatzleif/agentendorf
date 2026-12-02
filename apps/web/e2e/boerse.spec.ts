@@ -67,9 +67,23 @@ test('Börse-Rechner (Sparplan, Umschichten) und Berater (Karten, Schnellfrage f
   await page.getByLabel('Startbetrag').fill('0');
   await page.getByLabel('Monatlich').fill('100');
   await page.getByLabel('Jahre').fill('1');
-  await page.getByLabel('Rendite p. a.').fill('0');
+  await page.getByLabel('Kursrendite p. a.').fill('0');
+  await page.getByLabel('Dividendenrendite p. a.').fill('0');
   await page.getByLabel('Kosten (TER)').fill('0');
   await expect(page.locator('.bank-kachel', { hasText: 'Eingezahlt' })).toContainText('1.200');
+  // E255: thesaurierend – Dividenden wachsen mit; ausschüttend landen sie daneben
+  await page.getByLabel('Startbetrag').fill('10000');
+  await page.getByLabel('Monatlich').fill('0');
+  await page.getByLabel('Jahre').fill('10');
+  await page.getByLabel('Dividendenrendite p. a.').fill('3');
+  const thes = page.getByLabel('Thesaurierend (Dividenden automatisch wieder anlegen)');
+  await expect(thes).toBeChecked();
+  await expect(page.locator('.bank-kachel', { hasText: 'Nach 10 Jahren' })).toContainText('13.439');
+  await expect(page.getByTestId('rechner-vergleich')).toContainText('Ausschüttend wären es');
+  await thes.uncheck();
+  await expect(page.locator('.bank-kachel', { hasText: 'Nach 10 Jahren' })).toContainText('10.000');
+  await expect(page.locator('.bank-kachel', { hasText: 'Ertrag' })).toContainText('ausgeschüttet');
+  await expect(page.getByTestId('rechner-vergleich')).toContainText('mehr durch Wiederanlage');
   await page.getByRole('tab', { name: '⚖️ Umschichten' }).click();
   await page.getByLabel('Ziel für Vanguard FTSE All-World').fill('100');
   await expect(page.locator('tr', { hasText: 'Apple Inc.' }).locator('td.minus')).toBeVisible();
@@ -147,7 +161,14 @@ test('E253: Kursgewinn getrennt von Einzahlungen, 24 h aus Zwischenständen, Ker
   // 3 Jahre: in den Daten steckt eine Einzahlung von 3 000 → Kursgewinn und Einzahlung getrennt
   await zr.getByRole('button', { name: '3J' }).click();
   await expect(kacheln.getByTestId('ba-gewinn')).toContainText('Kursgewinn');
-  await expect(kacheln.getByTestId('ba-gewinn')).toContainText(/eingezahlt/);
+  await expect(kacheln.getByTestId('ba-gewinn')).toContainText('nicht durch Kurse erklärt');
+  await expect(kacheln.getByTestId('ba-gewinn')).not.toContainText('eingezahlt');
+  // E256: Aufschlüsselung – Bargeld, Käufe, Geld von außen, Rest außerhalb der eigenen Stände
+  const rest = page.getByTestId('ba-rest');
+  await rest.locator('summary').click();
+  await expect(rest.getByTestId('rest-bargeld')).toBeVisible();
+  await expect(rest.getByTestId('rest-aussen')).toContainText('Geld von außen');
+  await expect(rest.getByTestId('rest-uebrig')).toContainText('Performance-Kontowert');
   // 24 h aus den Zwischenständen
   await zr.getByRole('button', { name: '24 h' }).click();
   await expect(kacheln).toContainText('24 Stunden');

@@ -11,6 +11,7 @@ import {
   KERZEN_TAKT_TEXT,
   medianAbstand,
   renditeFortsetzen,
+  restAufschluesseln,
   type Depotstand,
   type KerzenTakt,
   punktZeit,
@@ -59,6 +60,9 @@ interface Teil {
   stundenRendite?: Punkt[];
   /** E253: bis wann Saxos eigene Rendite reicht (danach aus den Positionen fortgeschrieben) */
   saxoRenditeBis?: string;
+  /** E256: eigene Depotstände (Tag bzw. alle 30 min) – für die Aufschlüsselung des Rests */
+  tagesStaende?: Depotstand[];
+  stundenStaende?: Depotstand[];
   /** Hinweis zur Herkunft der Reihe */
   quelle: string;
   /** Einstand (Kaufwert) in Kontowährung, wenn bekannt */
@@ -93,17 +97,13 @@ function teileBauen(a: BoerseAnalyse): Teil[] {
     const saxoRendite: Punkt[] = s.verlauf.filter((v) => v.rendite != null).map((v) => [v.datum, v.rendite!]);
     // E253: Saxo rechnet die Rendite nachts und hinkt nach – danach aus den Tagesständen der Positionen fortschreiben (Einzahlungen zählen nicht)
     const stand = (d: string, gesamt: number | null, pos: [string, number | undefined, number | undefined][]): Depotstand => ({ d, gesamt: gesamt ?? 0, pos: Object.fromEntries(pos.filter(([, w]) => w != null && w > 0).map(([k, w, st]) => [k, { wert: w!, ...(st != null ? { stueck: st } : {}) }])) });
-    const rendite = renditeFortsetzen(
-      saxoRendite,
-      s.tage.map((t) => stand(t.tag, t.gesamt, t.positionen.map((p) => [p.symbol ?? p.name, p.wert, p.stueck]))),
-    );
+    const tagesStaende = s.tage.map((t) => stand(t.tag, t.gesamt, t.positionen.map((p) => [p.symbol ?? p.name, p.wert, p.stueck])));
+    const rendite = renditeFortsetzen(saxoRendite, tagesStaende);
     const stunden = s.stunden ?? [];
-    const stundenRendite = renditeFortsetzen(
-      [],
-      stunden.map((x) => stand(ISO_MINUTE(x.zeit), x.gesamt, Object.entries(x.werte).map(([k, w]) => [k, w, x.stueck?.[k]]))),
-    );
+    const stundenStaende = stunden.map((x) => stand(ISO_MINUTE(x.zeit), x.gesamt, Object.entries(x.werte).map(([k, w]) => [k, w, x.stueck?.[k]])));
+    const stundenRendite = renditeFortsetzen([], stundenStaende);
     const zwischen = (f: (x: (typeof stunden)[number]) => number | null | undefined): Punkt[] => stunden.map((x) => [ISO_MINUTE(x.zeit), f(x)] as [string, number | null | undefined]).filter((x): x is Punkt => x[1] != null && Number.isFinite(x[1]));
-    teile.push({ schluessel: 'saxo', name: 'Saxo-Konto gesamt', depot: 'Saxo', art: 'Konto', waehrung: s.waehrung, wert: s.gesamt, reihe: [...zusammen.entries()].sort((x, y) => x[0].localeCompare(y[0])), rendite, stunden: zwischen((x) => x.gesamt), stundenRendite, ...(saxoRendite.length ? { saxoRenditeBis: saxoRendite.at(-1)![0] } : {}), quelle: 'Saxo-Performance (Kontowert, inkl. Ein-/Auszahlungen)', gesamt: true });
+    teile.push({ schluessel: 'saxo', name: 'Saxo-Konto gesamt', depot: 'Saxo', art: 'Konto', waehrung: s.waehrung, wert: s.gesamt, reihe: [...zusammen.entries()].sort((x, y) => x[0].localeCompare(y[0])), rendite, stunden: zwischen((x) => x.gesamt), stundenRendite, tagesStaende, stundenStaende, ...(saxoRendite.length ? { saxoRenditeBis: saxoRendite.at(-1)![0] } : {}), quelle: 'Saxo-Performance (Kontowert, inkl. Ein-/Auszahlungen)', gesamt: true });
     for (const p of s.positionen) {
       const r = saxoReihe(a, p.symbol, p.name);
       const st = zwischen((x) => x.werte[p.symbol ?? p.name]);
@@ -389,7 +389,11 @@ export function BoerseAnalyseAnsicht() {
                   {Math.abs(k.einzahlungen ?? 0) >= 0.5 && (
                     <>
                       <br />
-                      {geld(k.einzahlungen, true)} {(k.einzahlungen ?? 0) >= 0 ? 'eingezahlt' : 'ausgezahlt'} · Wert {geld(k.differenz, true)}
+                      {/* E256: das Dorf kennt keine Einzahlungen – es ist der Rest, den die Kurse nicht erklären (Aufschlüsselung darunter) */}
+                      <span title="Wertänderung minus Kursgewinn. Saxo liefert Ein- und Auszahlungen nicht mit – das können Einzahlungen sein, aber auch Zinsen, Ausschüttungen, Währungseffekte auf Bargeld oder Unterschiede zwischen Saxos Zahlen. Aufschlüsselung unter den Kennzahlen.">
+                        {geld(k.einzahlungen, true)} nicht durch Kurse erklärt
+                      </span>{' '}
+                      · Wert {geld(k.differenz, true)}
                     </>
                   )}
                 </span>
@@ -436,6 +440,8 @@ export function BoerseAnalyseAnsicht() {
           )}
         </div>
       )}
+
+      {k && fokus?.tagesStaende && k.einzahlungen != null && Math.abs(k.einzahlungen) >= 0.5 && <RestAufschluesselung k={k} staende={mitStunden(fokus) ? fokus.stundenStaende ?? [] : fokus.tagesStaende} von={mitStunden(fokus) ? von24 : von} bis={mitStunden(fokus) ? null : bis} geld={geld} geschaetzt={(a.saxo?.positionen ?? []).filter((p) => p.geschaetzt).length} />}
 
       <DepotZiel jetzt={(a.saxo?.gesamt ?? 0) + a.eigen.reduce((x, w) => x + (w.wertEur ?? 0), 0)} geld={geld0} />
 
@@ -948,5 +954,45 @@ function KuerzelZeile({ name, saxo, z, punkte, setzen }: { name: string; saxo: s
       <span className="leise">{punkte ? `${punkte} Kurse` : 'noch kein Verlauf'}</span>
       {!punkte && z?.fehler && <span className="minus ba-fehler">EODHD: {z.fehler} – Kürzel prüfen (z. B. auf eodhd.com suchen)</span>}
     </li>
+  );
+}
+
+/**
+ * E256: Woher kommt der Rest (Wertänderung − Kursgewinn)? Aus den eigenen Depotständen im Zeitraum: Bargeld, Käufe/Verkäufe – was
+ * dann noch fehlt, liegt außerhalb der Stände (Tage ohne eigenen Stand, Saxos Performance-Kontowert vs. Tagesstand).
+ */
+function RestAufschluesselung({ k, staende, von, bis, geld, geschaetzt }: { k: Kennzahlen; staende: Depotstand[]; von: string | null; bis: string | null; geld: (n: number | null | undefined, v?: boolean) => string; geschaetzt: number }) {
+  const im = staende.filter((x) => (!von || x.d >= von) && (!bis || x.d.slice(0, 10) <= bis));
+  const vor = von ? [...staende].reverse().find((x) => x.d < von) : undefined;
+  const r = restAufschluesseln(vor ? [vor, ...im] : im);
+  const rest = k.einzahlungen ?? 0;
+  const aussen = r.bargeld + r.handel;
+  const uebrig = rest - aussen;
+  const ersterStand = (vor ?? im[0])?.d ?? null;
+  const zeile = (text: string, wert: number, erklaerung: string, testid?: string) => (
+    <li data-testid={testid}>
+      <span>{text}</span>
+      <strong className={wert >= 0 ? 'plus' : 'minus'}>{geld(wert, true)}</strong>
+      <small className="leise">{erklaerung}</small>
+    </li>
+  );
+  return (
+    <details className="karte innen ba-rest" data-testid="ba-rest">
+      <summary>
+        <strong>Woher kommen die {geld(rest, true)}?</strong> <span className="leise">· Wertänderung {geld(k.differenz, true)} − Kursgewinn {geld(k.gewinn, true)}</span>
+      </summary>
+      <p className="leise">Saxo schickt Ein- und Auszahlungen nicht mit. Das Dorf zerlegt den Rest deshalb aus seinen eigenen Depotständen{r.schritte ? ` (${r.schritte + 1} Stände im Zeitraum)` : ''}:</p>
+      <ul className="ba-rest-liste">
+        {zeile('Bargeld', r.bargeld, 'Einzahlungen, Zinsen, Ausschüttungen, Währungsschwankung von Bargeld in Fremdwährung – Käufe ziehen hier ab …', 'rest-bargeld')}
+        {zeile('Käufe, Verkäufe, neue Positionen', r.handel, '… und kommen hier wieder dazu (ein Kauf aus dem Bargeld ergibt zusammen 0)', 'rest-handel')}
+        {zeile('= Geld von außen', aussen, Math.abs(aussen) < 1 ? 'nichts ein- oder ausgezahlt' : 'Hast du nichts eingezahlt, sind das Zinsen, Ausschüttungen oder Währungseffekte auf dem Bargeld', 'rest-aussen')}
+        {zeile(
+          'Außerhalb der eigenen Stände',
+          uebrig,
+          `${ersterStand && von && ersterStand > von ? `Für den Zeitraum vor ${datumKurz(ersterStand)} gibt es keine eigenen Stände (nur Saxos Performance-Reihe). ` : ''}Saxos Performance-Kontowert und der eigene Tagesstand sind nicht ganz dieselbe Zahl (andere Uhrzeit, andere Bewertung) – der Sprung beim Übergang landet hier.${geschaetzt ? ` ${geschaetzt} Position${geschaetzt === 1 ? '' : 'en'} mit nachgerechnetem Wert (≈) können ebenfalls verschieben.` : ''}`,
+          'rest-uebrig',
+        )}
+      </ul>
+    </details>
   );
 }

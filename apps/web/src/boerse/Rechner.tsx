@@ -82,9 +82,14 @@ export function BoerseRechner() {
 type Geld = (n: number | null | undefined, v?: boolean) => string;
 
 function Sparplan({ geld }: { geld: Geld }) {
-  const [f, s] = useFelder('sparplan', { start: '1000', monatlich: '200', jahre: '20', rendite: '6', kosten: '0,2', dynamik: '0', inflation: '2' });
-  const z = sparplan({ start: zahl(f.start), monatlich: zahl(f.monatlich), jahre: Math.round(zahl(f.jahre)), rendite: zahl(f.rendite) / 100, kosten: zahl(f.kosten) / 100, dynamik: zahl(f.dynamik) / 100, inflation: zahl(f.inflation) / 100 });
+  // E255: Kurs- und Dividendenrendite getrennt (neuer Speicher-Name: früher war „Rendite“ die Gesamtrendite)
+  const [f, s] = useFelder('sparplan2', { start: '1000', monatlich: '200', jahre: '20', rendite: '4', dividende: '2', thesaurierend: 'ja', kosten: '0,2', dynamik: '0', inflation: '2' });
+  const thes = f.thesaurierend !== 'nein';
+  const basis = { start: zahl(f.start), monatlich: zahl(f.monatlich), jahre: Math.round(zahl(f.jahre)), rendite: zahl(f.rendite) / 100, dividende: zahl(f.dividende) / 100, kosten: zahl(f.kosten) / 100, dynamik: zahl(f.dynamik) / 100, inflation: zahl(f.inflation) / 100 };
+  const z = sparplan({ ...basis, thesaurierend: thes });
+  const anders = sparplan({ ...basis, thesaurierend: !thes }).at(-1);
   const letzte = z.at(-1);
+  const gesamtRendite = zahl(f.rendite) / 100 + (thes ? zahl(f.dividende) / 100 : 0) - zahl(f.kosten) / 100;
   const reihe = (k: 'eingezahlt' | 'wert' | 'real'): Punkt[] => [[`${new Date().getFullYear()}-01-01`, zahl(f.start)], ...z.map((x) => [`${new Date().getFullYear() + x.jahr}-01-01`, x[k]] as Punkt)];
   return (
     <section className="karte innen rechner">
@@ -92,7 +97,15 @@ function Sparplan({ geld }: { geld: Geld }) {
         <Feld text="Startbetrag" wert={f.start} setzen={(v) => s('start', v)} einheit="€" />
         <Feld text="Monatlich" wert={f.monatlich} setzen={(v) => s('monatlich', v)} einheit="€" />
         <Feld text="Jahre" wert={f.jahre} setzen={(v) => s('jahre', v)} />
-        <Feld text="Rendite p. a." wert={f.rendite} setzen={(v) => s('rendite', v)} einheit="%" hilfe="Zum Vergleich: breite Weltaktien-ETFs lagen langfristig grob bei 5–8 % pro Jahr, mit großen Schwankungen" />
+        <Feld text="Kursrendite p. a." wert={f.rendite} setzen={(v) => s('rendite', v)} einheit="%" hilfe="Nur der Kursanstieg, ohne Dividenden. Zum Vergleich: breite Weltaktien-ETFs lagen langfristig grob bei 5–8 % pro Jahr inklusive Dividenden, davon etwa 1,5–2,5 % Dividenden – mit großen Schwankungen" />
+        <Feld text="Dividendenrendite p. a." wert={f.dividende} setzen={(v) => s('dividende', v)} einheit="%" hilfe="Ausschüttungen im Jahr in % des Werts – breite Weltaktien-ETFs grob 1,5–2,5 %" />
+        <label className="rechner-feld rechner-haken" title="Thesaurierend: der Fonds legt die Dividenden selbst wieder an, sie wachsen mit. Ausschüttend: sie kommen aufs Konto und wachsen im Rechner nicht weiter.">
+          <span>Thesaurierend</span>
+          <span className="rechner-eingabe">
+            <input type="checkbox" checked={thes} onChange={(e) => s('thesaurierend', e.target.checked ? 'ja' : 'nein')} aria-label="Thesaurierend (Dividenden automatisch wieder anlegen)" />
+            <span className="leise">{thes ? 'Dividenden werden wieder angelegt' : 'Dividenden werden ausgeschüttet'}</span>
+          </span>
+        </label>
         <Feld text="Kosten (TER)" wert={f.kosten} setzen={(v) => s('kosten', v)} einheit="%" />
         <Feld text="Erhöhung je Jahr" wert={f.dynamik} setzen={(v) => s('dynamik', v)} einheit="%" />
         <Feld text="Inflation" wert={f.inflation} setzen={(v) => s('inflation', v)} einheit="%" />
@@ -111,14 +124,24 @@ function Sparplan({ geld }: { geld: Geld }) {
             <div className="bank-kachel">
               <span className="leise">Ertrag</span>
               <strong className="plus">{geld(letzte.ertrag, true)}</strong>
+              {!thes && <span className="leise">davon {geld(letzte.ausgeschuettet)} ausgeschüttet</span>}
             </div>
+            {anders && zahl(f.dividende) > 0 && (
+              <div className="bank-kachel" data-testid="rechner-vergleich">
+                <span className="leise">{thes ? 'Ausschüttend wären es' : 'Thesaurierend wären es'}</span>
+                <strong>{geld(anders.wert)}</strong>
+                <span className="leise">
+                  {thes ? `+ ${geld(anders.ausgeschuettet)} ausgeschüttet, die nicht mitwachsen` : `${geld(anders.wert - letzte.wert - letzte.ausgeschuettet, true)} mehr durch Wiederanlage`}
+                </span>
+              </div>
+            )}
             <div className="bank-kachel">
               <span className="leise">In heutiger Kaufkraft</span>
               <strong>{geld(letzte.real)}</strong>
             </div>
             <div className="bank-kachel">
               <span className="leise">Verdoppelt sich alle</span>
-              <strong>{verdopplungJahre(zahl(f.rendite) / 100 - zahl(f.kosten) / 100)?.toLocaleString('de-DE', { maximumFractionDigits: 1 }) ?? '–'} Jahre</strong>
+              <strong>{verdopplungJahre(gesamtRendite)?.toLocaleString('de-DE', { maximumFractionDigits: 1 }) ?? '–'} Jahre</strong>
             </div>
           </div>
           <LinienDiagramm
