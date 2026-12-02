@@ -50,9 +50,21 @@ test('Zwischenablage: ablegen, Panel, im Chat anhängen (Knopf und Ziehen)', asy
   await page.getByRole('listbox', { name: 'Aus der Zwischenablage anhängen' }).locator('label', { hasText: /skript-/ }).click();
   await expect(page.getByTestId('ablage-chip')).toHaveCount(1);
   await page.getByPlaceholder('Weiter im Gespräch …').fill('Fass das Skript zusammen');
+  const gesendet = page.waitForRequest((r) => r.url().includes('/nachricht') && r.method() === 'POST');
   await page.getByRole('button', { name: 'Senden' }).click();
+  const anfrage = await gesendet;
   const blase = page.locator('.nachricht.nutzer', { hasText: 'Fass das Skript zusammen' });
-  await expect(blase.locator('.datei-karte', { hasText: /skript-/ })).toBeVisible({ timeout: 30_000 });
+  try {
+    await expect(blase.locator('.datei-karte', { hasText: /skript-/ })).toBeVisible({ timeout: 30_000 });
+  } catch (e) {
+    // Diagnose für die CI: was ging raus, was steht im Chat?
+    const chatId = decodeURIComponent(new URL(page.url()).pathname.split('/').pop() ?? '');
+    const c = await (await page.request.get(`/api/chats/${chatId}`)).json();
+    console.log('DIAGNOSE gesendet', anfrage.postData()?.slice(0, 500), 'antwort', await (await anfrage.response())?.text());
+    console.log('DIAGNOSE chat', JSON.stringify({ nachrichten: c.nachrichten?.slice(-3), laeufe: c.laeufe?.slice(-2), wartend: c.wartend }).slice(0, 3000));
+    console.log('DIAGNOSE seite', (await page.locator('.nachrichten').innerText()).slice(-800));
+    throw e;
+  }
   if (info.project.name === 'handy') {
     const breit = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(breit).toBeLessThanOrEqual(1);
