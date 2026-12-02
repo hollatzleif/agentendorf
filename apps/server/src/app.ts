@@ -1,5 +1,8 @@
 import type { Boerse } from './boerse.js';
 import { aussehenRouten } from './aussehen.js';
+import { tastenkuerzelRouten } from './tastenkuerzel.js';
+import { ablageRouten } from './ablage.js';
+import { readerRouten } from './reader.js';
 import { type Hafen, hafenRouten } from './krypto-dorf.js';
 import type { BoerseAnalyse } from '@dorf/shared';
 import type { Saxo } from './saxo.js';
@@ -776,6 +779,9 @@ export async function appBauen(a: Abhaengigkeiten): Promise<FastifyInstance> {
   atelierRouten(app, { konfig, vault, rechenraum: () => a.agenten.rechenraum }); // E198
   schriftprobeRouten(app, { vault }); // E216
   aussehenRouten(app, { db: a.db, hub: a.hub }); // E224
+  tastenkuerzelRouten(app, { db: a.db, hub: a.hub }); // E261
+  ablageRouten(app, { db: a.db, hub: a.hub, vault, uhr: a.uhr }); // E258
+  readerRouten(app, { vault, uhr: a.uhr, rechenraum: () => a.agenten.rechenraum, rueckgaengig: a.agenten.rueckgaengig }); // E259
   paketwerkRouten(app, { konfig }); // E230
   if (a.hafen) hafenRouten(app, a.hafen, { db: a.db, uhr: a.uhr }); // E227/E228
 

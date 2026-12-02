@@ -1,6 +1,8 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ChatDetail, ChatNachricht, DateiKarte, LaufInfo } from '@dorf/shared';
+import type { AblageEintrag, ChatDetail, ChatNachricht, DateiKarte, LaufInfo } from '@dorf/shared';
+import { AblageChips, ablegen, AblegenKnopf, ablageAusZiehen, ablageZuNachricht, AusAblageWahl, istAblageZiehen } from '../ablage/Ablage';
+import { useTabAktiv } from '../tabs/tabs';
 import { api, ApiFehler } from '../api';
 import { bibliothekUrl, linkKlick } from '../router';
 import { useLiveText } from '../live';
@@ -17,6 +19,9 @@ export function ChatSeite({ id, eingebettet }: { id: string; eingebettet?: boole
   const chat = useQuery({ queryKey: ['chat', id], queryFn: () => api<ChatDetail>(`/api/chats/${id}`) });
   const [text, setText] = useState('');
   const [dateien, setDateien] = useState<File[]>([]);
+  // E258: aus der Zwischenablage angehängt (Vault-Pfade + Zitate)
+  const bereich = useRef<HTMLElement>(null);
+  const [ausAblage, setAusAblage] = useState<AblageEintrag[]>([]);
   const [laedt, setLaedt] = useState(false);
   const [ziehen, setZiehen] = useState(false);
   const [fehler, setFehler] = useState('');
@@ -38,26 +43,31 @@ export function ChatSeite({ id, eingebettet }: { id: string; eingebettet?: boole
 
   const senden = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!text.trim() && !dateien.length) return;
+    if (!text.trim() && !dateien.length && !ausAblage.length) return;
     setFehler('');
     // Feld sofort leeren (E187): Leif tippt gleich die nächste Nachricht – die darf die Antwort des Servers nicht wegwischen
     const gesendet = text;
     const mit = dateien;
+    const ablage = ausAblage;
     setText('');
     setDateien([]);
+    setAusAblage([]);
+    const n = ablageZuNachricht(gesendet, ablage);
     try {
       if (mit.length) {
         // E190: Dateien gehen mit (multipart) – auch während ein Lauf läuft (dann in die Warteschlange)
         setLaedt(true);
         const f = new FormData();
-        f.append('text', gesendet);
+        f.append('text', n.text);
+        for (const p of n.pfade) f.append('pfad', p);
         for (const d of mit) f.append('datei', d, d.name);
         await api(`/api/chats/${id}/nachricht`, { formular: f });
-      } else await api(`/api/chats/${id}/nachricht`, { body: { text: gesendet } });
+      } else await api(`/api/chats/${id}/nachricht`, { body: { text: n.text, anhaenge: n.pfade } });
       await qc.invalidateQueries({ queryKey: ['chat', id] });
     } catch (err) {
       setText((jetzt) => jetzt || gesendet);
       setDateien((jetzt) => (jetzt.length ? jetzt : mit));
+      setAusAblage((jetzt) => (jetzt.length ? jetzt : ablage));
       setFehler(err instanceof ApiFehler ? err.message : String(err));
     } finally {
       setLaedt(false);
@@ -70,11 +80,14 @@ export function ChatSeite({ id, eingebettet }: { id: string; eingebettet?: boole
 
   return (
     <DateiOeffnenKontext.Provider value={eingebettet ? null : setSeite}>
+    {!eingebettet && <ChatBefehle id={id} bereich={bereich} />}
     {seite && !eingebettet && <DateiSeitenleiste datei={seite} schliessen={seiteSchliessen} />}
     <section
+      ref={bereich}
+      data-bereich={eingebettet ? undefined : 'chat'}
       className={`chat${ziehen ? ' ziehen' : ''}${eingebettet ? ' eingebettet' : ''}${seite && !eingebettet ? ' mit-seitenleiste' : ''}`}
       onDragOver={(e) => {
-        if (Array.from(e.dataTransfer.types).includes('Files')) {
+        if (Array.from(e.dataTransfer.types).includes('Files') || istAblageZiehen(e.dataTransfer)) {
           e.preventDefault();
           setZiehen(true);
         }
@@ -83,8 +96,15 @@ export function ChatSeite({ id, eingebettet }: { id: string; eingebettet?: boole
         if (e.currentTarget === e.target) setZiehen(false);
       }}
       onDrop={(e) => {
-        const neu = dateienAus(e.dataTransfer);
         setZiehen(false);
+        // E258: Karte aus der Zwischenablage hineingezogen
+        const aus = ablageAusZiehen(e.dataTransfer);
+        if (aus.length) {
+          e.preventDefault();
+          setAusAblage((l) => [...l, ...aus.filter((x) => !l.some((y) => y.id === x.id))]);
+          return;
+        }
+        const neu = dateienAus(e.dataTransfer);
         if (!neu.length) return;
         e.preventDefault();
         dateienHinzufuegen(dateien, neu, setDateien, setFehler);
@@ -114,6 +134,7 @@ export function ChatSeite({ id, eingebettet }: { id: string; eingebettet?: boole
         </p>
       )}
       <p className="leise chat-info">
+        {!eingebettet && <AblegenKnopf was={{ art: 'chat', chatId: id }} klasse="chat-ablegen" text="📋" titel="Diesen Chat in die Zwischenablage legen" />}{' '}
         {c.motor} · {c.modell} ({stufeText(c.stufe)})
         {c.spiegelPfad && (
           <>
@@ -190,6 +211,7 @@ export function ChatSeite({ id, eingebettet }: { id: string; eingebettet?: boole
       </div>
 
       <form className="chat-eingabe" onSubmit={senden}>
+        <AblageChips gewaehlt={ausAblage} setGewaehlt={setAusAblage} />
         <textarea
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -207,7 +229,7 @@ export function ChatSeite({ id, eingebettet }: { id: string; eingebettet?: boole
           }}
         />
         <div className="werkzeuge">
-          <button type="submit" className="haupt chat-senden" disabled={laedt || (!text.trim() && !dateien.length)}>
+          <button type="submit" className="haupt chat-senden" disabled={laedt || (!text.trim() && !dateien.length && !ausAblage.length)}>
             {apple ? (
               <>
                 <PfeilHoch />
@@ -222,6 +244,7 @@ export function ChatSeite({ id, eingebettet }: { id: string; eingebettet?: boole
             )}
           </button>
           <AnhangWahl dateien={dateien} setDateien={setDateien} setFehler={setFehler} />
+          <AusAblageWahl gewaehlt={ausAblage} setGewaehlt={setAusAblage} />
           {aktiv && (
             <button type="button" className="gefahr chat-abbrechen" onClick={() => api(`/api/laeufe/${aktiv.id}/abbrechen`, { body: {} }).catch((e: Error) => setFehler(e.message))}>
               Abbrechen
@@ -323,4 +346,21 @@ function NutzerText({ text }: { text: string }) {
       )}
     </>
   );
+}
+
+/** E261: Chat-Befehle aus den Tastenkürzeln (nur im sichtbaren Tab) */
+function ChatBefehle({ id, bereich }: { id: string; bereich: React.RefObject<HTMLElement | null> }) {
+  const aktiv = useTabAktiv();
+  useEffect(() => {
+    if (!aktiv) return;
+    const f = (e: Event) => {
+      const b = (e as CustomEvent<string>).detail;
+      if (b === 'chat.eingabe') bereich.current?.querySelector<HTMLTextAreaElement>('.chat-eingabe textarea')?.focus();
+      else if (b === 'chat.ablage') bereich.current?.querySelector<HTMLButtonElement>('[data-testid="aus-ablage"]')?.click();
+      else if (b === 'chat.ablegen') void ablegen({ art: 'chat', chatId: id });
+    };
+    window.addEventListener('dorf:befehl', f);
+    return () => window.removeEventListener('dorf:befehl', f);
+  }, [aktiv, id, bereich]);
+  return null;
 }

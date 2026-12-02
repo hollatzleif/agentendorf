@@ -47,6 +47,7 @@ RUN printf '%s\n' \
       'threadpoolctl==3.8.0 --hash=sha256:f1b49c82704d50f13ffae019c727b0fa4f6791a58f48f06a09c45face1be66da' \
       'narwhals==2.29.0 --hash=sha256:1c69b3dc30240f6e848c5a673cafc86affa44184ecce721e25b7194663ad10dc' \
       'cloudpickle==3.1.3 --hash=sha256:1654f4f18e416447210a63c5c25a135d65a292156aa5fa519dfa4baf7726dddb' \
+      'pymupdf==2.2 --hash=sha256:62f4e616192d86419f94ce59c9de498e5f735c682908488c1305f4acec8b0dc0' \
       > /tmp/dorfwerk.txt \
     && pip3 install --no-cache-dir --break-system-packages --no-deps --only-binary=:all: --require-hashes \
          --target /dorfwerk -r /tmp/dorfwerk.txt \

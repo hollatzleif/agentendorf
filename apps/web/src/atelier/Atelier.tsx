@@ -242,6 +242,17 @@ export function AtelierSeite() {
     sitzung.werkzeug = w;
     neu();
   };
+  // E261: Werkzeuge auch über frei belegte Tastenkürzel (Befehle atelier.<werkzeug>)
+  const werkzeugRef = useRef(werkzeug);
+  werkzeugRef.current = werkzeug;
+  useEffect(() => {
+    const f = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      if (id.startsWith('atelier.')) werkzeugRef.current(id.slice(8) as Werkzeug);
+    };
+    window.addEventListener('dorf:befehl', f);
+    return () => window.removeEventListener('dorf:befehl', f);
+  }, []);
   const optSetzen = (a: Partial<Optionen>) => {
     if (!b) return;
     Object.assign(b.opt, a);
@@ -837,7 +848,7 @@ export function AtelierSeite() {
   };
 
   return (
-    <div className="atelier" data-testid="atelier" data-werkzeug={w} onPointerDown={(e) => menue && !(e.target as HTMLElement).closest('.at-menue-gruppe') && setMenue(null)}>
+    <div className="atelier" data-testid="atelier" data-bereich="atelier" data-werkzeug={w} onPointerDown={(e) => menue && !(e.target as HTMLElement).closest('.at-menue-gruppe') && setMenue(null)}>
       <div className="at-kopf">
         <a href="/gebaeude/Atelier" onClick={linkKlick} className="at-zurueck" title="Zurück ins Atelier">
           <Zeichen e="←" />

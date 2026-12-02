@@ -2159,3 +2159,128 @@ details.karte > summary { cursor: pointer; }
 .ba-rest-liste li { display: grid; grid-template-columns: minmax(10rem, 1fr) auto; gap: 0.1rem 0.8rem; align-items: baseline; }
 .ba-rest-liste li small { grid-column: 1 / -1; }
 .ba-rest-liste li[data-testid='rest-aussen'] { border-top: 1px dashed var(--rand, #ccd); padding-top: 0.35rem; }
+
+/* E257: Fenster (Tabs) – schlanke Leiste unter der Kopfleiste; am Handy Knopf mit Anzahl + Übersicht */
+.tab-leiste { display: flex; align-items: flex-end; gap: 2px; padding: 0.35rem 0.75rem 0; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--rand); background: color-mix(in srgb, var(--karte) 70%, transparent); }
+.tab-leiste::-webkit-scrollbar { display: none; }
+.tab-reiter { display: flex; align-items: center; gap: 0.35rem; min-width: 7rem; max-width: 14rem; flex: 0 1 12rem; padding: 0.32rem 0.35rem 0.32rem 0.6rem; border: 1px solid transparent; border-bottom: none; border-radius: 9px 9px 0 0; font-size: 0.82rem; font-weight: 700; color: color-mix(in srgb, var(--text) 70%, transparent); cursor: pointer; user-select: none; }
+.tab-reiter:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.tab-reiter.aktiv { background: var(--karte); color: var(--text); border-color: var(--rand); margin-bottom: -1px; padding-bottom: calc(0.32rem + 1px); }
+.tab-reiter.gezogen { opacity: 0.5; }
+.tab-reiter:focus-visible { outline: 2px solid var(--navy); outline-offset: -2px; }
+.tab-symbol { flex: none; font-size: 0.9rem; line-height: 1; }
+.tab-titel { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tab-zu { all: unset; flex: none; width: 1.2rem; height: 1.2rem; display: grid; place-items: center; border-radius: 6px; font-size: 1rem; line-height: 1; cursor: pointer; opacity: 0.45; }
+.tab-reiter:hover .tab-zu, .tab-reiter.aktiv .tab-zu { opacity: 0.8; }
+.tab-zu:hover { background: color-mix(in srgb, var(--text) 12%, transparent); opacity: 1; }
+.tab-zu:focus-visible { outline: 2px solid var(--navy); }
+.tab-neu { all: unset; flex: none; width: 1.7rem; height: 1.7rem; margin: 0 0 0.25rem 0.2rem; display: grid; place-items: center; border-radius: 8px; font-size: 1.15rem; font-weight: 700; cursor: pointer; color: color-mix(in srgb, var(--text) 70%, transparent); }
+.tab-neu:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
+.tab-neu:focus-visible { outline: 2px solid var(--navy); }
+.tab-knopf { display: none; min-width: 1.9rem; height: 1.9rem; padding: 0; border-radius: 9px; align-items: center; justify-content: center; }
+.tab-knopf-zahl { display: inline-grid; place-items: center; min-width: 1.2rem; height: 1.2rem; padding: 0 0.2rem; border: 2px solid currentColor; border-radius: 5px; font-size: 0.72rem; font-weight: 800; line-height: 1; }
+.tab-seite { display: contents; }
+.tab-seite[hidden] { display: none !important; }
+.tab-uebersicht-hintergrund { position: fixed; inset: 0; z-index: 70; background: rgb(10 20 35 / 0.45); display: grid; place-items: end center; }
+.tab-uebersicht { width: min(100%, 38rem); max-height: 85vh; overflow: auto; background: var(--karte); border-radius: 18px 18px 0 0; padding: 0.9rem; display: grid; gap: 0.7rem; box-shadow: 0 -6px 30px rgb(0 0 0 / 0.2); }
+.tab-uebersicht-kopf { display: flex; justify-content: space-between; align-items: center; }
+.tab-kacheln { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.55rem; }
+.tab-kachel { position: relative; border: 1px solid var(--rand); border-radius: 12px; background: color-mix(in srgb, var(--text) 3%, var(--karte)); }
+.tab-kachel.aktiv { border-color: var(--navy); box-shadow: 0 0 0 1px var(--navy); }
+.tab-kachel-flaeche { all: unset; box-sizing: border-box; width: 100%; display: grid; gap: 0.2rem; padding: 0.7rem 1.8rem 0.7rem 0.7rem; cursor: pointer; min-height: 5rem; }
+.tab-kachel-symbol { font-size: 1.4rem; }
+.tab-kachel-titel { font-weight: 800; font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab-kachel-url { font-size: 0.7rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab-kachel .tab-zu { position: absolute; top: 0.35rem; right: 0.35rem; opacity: 0.7; }
+.tab-neu-gross { width: 100%; }
+@media (max-width: 700px) {
+  .tab-leiste { display: none; }
+  .tab-knopf { display: inline-flex; }
+}
+
+/* E258: Zwischenablage – Knopf mit Zähler, schlankes Panel von rechts, Auswahl im Chat, Chips, Toast */
+.ablage-knopf { position: relative; display: inline-grid; place-items: center; min-width: 2rem; height: 2rem; padding: 0 0.35rem; border-radius: 10px; font-size: 1rem; }
+.ablage-zahl { position: absolute; top: -0.35rem; right: -0.4rem; min-width: 1.05rem; height: 1.05rem; padding: 0 0.25rem; border-radius: 999px; background: var(--navy); color: #fff; font-size: 0.66rem; font-weight: 800; display: grid; place-items: center; line-height: 1; }
+.ablage-panel { position: fixed; top: 0; right: 0; bottom: 0; z-index: 65; width: min(23rem, 100vw); display: flex; flex-direction: column; background: var(--karte); border-left: 1px solid var(--rand); box-shadow: -12px 0 40px rgb(10 20 40 / 0.18); outline: none; animation: ablage-rein 0.18s ease-out; }
+.ablage-panel.ziehen { box-shadow: inset 0 0 0 3px var(--navy), -12px 0 40px rgb(10 20 40 / 0.18); }
+@keyframes ablage-rein { from { transform: translateX(16px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .ablage-panel { animation: none; } }
+.ablage-kopf { display: flex; align-items: center; gap: 0.5rem; padding: 0.9rem 0.9rem 0.6rem; padding-top: max(0.9rem, env(safe-area-inset-top)); border-bottom: 1px solid var(--rand); }
+.ablage-kopf strong { font-size: 1rem; }
+.ablage-kopf .leise { flex: 1; font-size: 0.78rem; }
+.ablage-leeren { all: unset; cursor: pointer; font-size: 0.78rem; font-weight: 700; color: color-mix(in srgb, var(--text) 65%, transparent); padding: 0.2rem 0.4rem; border-radius: 6px; }
+.ablage-leeren:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
+.ablage-zu, .ablage-weg { all: unset; cursor: pointer; width: 1.6rem; height: 1.6rem; display: grid; place-items: center; border-radius: 8px; font-size: 1.15rem; line-height: 1; opacity: 0.6; }
+.ablage-zu:hover, .ablage-weg:hover { opacity: 1; background: color-mix(in srgb, var(--text) 10%, transparent); }
+.ablage-zu:focus-visible, .ablage-weg:focus-visible, .ablage-leeren:focus-visible { outline: 2px solid var(--navy); }
+.ablage-leer { padding: 2.5rem 1.4rem; text-align: center; }
+.ablage-leer p:first-child { font-weight: 800; margin-bottom: 0.3rem; }
+.ablage-liste { list-style: none; margin: 0; padding: 0.6rem; overflow: auto; display: grid; gap: 0.4rem; align-content: start; flex: 1; }
+.ablage-karte { display: flex; align-items: center; gap: 0.6rem; padding: 0.55rem 0.45rem 0.55rem 0.65rem; border: 1px solid var(--rand); border-radius: 12px; background: color-mix(in srgb, var(--text) 2%, var(--karte)); cursor: grab; }
+.ablage-karte:hover { border-color: color-mix(in srgb, var(--navy) 50%, var(--rand)); }
+.ablage-karte:active { cursor: grabbing; }
+.ablage-symbol { flex: none; width: 2rem; height: 2rem; display: grid; place-items: center; border-radius: 9px; background: color-mix(in srgb, var(--navy) 9%, transparent); font-size: 1rem; }
+.ablage-karte.art-text .ablage-symbol { font-family: Georgia, serif; font-size: 1.3rem; font-weight: 700; }
+.ablage-text { flex: 1; min-width: 0; display: grid; gap: 0.05rem; }
+.ablage-titel { font-weight: 700; font-size: 0.88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: inherit; text-decoration: none; }
+a.ablage-titel:hover { text-decoration: underline; }
+.ablage-herkunft { font-size: 0.72rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.aus-ablage { position: relative; display: inline-block; }
+.aus-ablage-liste { position: absolute; bottom: calc(100% + 0.4rem); left: 0; z-index: 30; min-width: 16rem; max-width: min(24rem, 90vw); max-height: 18rem; overflow: auto; background: var(--karte); border: 1px solid var(--rand); border-radius: 12px; box-shadow: 0 10px 30px rgb(10 20 40 / 0.2); padding: 0.35rem; display: grid; }
+.aus-ablage-zeile { display: flex; align-items: center; gap: 0.45rem; padding: 0.4rem 0.45rem; border-radius: 8px; cursor: pointer; font-size: 0.86rem; font-weight: 600; }
+.aus-ablage-zeile:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.aus-ablage-titel { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ablage-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.4rem; }
+.ablage-chip { display: inline-flex; align-items: center; gap: 0.3rem; max-width: 100%; padding: 0.2rem 0.25rem 0.2rem 0.55rem; border-radius: 999px; background: color-mix(in srgb, var(--navy) 10%, transparent); font-size: 0.8rem; font-weight: 700; }
+.ablage-chip button { all: unset; cursor: pointer; width: 1.2rem; height: 1.2rem; display: grid; place-items: center; border-radius: 999px; opacity: 0.6; }
+.ablage-chip button:hover { opacity: 1; background: color-mix(in srgb, var(--text) 12%, transparent); }
+.chat-ablegen { all: unset; cursor: pointer; padding: 0 0.2rem; border-radius: 6px; }
+.chat-ablegen:hover { background: color-mix(in srgb, var(--text) 10%, transparent); }
+.toast-stapel { position: fixed; left: 50%; bottom: max(1.2rem, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 90; display: grid; gap: 0.4rem; justify-items: center; pointer-events: none; }
+.toast { padding: 0.55rem 1rem; border-radius: 999px; background: color-mix(in srgb, var(--navy-dunkel, #1b2538) 92%, transparent); color: #fff; font-size: 0.85rem; font-weight: 700; box-shadow: 0 6px 20px rgb(0 0 0 / 0.25); animation: toast-rein 0.16s ease-out; }
+@keyframes toast-rein { from { transform: translateY(8px); opacity: 0; } }
+@media (max-width: 700px) { .ablage-panel { width: 100vw; } }
+
+/* E260: Bibliothekar – kleines, verschiebbares Fenster über allem */
+.bibliothekar { position: fixed; right: 1rem; bottom: 1rem; z-index: 92; width: min(26rem, calc(100vw - 1rem)); max-height: min(36rem, calc(100dvh - 2rem)); display: flex; flex-direction: column; background: var(--karte); color: var(--text); border: 1px solid var(--rand); border-radius: 14px; box-shadow: 0 18px 50px rgb(10 20 40 / 0.28); overflow: hidden; animation: ablage-rein 0.16s ease-out; }
+.bibliothekar-kopf { display: flex; align-items: center; gap: 0.45rem; padding: 0.55rem 0.6rem 0.5rem 0.8rem; border-bottom: 1px solid var(--rand); cursor: grab; user-select: none; touch-action: none; }
+.bibliothekar-kopf:active { cursor: grabbing; }
+.bibliothekar-datei { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.78rem; }
+.bibliothekar-knopf { all: unset; cursor: pointer; width: 1.7rem; height: 1.7rem; display: grid; place-items: center; border-radius: 8px; font-size: 1.05rem; opacity: 0.7; }
+.bibliothekar-knopf:hover, .bibliothekar-knopf:focus-visible { opacity: 1; background: color-mix(in srgb, var(--text) 10%, transparent); }
+.bibliothekar-zitat { margin: 0.6rem 0.8rem 0; padding: 0.35rem 0.6rem; border-left: 3px solid var(--fokus, #f2b51e); background: color-mix(in srgb, var(--fokus, #f2b51e) 10%, transparent); border-radius: 0 8px 8px 0; font-size: 0.84rem; max-height: 6.5rem; overflow: auto; white-space: pre-wrap; }
+.bibliothekar-frage { display: grid; gap: 0.45rem; padding: 0.6rem 0.8rem 0.8rem; }
+.bibliothekar-frage textarea { width: 100%; box-sizing: border-box; font: inherit; resize: vertical; }
+.bibliothekar-frage button { justify-self: end; }
+.bibliothekar-chat { flex: 1; min-height: 14rem; overflow: auto; padding: 0.3rem 0.6rem 0.6rem; }
+@media (max-width: 700px) { .bibliothekar { left: 0.5rem !important; right: 0.5rem !important; top: auto !important; bottom: calc(0.5rem + env(safe-area-inset-bottom)) !important; width: auto; max-height: 70dvh; } }
+
+/* E261: Tastenkürzel-Einstellungen */
+.tasten-leiste { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin: 0.5rem 0; }
+.tasten-leiste input[type='search'] { flex: 1 1 14rem; min-width: 0; }
+.tasten-schalter { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.85rem; white-space: nowrap; }
+.tasten-aufnahme { position: sticky; top: 0.5rem; z-index: 5; padding: 0.55rem 0.8rem; border-radius: 10px; background: var(--gelb-hell, #fff6dd); border: 1px solid var(--fokus, #f2b51e); font-weight: 600; }
+.tasten-gruppe { border-top: 1px solid var(--rand); padding: 0.35rem 0; }
+.tasten-gruppe summary { cursor: pointer; font-weight: 700; padding: 0.25rem 0; }
+.tasten-gruppe ul { list-style: none; margin: 0; padding: 0; }
+.tasten-befehl { display: flex; align-items: center; gap: 0.6rem; padding: 0.3rem 0.2rem; border-radius: 8px; }
+.tasten-befehl:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.tasten-titel { flex: 1; min-width: 0; font-size: 0.9rem; }
+.tasten-chips { display: flex; flex-wrap: wrap; gap: 0.3rem; justify-content: flex-end; align-items: center; }
+.tasten-chip { display: inline-flex; align-items: center; gap: 0.2rem; padding: 0.1rem 0.15rem 0.1rem 0.25rem; border-radius: 8px; background: color-mix(in srgb, var(--text) 7%, transparent); font-size: 0.82rem; }
+.tasten-chip.konflikt { background: color-mix(in srgb, var(--rot, #d2352a) 14%, transparent); }
+.tasten-chip button, .tasten-neu { all: unset; cursor: pointer; min-width: 1.4rem; height: 1.4rem; display: inline-grid; place-items: center; border-radius: 6px; opacity: 0.65; }
+.tasten-chip button:hover, .tasten-neu:hover, .tasten-neu:focus-visible, .tasten-chip button:focus-visible { opacity: 1; background: color-mix(in srgb, var(--text) 12%, transparent); }
+.tasten-neu { border: 1px dashed var(--rand); font-weight: 700; }
+.tasten-neu.aktiv { border-style: solid; border-color: var(--fokus, #f2b51e); opacity: 1; }
+.tasten-warn { font-size: 0.72rem; color: var(--rot-dunkel, #a3241b); white-space: nowrap; }
+.tasten-chip kbd, .tasten-hilfe kbd { font-family: inherit; }
+@media (max-width: 700px) { .tasten-befehl { flex-wrap: wrap; } .tasten-chips { justify-content: flex-start; } }
+/* E257/E258: am Handy brauchen Ablage und Tabs Platz – die Navigation scrollt seitlich statt unter die Knöpfe zu rutschen */
+@media (max-width: 760px) {
+  .kopf nav { overflow-x: auto; scrollbar-width: none; flex: 1 1 auto; }
+  .kopf nav::-webkit-scrollbar { display: none; }
+  .kopf .status { flex: none; gap: 0.3rem; }
+  .kopf .dunkel-schalter { display: none; }
+  .kopf .ablage-knopf { min-width: 1.8rem; height: 1.8rem; padding: 0 0.2rem; }
+}

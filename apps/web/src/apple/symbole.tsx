@@ -5,6 +5,8 @@ import type { ReactNode } from 'react';
 export const SYMBOLE = {
   bueroklammer: <path d="M16.5 7.5 9 15a2 2 0 0 0 2.8 2.8l7.8-7.8a4 4 0 0 0-5.7-5.7L6 12.2a6 6 0 0 0 8.5 8.5l6-6" />,
   haus: <path d="M3 11.5 12 4l9 7.5M5.5 9.5V20h13V9.5M10 20v-5.5h4V20" />,
+  // E258: Zwischenablage (Klemmbrett)
+  ablage: <path d="M9 4.5h6v2.5H9zM8.5 5.5H6.5A1.5 1.5 0 0 0 5 7v12.5A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V7a1.5 1.5 0 0 0-1.5-1.5h-2M8.5 12h7M8.5 15.5h5" />,
   kalender: (
     <>
       <rect x="3.5" y="5" width="17" height="15.5" rx="3" />

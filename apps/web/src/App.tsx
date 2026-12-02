@@ -3,7 +3,9 @@ import { schnellDunkelUmschalten, useAussehen } from './aussehen';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { FreigabeInfo, Ich, Konflikt } from '@dorf/shared';
 import { api } from './api';
-import { linkKlick, navigieren, useOrt } from './router';
+import { linkKlick, mittelklickAbfangen, navigieren, useOrt } from './router';
+import { gemountet, TabKontext, useTabs } from './tabs/tabs';
+import { TabKnopf, TabLeiste } from './tabs/TabLeiste';
 import { useLiveVerbindung, useLiveZustand } from './live';
 import { Anmelden } from './seiten/Anmelden';
 import { Dorfplatz } from './seiten/Dorfplatz';
@@ -13,10 +15,13 @@ import { KirchturmGlocke } from './programm/KirchturmGlocke';
 import { Befehlspalette } from './komponenten/Befehlspalette';
 import { OfflineSchlange } from './komponenten/OfflineSchlange';
 import { SeitenFehler } from './komponenten/SeitenFehler';
-import { Tastenkuerzel } from './komponenten/Tastenkuerzel';
+import { Waechter } from './befehle/Waechter';
 import { useDesign } from './apple/design';
 import { AppleSchale } from './apple/Schale';
 import { LetzteChats } from './komponenten/LetzteChats';
+import { BibliothekarWirt } from './reader/BibliothekarWirt';
+import { Toast } from './komponenten/Toast';
+import { AblageKnopf } from './ablage/Ablage';
 
 // Seiten erst laden, wenn man sie öffnet – der Start (Dorf) bleibt klein
 const GebaeudeSeite = lazy(() => import('./seiten/Gebaeude').then((m) => ({ default: m.GebaeudeSeite })));
@@ -39,6 +44,7 @@ const PaketwerkSeite = lazy(() => import('./seiten/Paketwerk').then((m) => ({ de
 const AtelierSeite = lazy(() => import('./atelier/Atelier').then((m) => ({ default: m.AtelierSeite })));
 // E216: Schriftprobe – Leifs Hand für handschrift_schreiben
 const Schriftprobe = lazy(() => import('./seiten/Schriftprobe').then((m) => ({ default: m.Schriftprobe })));
+const ReaderSeite = lazy(() => import('./reader/Reader').then((m) => ({ default: m.ReaderSeite })));
 const FokusVollbild = lazy(() => import('./seiten/FokusVollbild').then((m) => ({ default: m.FokusVollbild })));
 
 export function App() {
@@ -66,7 +72,9 @@ export function App() {
       <ProgrammMeldungen />
       <KirchturmGlocke />
       <Befehlspalette />
-      <Tastenkuerzel />
+      <Waechter />
+      <Toast />
+      <BibliothekarWirt />
       <Rahmen />
     </>
   );
@@ -105,36 +113,33 @@ function Rahmen() {
     [],
   );
 
-  let seite: React.ReactNode;
-  if (pfad === '/') seite = <Dorfplatz />;
-  else if (pfad.startsWith('/gebaeude/')) seite = <GebaeudeSeite id={decodeURIComponent(pfad.slice('/gebaeude/'.length))} />;
-  else if (pfad === '/heute') seite = <Heute />;
-  else if (pfad === '/fokus') seite = <FokusVollbild />;
-  else if (pfad === '/atelier') seite = <AtelierSeite />;
-  else if (pfad === '/hafen/muster') seite = <MusterKielwasserSeite />;
-  else if (/^\/hafen\/[0-9a-f-]{36}$/.test(pfad)) seite = <KielwasserSeite botId={pfad.slice('/hafen/'.length)} />;
-  else if (pfad === '/schriftprobe') seite = <Schriftprobe />;
-  else if (pfad === '/anleitung') seite = <Anleitung />;
-  else if (pfad === '/planen') seite = <WochePlanen />;
-  else if (pfad === '/abschluss') seite = <TagAbschliessen />;
-  else if (pfad === '/codehaus/editor') seite = <CodeEditorSeite />;
-  else if (pfad === '/codehaus/vscode') seite = <VsCodeSeite />;
-  else if (pfad === '/bibliothek') seite = <Bibliothek />;
-  else if (pfad === '/einstellungen') seite = <Einstellungen />;
-  else if (pfad === '/paketwerk') seite = <PaketwerkSeite />;
-  else if (pfad.startsWith('/chats/')) seite = <ChatSeite key={pfad} id={decodeURIComponent(pfad.slice('/chats/'.length))} />;
-  else seite = <p className="karte">Diese Seite gibt es nicht.</p>;
+  // E257: jedes offene Fenster (Tab) hat seine Seite; die zuletzt benutzten bleiben versteckt gemountet
+  const tabs = useTabs();
+  const halten = gemountet(tabs);
+  useEffect(() => mittelklickAbfangen(), []);
+  const seiten = tabs.tabs
+    .filter((t) => halten.has(t.id))
+    .map((t) => {
+      const aktiv = t.id === tabs.aktiv;
+      const tabPfad = aktiv ? pfad : new URL(t.url, location.origin).pathname;
+      return (
+        <TabKontext.Provider key={t.id} value={t.id}>
+          <div className="tab-seite" hidden={!aktiv} data-tab={t.id}>
+            <SeitenFehler schluessel={tabPfad}>
+              <Suspense fallback={design === 'apple' ? <p className="leise a-laden-seite"><span className="a-spinner" /> Lade …</p> : <p className="leise">Lade …</p>}>{seiteFuer(tabPfad)}</Suspense>
+            </SeitenFehler>
+          </div>
+        </TabKontext.Provider>
+      );
+    });
 
   // E240: Apple-Oberfläche – gleiche Seiten, andere Schale (Tab-Leiste/Seitenleiste statt Kopfleiste)
   if (design === 'apple')
     return (
       <AppleSchale pfad={pfad} freigaben={nf} konflikte={n} live={live}>
+        <TabLeiste />
         <OfflineSchlange />
-        <main>
-          <SeitenFehler schluessel={pfad}>
-            <Suspense fallback={<p className="leise a-laden-seite"><span className="a-spinner" /> Lade …</p>}>{seite}</Suspense>
-          </SeitenFehler>
-        </main>
+        <main>{seiten}</main>
       </AppleSchale>
     );
 
@@ -159,6 +164,8 @@ function Rahmen() {
         <div className="status">
           {/* E245: rechts bei den Abzeichen – in der Navigation verdeckte es am Handy die Abzeichen */}
           <LetzteChats variante="dorf" kinder={<><span className="letzte-chats-text">Letzte Chats</span><span className="letzte-chats-symbol" aria-hidden>💬</span></>} />
+          <AblageKnopf />
+          <TabKnopf />
           <DunkelSchalter />
           {nf > 0 && (
             <a href="/gebaeude/Rathaus?reiter=freigaben" onClick={linkKlick} className="abzeichen brief" title="Freigaben warten auf dich">
@@ -173,14 +180,34 @@ function Rahmen() {
           <span className={`live ${live}`} title={live === 'verbunden' ? 'Live verbunden' : live === 'verbinde' ? 'Verbinde …' : 'Getrennt – verbinde neu'} />
         </div>
       </header>
+      <TabLeiste />
       <OfflineSchlange />
-      <main>
-        <SeitenFehler schluessel={pfad}>
-          <Suspense fallback={<p className="leise">Lade …</p>}>{seite}</Suspense>
-        </SeitenFehler>
-      </main>
+      <main>{seiten}</main>
     </div>
   );
+}
+
+/** E257: Seite zu einem Pfad (Suchparameter liest jede Seite selbst über useOrt – im Tab-Kontext die Adresse ihres Tabs) */
+function seiteFuer(pfad: string): React.ReactNode {
+  if (pfad === '/') return <Dorfplatz />;
+  if (pfad.startsWith('/gebaeude/')) return <GebaeudeSeite id={decodeURIComponent(pfad.slice('/gebaeude/'.length))} />;
+  if (pfad === '/heute') return <Heute />;
+  if (pfad === '/fokus') return <FokusVollbild />;
+  if (pfad === '/atelier') return <AtelierSeite />;
+  if (pfad === '/hafen/muster') return <MusterKielwasserSeite />;
+  if (/^\/hafen\/[0-9a-f-]{36}$/.test(pfad)) return <KielwasserSeite botId={pfad.slice('/hafen/'.length)} />;
+  if (pfad === '/schriftprobe') return <Schriftprobe />;
+  if (pfad === '/anleitung') return <Anleitung />;
+  if (pfad === '/planen') return <WochePlanen />;
+  if (pfad === '/abschluss') return <TagAbschliessen />;
+  if (pfad === '/codehaus/editor') return <CodeEditorSeite />;
+  if (pfad === '/codehaus/vscode') return <VsCodeSeite />;
+  if (pfad === '/bibliothek') return <Bibliothek />;
+  if (pfad === '/lesen') return <ReaderSeite />;
+  if (pfad === '/einstellungen') return <Einstellungen />;
+  if (pfad === '/paketwerk') return <PaketwerkSeite />;
+  if (pfad.startsWith('/chats/')) return <ChatSeite key={pfad} id={decodeURIComponent(pfad.slice('/chats/'.length))} />;
+  return <p className="karte">Diese Seite gibt es nicht.</p>;
 }
 
 /** E224: 🌙/☀️ – schnell hell/dunkel auf diesem Gerät (Einstellungen → Aussehen für alles Weitere) */

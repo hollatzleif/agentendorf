@@ -149,7 +149,13 @@ if "DuckDB" not in e.get("text", "") or "| Jänner | 42.5 |" not in e.get("text"
 e = werkzeug({"art": "pdf", "aktion": "komprimieren", "eingaben": ["beide.pdf"]})
 if not e.get("ok"):
     fehler.append(f"PDF verkleinern (Ghostscript): {e}")
-r = befehl("gs --version && dot -V 2>&1 && python3 -c 'import pypdf, segno, genanki, duckdb, pandas; print(pypdf.__version__, duckdb.__version__)'")
+# E259: Reader – PyMuPDF (Anmerkung + Text ersetzen) und python-docx im echten Image
+e = werkzeug({"art": "pdf_aendern", "eingaben": ["beide.pdf"], "name": "reader.pdf", "operationen": [
+    {"art": "markieren", "seite": 1, "rechtecke": [[50, 50, 200, 70]], "notiz": "Rauchtest"},
+    {"art": "drehen", "seite": 1, "grad": 90}]})
+if not e.get("ok") or e.get("dateien") != ["reader.pdf"]:
+    fehler.append(f"Reader pdf_aendern (PyMuPDF): {e}")
+r = befehl("gs --version && dot -V 2>&1 && python3 -c 'import pymupdf, pypdf, segno, genanki, duckdb, pandas; print(pypdf.__version__, duckdb.__version__)'")
 if r["code"] != 0:
     fehler.append("Dorfwerk-Pakete fehlen:\n" + r["ausgabe"])
 # E229: scikit-learn mit mitgelieferten Datensätzen (Wine) – Random Forest mit festem random_state, ohne Internet

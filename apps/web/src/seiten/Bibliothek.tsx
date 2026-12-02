@@ -2,7 +2,8 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { LiveEreignis, SchreibErgebnis, Suchtreffer, VaultDatei } from '@dorf/shared';
 import { api, ApiFehler, rohUrl } from '../api';
-import { bibliothekUrl, linkKlick, navigieren, useOrt } from '../router';
+import { bibliothekUrl, lesenUrl, linkKlick, navigieren, useOrt } from '../router';
+import { AblegenKnopf } from '../ablage/Ablage';
 import { useLiveEreignis } from '../live';
 import { BILD_ENDUNGEN, TEXT_ENDUNGEN, endung, finden, ordnerVon, useBaum } from '../vaultHilfen';
 import { Dateibaum } from '../komponenten/Dateibaum';
@@ -47,6 +48,15 @@ export function Bibliothek() {
       });
       await qc.invalidateQueries({ queryKey: ['baum'] });
       navigieren(bibliothekUrl(r.pfad) + '&bearbeiten=1');
+    } catch (e) {
+      fehlerZeigen(e);
+    }
+  };
+
+  const sortierProbe = async () => {
+    try {
+      const r = await api<{ chatId: string }>('/api/aktionen/starten', { body: { id: 'Bibliothek/sortieren', eingaben: { probelauf: 'ja', neu: '' } } });
+      navigieren(`/chats/${r.chatId}`);
     } catch (e) {
       fehlerZeigen(e);
     }
@@ -132,6 +142,10 @@ export function Bibliothek() {
           <button onClick={neueNotiz}>+ Notiz</button>
           <button onClick={neuerOrdner}>+ Ordner</button>
           <button onClick={() => dateiInput.current?.click()}>Hochladen</button>
+          {/* E260: Bibliothekar – erst ansehen, was er sortieren würde */}
+          <button onClick={() => void sortierProbe()} title="Der Bibliothekar schlägt vor, wie er neue Dateien einsortieren würde – verschoben wird nichts">
+            📚 Probelauf
+          </button>
           <input ref={dateiInput} type="file" multiple hidden onChange={(e) => e.target.files && void hochladen(e.target.files)} />
         </div>
         <Dateibaum key={pfad ? 'mit' : 'ohne'} ausgewaehlt={pfad} />
@@ -145,6 +159,12 @@ export function Bibliothek() {
           <Brotkrumen pfad={pfad} />
           {pfad && (
             <span className="werkzeuge">
+              {!istOrdner && (
+                <a className="knopf" href={lesenUrl(pfad)} onClick={linkKlick} data-testid="im-reader">
+                  <Em e="📖" /> Reader
+                </a>
+              )}
+              <AblegenKnopf was={istOrdner ? { art: 'ordner', pfad } : { art: 'datei', pfad }} klasse="knopf" />
               {!istOrdner && (
                 <a className="knopf" href={rohUrl(pfad, true)}>
                   Herunterladen
@@ -303,7 +323,7 @@ interface Vorschau {
 }
 
 /** E207: Vorschau als umgewandelter Text (Markdown, ohne HTML) + Bilder – das Original bleibt unverändert im Vault */
-function UmgewandeltAnsicht({ pfad }: { pfad: string }) {
+export function UmgewandeltAnsicht({ pfad }: { pfad: string }) {
   const v = useQuery({
     queryKey: ['vorschau', pfad],
     queryFn: () => api<Vorschau>(`/api/vault/vorschau?pfad=${encodeURIComponent(pfad)}`),
@@ -347,7 +367,7 @@ function UmgewandeltAnsicht({ pfad }: { pfad: string }) {
   );
 }
 
-function TextAnsicht({ pfad }: { pfad: string }) {
+export function TextAnsicht({ pfad }: { pfad: string }) {
   const { suche } = useOrt();
   const qc = useQueryClient();
   const datei = useQuery({ queryKey: ['datei', pfad], queryFn: () => api<VaultDatei>(`/api/vault/datei?pfad=${encodeURIComponent(pfad)}`) });

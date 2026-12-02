@@ -9,7 +9,9 @@ import type { VaultDienst } from '../vault/dienst.js';
 import type { Suchindex } from '../vault/suche.js';
 import { dateinameBereinigen, normalisieren } from '../vault/pfade.js';
 import { DorfFehler } from '../fehler.js';
-import { fremdinhaltHuelle, istHochgeladen, HELFER_FAEHIGKEITEN, pflegePruefen, schreibenPruefen, type DorfWerkzeug } from './leine.js';
+import { BIBLIOTHEKAR_AKTION, fremdinhaltHuelle, istHochgeladen, HELFER_FAEHIGKEITEN, pflegePruefen, schreibenPruefen, SORTIEREN_MAX_JE_LAUF, sortierenPruefen, type DorfWerkzeug } from './leine.js';
+import { dokumentAendern } from '../reader.js';
+import { eigeneLinksAnpassen, linksNachziehen } from '../vault/links.js';
 import type { Rueckgaengig, RueckgaengigArt } from './rueckgaengig.js';
 import { kontaktZeile, KONTAKTE_PFAD, type Kontakte } from '../kontakte.js';
 import { dateiStempel } from './hilfen.js';
@@ -107,6 +109,32 @@ export const WERKZEUG_DEFINITIONEN: Record<DorfWerkzeug, WerkzeugDefinition> = {
     name: 'vault_verschieben',
     description: 'Verschiebt oder benennt eine Datei im eigenen Gebäude um (zum Sortieren). Am Ziel darf noch nichts liegen. Leif kann es zurücknehmen.',
     input_schema: { type: 'object', properties: { von: { type: 'string' }, nach: { type: 'string' } }, required: ['von', 'nach'], additionalProperties: false },
+  },
+  // E260 – Bibliothekar
+  stelle_aendern: {
+    name: 'stelle_aendern',
+    description:
+      'Ändert in der Datei, zu der Leif dich gefragt hat (und NUR dort), eine Stelle: „alt“ muss genau einmal im Dokument stehen (bei PDFs: so, wie der Text auf der Seite steht; „seite“ hilft beim Finden). Geht für Markdown/Text, PDF und Word. Die alte Fassung kommt ins Archiv, Leif kann es zurücknehmen.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        alt: { type: 'string', description: 'die Stelle, wie sie jetzt dasteht (genau einmal im Dokument)' },
+        neu: { type: 'string', description: 'was stattdessen dort stehen soll' },
+        seite: { type: 'integer', description: 'PDF: Seitennummer (1 = erste)' },
+      },
+      required: ['alt', 'neu'],
+      additionalProperties: false,
+    },
+  },
+  bibliothek_verschieben: {
+    name: 'bibliothek_verschieben',
+    description: `Verschiebt oder benennt eine Datei irgendwo im Vault um (Sortieren). Nie, was das Dorf selbst verwaltet (Stadtordnung, aktionen/, chats/, protokolle/, archiv/, Rathaus, Marktplatz, Post, Bank, Börse, Abgaben …) – dann kommt „Verweigert“. Am Ziel darf nichts liegen; Ordner werden angelegt; Links in anderen Notizen werden mitgeführt. Höchstens ${SORTIEREN_MAX_JE_LAUF} je Lauf. Leif kann jede Verschiebung zurücknehmen.`,
+    input_schema: {
+      type: 'object',
+      properties: { von: { type: 'string' }, nach: { type: 'string' }, grund: { type: 'string', description: 'kurz, für das Protokoll' } },
+      required: ['von', 'nach', 'grund'],
+      additionalProperties: false,
+    },
   },
   freigabe_beantragen: {
     name: 'freigabe_beantragen',
@@ -804,6 +832,8 @@ export interface LaufKontext {
   netz?: ExtraNetz;
   /** E231: Hafen (Kryptowerk) für hafen_* */
   hafen?: Hafen;
+  /** E260: Rechenraum für stelle_aendern (PDF/Word) – auch ohne die rechenraum_*-Werkzeuge */
+  rechenraumKlient?: RechenraumKlient;
 }
 
 export interface KalenderEintrag {
@@ -1069,6 +1099,10 @@ export class WerkzeugKiste {
           this.log(name, eingabe, `${von} → ${nach}`, true, nach, 'geschrieben');
           return { ok: true, text: `Verschoben: ${von} → ${nach}` };
         }
+        case 'stelle_aendern':
+          return await this.stelleAendern(eingabe);
+        case 'bibliothek_verschieben':
+          return await this.bibliothekVerschieben(eingabe);
         case 'kirchturm_lesen':
         case 'kirchturm_timer':
         case 'kirchturm_wecker':
@@ -1710,6 +1744,81 @@ export class WerkzeugKiste {
     }
     this.log('vault_lesen', { pfad }, `${d.inhalt.length} Zeichen`, true, pfad, 'gelesen');
     return { ok: true, text: inhalt };
+  }
+
+  /** E260: nur im Bibliothekar-Chat und nur für die Datei, auf der Leif das Fenster geöffnet hat (Eingabe pfad des Chats) */
+  private async stelleAendern(eingabe: unknown): Promise<WerkzeugAufrufErgebnis> {
+    const e = z.object({ alt: z.string().min(1).max(20_000), neu: z.string().max(20_000), seite: z.number().int().min(1).max(5000).optional() }).parse(eingabe);
+    const c = this.db.prepare('SELECT aktion, eingaben_json FROM chats WHERE id = ?').get(this.k.chatId) as { aktion: string | null; eingaben_json: string } | undefined;
+    const pfad = c?.aktion === BIBLIOTHEKAR_AKTION ? String((JSON.parse(c.eingaben_json || '{}') as Record<string, unknown>).pfad ?? '') : '';
+    if (!pfad) {
+      this.log('stelle_aendern', e, 'verweigert: kein Bibliothekar-Chat', false);
+      return { ok: false, text: 'Verweigert: stelle_aendern gibt es nur im Bibliothekar-Fenster – für die Datei, auf der Leif es geöffnet hat.' };
+    }
+    const geschuetzt = /^00_Stadtordnung\//.test(pfad) || /^[^/]+\/(gebaeude\.md$|aktionen\/|chats\/|protokolle\/|archiv\/)/.test(pfad) || ['Rathaus/memory.md', 'Rathaus/personality.md'].includes(pfad);
+    if (geschuetzt) {
+      this.log('stelle_aendern', e, 'verweigert: geschützte Datei', false, pfad);
+      return { ok: false, text: `Verweigert: ${pfad} sind Regeln bzw. Verlauf des Dorfs – die ändert nur Leif selbst.` };
+    }
+    if (!this.k.rueckgaengig) throw new DorfFehler(503, '„Rückgängig“ ist nicht eingerichtet.');
+    const r = await dokumentAendern(
+      { vault: this.vault, uhr: this.uhr, rechenraum: () => this.k.rechenraumKlient, rueckgaengig: this.k.rueckgaengig },
+      { pfad, operationen: [{ art: 'text_ersetzen', alt: e.alt, neu: e.neu, ...(e.seite ? { seite: e.seite } : {}) }], wer: 'Der Bibliothekar', chatId: this.k.chatId, laufId: this.k.laufId },
+    );
+    const text = r.konflikt
+      ? `Die Datei wurde gerade woanders geändert – deine Fassung liegt als Konfliktkopie daneben: ${r.konflikt}`
+      : `Geändert in ${pfad} (alte Fassung: ${r.archiv}; Leif kann es zurücknehmen).${r.hinweise.length ? ` Hinweis: ${r.hinweise.join(' ')}` : ''}`;
+    this.log('stelle_aendern', { alt: e.alt.slice(0, 200), neu: e.neu.slice(0, 200) }, text.slice(0, 300), !r.konflikt, pfad, 'geschrieben');
+    return { ok: !r.konflikt, text };
+  }
+
+  /** E260: Sortieren im ganzen Vault – außer dem, was der Code verwaltet; Links mitführen; Protokoll; Rückgängig */
+  private verschobenZahl = 0;
+  private async bibliothekVerschieben(eingabe: unknown): Promise<WerkzeugAufrufErgebnis> {
+    const e = z.object({ von: z.string().min(1).max(1000), nach: z.string().min(1).max(1000), grund: z.string().max(300).default('') }).parse(eingabe);
+    const chat = this.db.prepare('SELECT eingaben_json FROM chats WHERE id = ?').get(this.k.chatId) as { eingaben_json: string } | undefined;
+    if ((JSON.parse(chat?.eingaben_json || '{}') as Record<string, unknown>).probelauf === 'ja') {
+      this.log('bibliothek_verschieben', e, 'Probelauf – nichts verschoben', false, e.von);
+      return { ok: false, text: 'Probelauf: Es wird nichts verschoben. Schreib deinen Vorschlag (von → nach, Grund) in die Antwort.' };
+    }
+    if (this.verschobenZahl >= SORTIEREN_MAX_JE_LAUF) {
+      this.log('bibliothek_verschieben', e, 'Obergrenze je Lauf', false, e.von);
+      return { ok: false, text: `Höchstens ${SORTIEREN_MAX_JE_LAUF} Verschiebungen je Lauf. Schreib den Rest als Vorschlag in deine Antwort – der nächste Lauf macht weiter.` };
+    }
+    // ASCII-Dateiname (Ordner bleiben, wie sie sind – meist gibt es sie schon)
+    const ziel = normalisieren(e.nach);
+    const nachRoh = path.posix.join(path.posix.dirname(ziel), dateinameBereinigen(path.posix.basename(ziel)));
+    const grund = sortierenPruefen(e.von, nachRoh);
+    if (grund) {
+      this.log('bibliothek_verschieben', e, `verweigert: ${grund}`, false, e.von);
+      return { ok: false, text: `Verweigert: ${grund}` };
+    }
+    const von = normalisieren(e.von);
+    const st = await this.vault.stat(von);
+    if (!st?.isFile()) throw new DorfFehler(404, `Datei gibt es nicht: ${von}`);
+    const nach = await this.vault.verschieben(von, nachRoh);
+    this.verschobenZahl++;
+    // die Notiz selbst: relative Links ab dem neuen Ordner; dann Links in anderen Notizen
+    if (nach.endsWith('.md')) {
+      const d = await this.vault.lesen(nach).catch(() => null);
+      const t = d && eigeneLinksAnpassen(d.inhalt, von, nach, (p) => !!this.vault.statJetzt(p));
+      if (d && t !== null && t !== undefined) await this.vault.schreiben(nach, t, { basisVersion: d.version });
+    }
+    const links = await linksNachziehen(this.vault, von, nach);
+    await this.merken('datei_verschoben', `Bibliothekar: ${von} → ${nach}`, { von, nach, links: true }, true);
+    await this.sortierProtokoll(`- ${von} → ${nach}${e.grund ? ` – ${e.grund.replace(/\s+/g, ' ')}` : ''}${links.length ? ` (Links angepasst in ${links.length} Notiz${links.length === 1 ? '' : 'en'})` : ''}`);
+    this.log('bibliothek_verschieben', e, `${von} → ${nach}`, true, nach, 'geschrieben');
+    return { ok: true, text: `Verschoben: ${von} → ${nach}${links.length ? `; Links angepasst in: ${links.join(', ')}` : ''}` };
+  }
+
+  private async sortierProtokoll(zeile: string) {
+    const pfad = `Bibliothek/sortieren/${tagIn(this.uhr.jetzt())}.md`;
+    for (let i = 0; i < 3; i++) {
+      const d = await this.vault.lesen(pfad).catch(() => null);
+      const neu = d ? `${d.inhalt.replace(/\n*$/, '')}\n${zeile}\n` : `# Bibliothek sortiert – ${tagIn(this.uhr.jetzt())}\n\nAlles lässt sich im Rathaus unter „Rückgängig“ zurücknehmen.\n\n${zeile}\n`;
+      const r = await this.vault.schreiben(pfad, neu, d ? { basisVersion: d.version } : { nurNeu: true }).catch(() => null);
+      if (r && !r.konflikt) return;
+    }
   }
 
   private async liste(roh: string): Promise<WerkzeugAufrufErgebnis> {

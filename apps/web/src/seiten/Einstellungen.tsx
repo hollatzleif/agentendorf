@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import QRCode from 'qrcode';
 import type { Anschluss, GeraetInfo, GeraetKopplung, Ich, Konflikt, ProgrammeInfo, SitzungInfo } from '@dorf/shared';
@@ -7,6 +7,8 @@ import { api, ApiFehler } from '../api';
 import { bibliothekUrl, linkKlick, navigieren, useOrt } from '../router';
 import { updateInstallieren, updateSuchen } from '../aktualisierung';
 import { AussehenEinstellungen } from '../komponenten/AussehenEinstellungen';
+// E261: Tastenkürzel (zieht die Gebäude-Reiter nach – erst laden, wenn die Einstellungen offen sind)
+const TastenEinstellungen = lazy(() => import('../befehle/TastenEinstellungen').then((m) => ({ default: m.TastenEinstellungen })));
 import { useDesign } from '../apple/design';
 import { Ikon, IkonText, Symbol } from '../apple/Ikon';
 import type { SymbolName } from '../apple/symbole';
@@ -50,6 +52,9 @@ function DorfEinstellungen() {
         </a>
       </p>
       <AussehenEinstellungen />
+      <Suspense fallback={<p className="leise">Lade Tastenkürzel …</p>}>
+        <TastenEinstellungen />
+      </Suspense>
       <Anschluesse />
       <Konflikte />
       <Sitzungen />
@@ -92,6 +97,17 @@ function AppleEinstellungen() {
   const bereiche: (Bereich & { wert?: string })[][] = [
     [
       { id: 'aussehen', titel: 'Aussehen', symbol: 'pinsel', farbe: 'blau', inhalt: () => <AussehenEinstellungen /> },
+      {
+        id: 'tasten',
+        titel: 'Tastenkürzel',
+        symbol: 'befehl',
+        farbe: 'grau',
+        inhalt: () => (
+          <Suspense fallback={<p className="leise">Lade …</p>}>
+            <TastenEinstellungen />
+          </Suspense>
+        ),
+      },
       { id: 'anschluesse', titel: 'Anschlüsse', symbol: 'stecker', farbe: 'gruen', inhalt: () => <Anschluesse />, wert: an.data ? (offen ? `${offen} offen` : 'alle') : undefined },
       { id: 'konflikte', titel: 'Konflikte', symbol: 'warnung', farbe: 'orange', inhalt: () => <Konflikte />, wert: ko.data ? String(ko.data.length) : undefined },
     ],

@@ -4,6 +4,7 @@ import { terminAusText, type AktionInfo, type Gebaeude, type Suchtreffer, type T
 import { api, ApiFehler, offlineGemerkt } from '../api';
 import { todoAusText } from '@dorf/shared';
 import { bibliothekUrl, navigieren } from '../router';
+import { SEITEN } from '../befehle/seiten';
 import { useDesign } from '../apple/design';
 import { Ikon, IkonText, Symbol } from '../apple/Ikon';
 
@@ -15,27 +16,6 @@ import { Ikon, IkonText, Symbol } from '../apple/Ikon';
  */
 type Eintrag = { id: string; symbol: string; titel: string; zusatz?: string; tun: () => Promise<string | void> | string | void };
 
-const SEITEN: [string, string, string][] = [
-  ['🏡', 'Dorf', '/'],
-  ['📚', 'Bibliothek', '/bibliothek'],
-  ['⚙️', 'Einstellungen', '/einstellungen'],
-  ['📅', 'Kalender', '/gebaeude/Marktplatz?reiter=kalender'],
-  ['🧺', 'To-do-Brett', '/gebaeude/Marktplatz?reiter=todo'],
-  ['📁', 'Projekte (Fortschritt, Fristen)', '/gebaeude/Marktplatz?reiter=projekte'],
-  ['🗂️', 'Wochenplan', '/gebaeude/Marktplatz?reiter=wochenplan'],
-  ['🔔', 'Kirchturm (Uhr, Pomodoro)', '/gebaeude/Kirchturm'],
-  ['🗓️', 'Wochenrückblick', '/gebaeude/Rathaus?reiter=woche'],
-  ['📊', 'Statistik', '/gebaeude/Rathaus?reiter=statistik'],
-  ['📝', 'Notizen', '/gebaeude/Rathaus?reiter=notizen'],
-  ['🎓', 'Noten & ECTS', '/gebaeude/Uni?reiter=noten'],
-  ['📋', 'Heute (Mein Tag)', '/heute'],
-  ['🍅', 'Fokus-Vollbild', '/fokus'],
-  ['🗓️', 'Woche planen (Sonntags-Ritual)', '/planen'],
-  ['🌙', 'Tag abschließen (Abend-Ritual)', '/abschluss'],
-  ['🧭', 'So nutzt du das Dorf (Anleitung)', '/anleitung'],
-  ['☀️', 'Morgenzeitung', '/gebaeude/Rathaus?reiter=morgenzeitung'],
-  ['✉️', 'Freigaben', '/gebaeude/Rathaus?reiter=freigaben'],
-];
 
 const passt = (text: string, q: string) => {
   const t = text.toLowerCase();
@@ -49,17 +29,13 @@ const passt = (text: string, q: string) => {
 export function Befehlspalette() {
   const [offen, setOffen] = useState(false);
   useEffect(() => {
-    const k = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setOffen((o) => !o);
-      }
-    };
+    // E261: Strg/⌘+K kommt über die Tastenkürzel (frei belegbar) als dorf:palette-umschalten
+    const k = () => setOffen((o) => !o);
     const auf = () => setOffen(true);
-    window.addEventListener('keydown', k);
+    window.addEventListener('dorf:palette-umschalten', k);
     window.addEventListener('dorf:palette', auf);
     return () => {
-      window.removeEventListener('keydown', k);
+      window.removeEventListener('dorf:palette-umschalten', k);
       window.removeEventListener('dorf:palette', auf);
     };
   }, []);

@@ -2940,3 +2940,58 @@ Leif hatte nichts eingezahlt, die Kachel zeigte aber „+246 CHF eingezahlt“.
   - **= Geld von außen:** Bargeld + Käufe.
   - **Außerhalb der eigenen Stände:** der Rest. Dazu gehören Zeiträume ohne eigenen Tagesstand (nur Saxos Performance-Reihe), der Sprung zwischen Saxos Performance-Kontowert und dem eigenen Tagesstand (andere Uhrzeit oder Bewertung) und nachgerechnete Positionen (≈).
 - Ist das „Geld von außen“ nahe 0 und der Rest groß, liegt es an den Saxo-Daten, nicht an Geldbewegungen. Dann wissen wir, wo wir weiter suchen müssen.
+
+## E257 – Fenster (Tabs) im Dorf (02.12.)
+
+Leif will mehrere Ansichten offen halten und schnell wechseln.
+
+- Bis zu 12 Tabs, je Gerät gemerkt (`localStorage dorf-tabs`). Der aktive Tab IST die Browser-Adresse; die anderen merken sich ihre.
+- **Keep-alive:** Die 6 zuletzt benutzten Tabs bleiben gemountet und werden nur versteckt. Chat-Entwurf, Scrollstand und Editor-Inhalt überleben den Wechsel. Seiten mit eigenen globalen Tasten, WebGL oder Polling (Dorf, Atelier, Codehaus, Fokus, Schriftprobe, Hafen-Terminal) werden beim Verlassen abgebaut.
+- `useOrt` liest in einem versteckten Tab dessen eigene Adresse (`TabKontext`), damit die versteckte Seite nicht mitspringt.
+- Bedienung: „+“, Mittelklick und Strg/⌘+Klick auf Links (im Hintergrund), Ziehen zum Umsortieren, Mittelklick auf den Reiter schließt. Am Handy gibt es einen Knopf mit Zahl und eine Kachel-Übersicht.
+
+## E258 – Zwischenablage (02.12.)
+
+- Gespeichert in `dorf_stand['zwischenablage']`, höchstens 50 Einträge, neueste zuerst, live auf allen Geräten.
+- Einträge: Datei, Ordner, Chat, Textstelle.
+- Anhängen bleibt, was es war: ein Vault-Pfad. Ein Chat wird dafür beim Ablegen (und vor dem Anhängen noch einmal) nach `<Gebäude>/chats/` gespiegelt. Textstellen gehen als Zitat in die Nachricht.
+- Die JSON-Wege von Chat-Nachricht, Aktion starten und Schreibtisch nehmen `anhaenge` (Vault-Pfade, jeder geprüft – Unbekanntes wird abgelehnt, nicht weggelassen). Die Fremdinhalt-Hülle gilt wie bei jedem Anhang.
+- Ablegen über 📋 im Chat-Kopf, in der Bibliothek, im Reader und an jeder Textauswahl. Anhängen über „Aus Ablage“ oder Ziehen aus dem Panel.
+
+## E259 – Reader wie Acrobat (02.12.)
+
+Leif will Dokumente im Vollbild lesen, markieren und bearbeiten – auch den Text von PDFs.
+
+- Seite `/lesen?pfad=…&seite=…` (nur bei Bedarf geladen). PDF über pdf.js mit **Textebene** (auswählbar), Miniaturen, Zoom, Seite x/y, Suche, Vollbild (Fullscreen-API; am iPhone ohne sie: App-Ränder weg).
+- Werkzeuge: Markieren (5 Farben), Unterstreichen, Durchstreichen, Notiz an der Stelle, Notiz frei setzen, Stift (Freihand), **Text ändern**, Seiten drehen/löschen/verschieben.
+- Anmerkungen sammeln sich als „offen“ (sichtbar als Überlagerung) und gehen mit „Speichern“ in einem Auftrag an `POST /api/reader/aendern`. Seitenänderungen speichern sofort, weil sonst die Seitenzahlen offener Anmerkungen verrutschen würden.
+- **Wer ändert:** der Rechenraum (`dorfwerk.py`, Auftrag `pdf_aendern` mit **PyMuPDF 2.2**, Wheel mit Prüfsumme; `docx_aendern` mit python-docx). Kein Netz, kein Vault – das Dorf schickt das Dokument hin und holt das Ergebnis.
+- **Text ersetzen im PDF:** Die Stelle muss genau einmal vorkommen (mit Seite und Rahmen aus der Auswahl). Der alte Text wird per Redaction entfernt (Bilder und Linien bleiben), der neue in derselben Größe und Farbe auf die alte Grundlinie gesetzt. Eingebettete Teilschriften enthalten oft nicht alle Buchstaben – dann nimmt der Rechenraum die passende Standardschrift (Helvetica/Times/Courier) und sagt das als Hinweis. Gescannte Seiten haben keinen Text; dort geht Ändern nicht.
+- **Word:** Absatz-genaues Ersetzen, die Formatierung des ersten Laufs bleibt. Markdown/Text ersetzt das Dorf selbst (genau ein Vorkommen).
+- Jede Änderung: alte Fassung nach `<Gebäude>/archiv/aenderungen/`, neue mit `basisVersion` (Konfliktkopie statt Überschreiben), „Rückgängig“ als `datei_ersetzt` (binärsicher, nur wenn die Datei seither nicht wieder geändert wurde).
+- **Lizenz:** PyMuPDF ist AGPL. Das Agentendorf-Repo ist öffentlich, damit ist die Bedingung erfüllt (LIZENZEN.md).
+
+## E260 – Der Bibliothekar (02.12.)
+
+Leifs Entscheidungen: sortiert den **ganzen Vault direkt mit „Rückgängig“**, läuft über das **Abo** (Werkstatt).
+
+**Fragen/Ändern an einer Stelle:**
+- Text markieren (Reader, Bibliothek, Chat-Dateien) → Leiste → „Bibliothekar fragen“ oder „Ändern lassen“. Ein kleines, verschiebbares Fenster fragt kurz nach, startet die Aktion `Bibliothek/bibliothekar` (claude-code, mittel, Dokument als Anhang) und zeigt danach den Chat eingebettet – Folgefragen im selben Fenster.
+- Neues Werkzeug `stelle_aendern {alt, neu, seite?}`: **nur im Chat der Aktion `Bibliothek/bibliothekar` und nur für die Datei aus seiner Eingabe `pfad`** (vom Code aus `chats.eingaben_json` gelesen, nicht vom Modell). Regeln und Verlauf des Dorfs (Stadtordnung, gebaeude.md, aktionen/, chats/, protokolle/, archiv/, Gedächtnis) ändert er nie. Geht über dieselbe Funktion wie der Reader (`dokumentAendern`), also mit Archiv und Rückgängig.
+- Die Werkzeug-Gruppen `bibliothekar` und `sortieren` gibt es nur in Aktionen des Gebäudes Bibliothek (`bibliothekarPruefen`); App und `aktion_anlegen` können sie nicht vergeben.
+
+**Sortieren (täglich 04:30):**
+- Vor jedem Zeitplan-Lauf prüft der Code ohne KI, ob seit dem letzten fertigen Lauf neue/geänderte Dateien dazugekommen sind, die er sortieren darf (`sortierenVorStart`). Keine → kein Lauf. Sonst geht die Liste (≤ 60) als Eingabe mit. Die Automatik hat dafür einen allgemeinen Haken `vorStart`.
+- Werkzeug `bibliothek_verschieben {von, nach, grund}`: im ganzen Vault, **außer was der Code fest liest oder schreibt** – zentrale Sperrliste `VOM_CODE_VERWALTET` in `leine.ts` (Stadtordnung, aktionen/chats/protokolle/archiv/vorlagen, einstellungen.md, Rathaus, Marktplatz, Post, Bank, Börse, Corpshaus, Einkaufsladen, Hafen, die Fächer-Ordner selbst, Abgaben, Entwürfe, Karteikarten, Noten …). In `Uni/faecher/<Fach>/folien|altklausuren/…` darf sortiert werden. Ein Test sucht jeden fest verdrahteten Vault-Pfad im Server-Code und prüft, dass er gesperrt ist.
+- Höchstens 20 Verschiebungen je Lauf, ASCII-Dateinamen (`dateinameBereinigen`), am Ziel darf nichts liegen.
+- **Links:** relative Markdown-Links und Links/Wikilinks mit vollem Vault-Pfad in anderen Notizen werden nachgezogen (nicht in chats/protokolle/archiv), die relativen Links der verschobenen Notiz selbst auch. „Rückgängig“ verschiebt zurück und zieht die Links wieder zurück.
+- Protokoll `Bibliothek/sortieren/JJJJ-MM-TT.md`, Zeile „📚 … einsortiert“ in der Morgenzeitung (vom Code gezählt). Knopf „📚 Probelauf“ in der Bibliothek: nur Vorschlag, das Werkzeug verweigert im Probelauf.
+
+## E261 – Tastenkürzel für alles, auch Maustasten (02.12.)
+
+- **Register** (`apps/web/src/befehle/`): feste Befehle (Allgemein, Tabs, Zwischenablage, Kirchturm-Timer/Pomodoro/Stoppuhr, Reader, Chat, Atelier-Werkzeuge) plus erzeugte: jede Seite (auch „in neuem Tab“), jedes Gebäude × Reiter, jede Aktion – zusammen mehrere hundert. Erzeugte Befehle tragen ihr Ziel in der ID (`seite:/heute`, `gebaeude:Uni:noten`, `aktion:Uni/lernen`), der Wächter braucht also keine Liste.
+- **Kürzel:** Tasten mit Zusatztasten (`Mod` = Strg bzw. ⌘), Folgen (`G H`), Maustasten Mitte/Zurück/Vor (`Maus3/4/5`), Mausrad mit Zusatztaste (`Mod+RadHoch`). Bis zu 3 je Befehl.
+- **Gespeichert:** nur Abweichungen vom Standard in `dorf_stand['tastenkuerzel']` (Zod, Live), für alle Geräte; „nur dieses Gerät“ in localStorage.
+- **Ein Wächter** ersetzt die festen Kürzel von E138 und Strg+K der Palette. Standard wie bisher (`G H` …, `N`, `F`, `?`, Strg+K) plus Tabs (Alt+T/W/1–9) und Reader (F, +/−, J/K, M, U, B …). Schutzregeln bleiben: beim Tippen nur Kürzel mit Strg/⌘/Alt, in offenen Fenstern nur Palette/Hilfe. Ein sichtbarer Bereich (Reader, Chat, Atelier) hat Vorrang; im Atelier gelten globale Einzeltasten nicht (dort sind Buchstaben Werkzeuge).
+- **Maustasten:** Zurück/Vor bleiben Browser-Zurück/Vor, solange Leif sie nicht belegt. Belegt er sie, unterdrückt der Wächter das Zurück des Browsers.
+- **Einstellungen → Tastenkürzel:** Suche, Gruppen, „+“ nimmt die nächste Taste/Maustaste/Radbewegung auf, Konflikte im selben Bereich werden rot markiert, Warnung bei Kombinationen, die der Browser für sich behält (Strg+W/T/N …; im Programm gehen sie), „Zurück auf Standard“, Export/Import als JSON.

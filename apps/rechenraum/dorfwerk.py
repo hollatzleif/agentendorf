@@ -760,7 +760,276 @@ def handschrift(a):
     return {"ok": True, "text": " ".join(teile), "dateien": dateien}
 
 
-ARTEN = {"pdf": pdf, "diagramm": diagramm, "qr": qr, "anki": anki, "daten": daten, "handschrift": handschrift}
+# ---- E259: Reader – PDF ändern (PyMuPDF) und Word-Text ersetzen (python-docx) --------------------------------------
+# PyMuPDF (AGPL-3.0; das Repo ist öffentlich): Anmerkungen (Markieren, Unterstreichen, Durchstreichen, Notiz, Freihand),
+# Seiten drehen/löschen/umsortieren, Text ersetzen (Schwärzen der alten Stelle + neuer Text in ähnlicher Schrift).
+# Koordinaten kommen in PDF-Einheiten (Ursprung unten links, wie pdf.js convertToPdfPoint) und werden über
+# page.transformation_matrix in Seitenkoordinaten umgerechnet.
+
+MAX_OPERATIONEN = 500
+
+
+def _farbe(roh, standard):
+    s = str(roh or standard).lstrip("#")
+    if not re.fullmatch(r"[0-9a-fA-F]{6}", s):
+        s = standard.lstrip("#")
+    return tuple(int(s[i:i + 2], 16) / 255 for i in (0, 2, 4))
+
+
+def _seite(doc, n):
+    if not isinstance(n, int) or n < 1 or n > doc.page_count:
+        raise Fehler(f"Seite {n} gibt es nicht – das Dokument hat {doc.page_count} Seite(n).")
+    return doc[n - 1]
+
+
+def _punkt(page, p):
+    import pymupdf
+    return pymupdf.Point(float(p[0]), float(p[1])) * page.transformation_matrix
+
+
+def _rechteck(page, r):
+    import pymupdf
+    a = _punkt(page, (r[0], r[1]))
+    b = _punkt(page, (r[2], r[3]))
+    return pymupdf.Rect(min(a.x, b.x), min(a.y, b.y), max(a.x, b.x), max(a.y, b.y))
+
+
+def _leer(t):
+    return re.sub(r"\s+", " ", t or "").strip()
+
+
+def _schrift_von(page, rect):
+    """Größe, Farbe und Base-14-Ersatz der Schrift an der Stelle (Teilschriften lassen sich selten weiterverwenden)."""
+    groesse, farbe, flags, name, grundlinie = 11.0, (0, 0, 0), 0, "", None
+    for block in page.get_text("dict", clip=rect).get("blocks", []):
+        for zeile in block.get("lines", []):
+            for span in zeile.get("spans", []):
+                if span.get("text", "").strip():
+                    groesse = float(span.get("size", groesse))
+                    c = int(span.get("color", 0))
+                    farbe = ((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255
+                    flags = int(span.get("flags", 0))
+                    name = str(span.get("font", ""))
+                    o = span.get("origin")
+                    grundlinie = float(o[1]) if o else None
+                    return groesse, farbe, flags, name, grundlinie
+    return groesse, farbe, flags, name, grundlinie
+
+
+def _base14(flags, name):
+    n = name.lower()
+    fett = bool(flags & 16) or "bold" in n
+    kursiv = bool(flags & 2) or "italic" in n or "oblique" in n
+    if flags & 8 or "mono" in n or "courier" in n:
+        return "cobo" if fett else "coit" if kursiv else "cour"
+    if flags & 4 or "times" in n or "serif" in n and "sans" not in n:
+        return "tibo" if fett else "tiit" if kursiv else "tiro"
+    return "hebo" if fett else "heit" if kursiv else "helv"
+
+
+def _text_ersetzen(doc, op, hinweise):
+    import pymupdf
+    alt = str(op.get("alt") or "")
+    neu = str(op.get("neu") or "")
+    if not alt.strip():
+        raise Fehler("Leere Stelle – nichts zu ersetzen.")
+    seiten = [_seite(doc, op["seite"])] if op.get("seite") else list(doc)
+    treffer = []
+    for page in seiten:
+        clip = _rechteck(page, op["rechteck"]) if op.get("rechteck") else None
+        text = _leer(page.get_text(clip=clip) if clip else page.get_text())
+        n = text.count(_leer(alt))
+        if n:
+            treffer.append((page, clip, n))
+    gesamt = sum(t[2] for t in treffer)
+    if gesamt == 0:
+        raise Fehler("Die Stelle steht so nicht im PDF (gescannte Seiten haben keinen Text – dann geht Ändern nicht).")
+    if gesamt > 1:
+        raise Fehler(f"Die Stelle kommt {gesamt}× vor – markier etwas mehr, damit sie eindeutig ist.")
+    page, clip, _ = treffer[0]
+    rects = page.search_for(alt, clip=clip) if clip else page.search_for(alt)
+    if not rects:
+        # über Zeilen hinweg findet search_for die Stelle nicht immer: zeilenweise suchen
+        for teil in [t for t in alt.splitlines() if t.strip()]:
+            rects += page.search_for(teil.strip(), clip=clip) if clip else page.search_for(teil.strip())
+    if not rects:
+        raise Fehler("Die Stelle ließ sich im PDF nicht genau verorten.")
+    groesse, farbe, flags, name, grundlinie = _schrift_von(page, rects[0])
+    schrift = _base14(flags, name)
+    ganz = pymupdf.Rect(rects[0])
+    for r in rects[1:]:
+        ganz |= r
+    for r in rects:
+        page.add_redact_annot(r, fill=False)
+    page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE, graphics=pymupdf.PDF_REDACT_LINE_ART_NONE, text=pymupdf.PDF_REDACT_TEXT_REMOVE)
+    if not neu:
+        return
+    ersatz = name and schrift[:2] not in name.lower()[:2]
+    # einzeilig und passt bis zum rechten Rand: genau auf die alte Grundlinie (wie vorher gesetzt)
+    if grundlinie is not None and len(rects) == 1 and "\n" not in neu and ganz.x0 + pymupdf.get_text_length(neu, fontname=schrift, fontsize=groesse) <= page.rect.x1 - 20:
+        page.insert_text(pymupdf.Point(ganz.x0, grundlinie), neu, fontsize=groesse, fontname=schrift, color=farbe)
+        if ersatz:
+            hinweise.append(f"Ersatzschrift statt „{name.split('+')[-1]}“ (eingebettete Teilschriften enthalten nicht alle Buchstaben).")
+        return
+    # neuer Text in die alte Fläche; passt er nicht, erst bis an den rechten Rand, dann kleiner
+    breit = pymupdf.Rect(ganz.x0, ganz.y0 - 1, max(ganz.x1, page.rect.x1 - 36), ganz.y1 + groesse * 0.4)
+    for g in (groesse, groesse * 0.9, groesse * 0.8, groesse * 0.7, groesse * 0.6):
+        for flaeche in (pymupdf.Rect(ganz.x0, ganz.y0 - 1, ganz.x1 + 2, ganz.y1 + g * 0.4), breit, pymupdf.Rect(breit.x0, breit.y0, breit.x1, breit.y1 + g * 3)):
+            rest = page.insert_textbox(flaeche, neu, fontsize=g, fontname=schrift, color=farbe)
+            if rest >= 0:
+                if g < groesse:
+                    hinweise.append(f"Der neue Text ist länger – Schrift auf {round(g, 1)} pt verkleinert.")
+                if name and schrift[:2] not in name.lower()[:2]:
+                    hinweise.append(f"Ersatzschrift statt „{name.split('+')[-1]}“ (eingebettete Teilschriften enthalten nicht alle Buchstaben).")
+                return
+    raise Fehler("Der neue Text ist zu lang für die Stelle – kürzer fassen oder in kleineren Teilen ändern.")
+
+
+def pdf_aendern(a):
+    if not hat_modul("pymupdf"):
+        raise Fehler("PyMuPDF fehlt im Rechenraum – PDFs lassen sich hier nur lesen.")
+    import pymupdf
+    namen = a.get("eingaben") or []
+    if len(namen) != 1:
+        raise Fehler("Genau eine PDF-Datei.")
+    ops = a.get("operationen") or []
+    if not isinstance(ops, list) or not ops or len(ops) > MAX_OPERATIONEN:
+        raise Fehler(f"1 bis {MAX_OPERATIONEN} Änderungen.")
+    doc = pymupdf.open(eingabe_datei(namen[0]))
+    if not doc.is_pdf:
+        raise Fehler("Das ist keine PDF-Datei.")
+    if doc.needs_pass:
+        raise Fehler("Die PDF ist passwortgeschützt – das geht nicht.")
+    if doc.page_count > MAX_SEITEN:
+        raise Fehler(f"Zu viele Seiten (höchstens {MAX_SEITEN}).")
+    hinweise = []
+    drehen = {}
+    loeschen = set()
+    reihenfolge = None
+    zaehler = {}
+    for op in ops:
+        art = op.get("art") if isinstance(op, dict) else None
+        zaehler[art] = zaehler.get(art, 0) + 1
+        if art in ("markieren", "unterstreichen", "durchstreichen"):
+            page = _seite(doc, op.get("seite"))
+            rects = [_rechteck(page, r) for r in (op.get("rechtecke") or [])][:200]
+            if not rects:
+                raise Fehler("Keine Stelle zum Markieren.")
+            f = {"markieren": page.add_highlight_annot, "unterstreichen": page.add_underline_annot, "durchstreichen": page.add_strikeout_annot}[art]
+            annot = f(rects)
+            annot.set_colors(stroke=_farbe(op.get("farbe"), "#ffd43b" if art == "markieren" else "#e03131"))
+            if op.get("notiz"):
+                annot.set_info(content=str(op["notiz"])[:4000], title="Leif")
+            annot.update()
+        elif art == "notiz":
+            page = _seite(doc, op.get("seite"))
+            annot = page.add_text_annot(_punkt(page, op["punkt"]), str(op.get("text") or "")[:4000], icon="Comment")
+            annot.set_info(title="Leif")
+            annot.update()
+        elif art == "freihand":
+            page = _seite(doc, op.get("seite"))
+            pfade = [[tuple(_punkt(page, p)) for p in pfad][:5000] for pfad in (op.get("pfade") or [])][:100]
+            if not pfade:
+                raise Fehler("Kein Strich zum Zeichnen.")
+            annot = page.add_ink_annot(pfade)
+            annot.set_colors(stroke=_farbe(op.get("farbe"), "#1c7ed6"))
+            annot.set_border(width=float(op.get("breite") or 1.5))
+            annot.update()
+        elif art == "drehen":
+            n = op.get("seite")
+            _seite(doc, n)
+            drehen[n] = (drehen.get(n, 0) + int(op.get("grad") or 90)) % 360
+        elif art == "loeschen":
+            _seite(doc, op.get("seite"))
+            loeschen.add(op["seite"])
+        elif art == "reihenfolge":
+            s = op.get("seiten") or []
+            if sorted(set(s)) != sorted(s) or any(not isinstance(x, int) or x < 1 or x > doc.page_count for x in s):
+                raise Fehler("Ungültige Seitenreihenfolge.")
+            reihenfolge = s
+        elif art == "text_ersetzen":
+            _text_ersetzen(doc, op, hinweise)
+        else:
+            raise Fehler(f"Unbekannte Änderung: {art}")
+    for n, grad in drehen.items():
+        page = doc[n - 1]
+        page.set_rotation((page.rotation + grad) % 360)
+    if reihenfolge is not None or loeschen:
+        auswahl = [s for s in (reihenfolge or range(1, doc.page_count + 1)) if s not in loeschen]
+        if not auswahl:
+            raise Fehler("Alle Seiten zu löschen geht nicht.")
+        doc.select([s - 1 for s in auswahl])
+    name = ausgabe_name(a.get("name"), ".pdf", "geaendert")
+    doc.save(im_ordner(name), garbage=3, deflate=True)
+    doc.close()
+    teile = [f"{v}× {k}" for k, v in zaehler.items()]
+    text = "Geändert: " + ", ".join(teile)
+    if hinweise:
+        text += "\n" + "\n".join(f"Hinweis: {h}" for h in dict.fromkeys(hinweise))
+    return {"ok": True, "text": text, "dateien": [name]}
+
+
+def _absaetze(doc):
+    for p in doc.paragraphs:
+        yield p
+    for t in doc.tables:
+        for zeile in t.rows:
+            for zelle in zeile.cells:
+                yield from zelle.paragraphs
+
+
+def _absatz_ersetzen(absatz, alt, neu):
+    """alt kommt genau einmal in absatz.text vor: neuer Text landet im ersten betroffenen Lauf (dessen Formatierung bleibt)."""
+    text = absatz.text
+    start = text.index(alt)
+    ende = start + len(alt)
+    pos = 0
+    erster = None
+    for lauf in absatz.runs:
+        a, b = pos, pos + len(lauf.text)
+        pos = b
+        if b <= start or a >= ende:
+            continue
+        vor = lauf.text[: max(0, start - a)]
+        nach = lauf.text[max(0, ende - a):] if b > ende else ""
+        if erster is None:
+            lauf.text = vor + neu + nach
+            erster = lauf
+        else:
+            lauf.text = nach
+    if erster is None:
+        raise Fehler("Die Stelle liegt außerhalb von Textläufen (z. B. in einem Feld) – das geht hier nicht.")
+
+
+def docx_aendern(a):
+    if not hat_modul("docx"):
+        raise Fehler("python-docx fehlt im Rechenraum.")
+    import docx
+    namen = a.get("eingaben") or []
+    if len(namen) != 1:
+        raise Fehler("Genau eine Word-Datei.")
+    d = docx.Document(eingabe_datei(namen[0]))
+    ops = a.get("operationen") or []
+    if not ops or len(ops) > MAX_OPERATIONEN:
+        raise Fehler(f"1 bis {MAX_OPERATIONEN} Änderungen.")
+    for op in ops:
+        if op.get("art") != "text_ersetzen":
+            raise Fehler("Bei Word-Dateien geht nur „Text ersetzen“.")
+        alt = str(op.get("alt") or "")
+        neu = str(op.get("neu") or "")
+        absaetze = list(_absaetze(d))
+        n = sum(p.text.count(alt) for p in absaetze)
+        if n == 0:
+            raise Fehler("Die Stelle steht so nicht im Dokument (Zeilenumbrüche/Absätze zählen mit – markier innerhalb eines Absatzes).")
+        if n > 1:
+            raise Fehler(f"Die Stelle kommt {n}× vor – markier etwas mehr, damit sie eindeutig ist.")
+        _absatz_ersetzen(next(p for p in absaetze if alt in p.text), alt, neu)
+    name = ausgabe_name(a.get("name"), ".docx", "geaendert")
+    d.save(im_ordner(name))
+    return {"ok": True, "text": f"Geändert: {len(ops)}× Text ersetzt", "dateien": [name]}
+
+
+ARTEN = {"pdf": pdf, "diagramm": diagramm, "qr": qr, "anki": anki, "daten": daten, "handschrift": handschrift, "pdf_aendern": pdf_aendern, "docx_aendern": docx_aendern}
 
 
 def ausfuehren(auftrag):

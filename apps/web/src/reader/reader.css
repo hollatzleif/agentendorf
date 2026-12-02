@@ -1,0 +1,87 @@
+/* E259 – Reader: ruhige Fläche, schmale Werkzeugleisten, Vollbild. Nur hier geladen (lazy). */
+.reader { display: flex; flex-direction: column; height: calc(100dvh - 9.5rem); min-height: 26rem; gap: 0.4rem; }
+.reader.vollbild { position: fixed; inset: 0; z-index: 80; height: 100dvh; background: var(--flaeche-2, #eef2f7); padding: 0.4rem; padding-top: max(0.4rem, env(safe-area-inset-top)); }
+.reader:fullscreen { height: 100vh; background: var(--flaeche-2, #eef2f7); padding: 0.4rem; }
+.reader-kopf { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; padding: 0.35rem 0.5rem; border-radius: 12px; background: var(--karte); border: 1px solid var(--rand); }
+.reader-name { min-width: 0; max-width: 32ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.95rem; }
+.reader-ungespeichert { color: var(--dach); font-weight: 700; font-size: 0.8rem; }
+.reader-kopf-seite { font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+.reader-werkzeuge { display: inline-flex; align-items: center; gap: 0.25rem; padding-left: 0.4rem; border-left: 1px solid var(--rand); }
+.reader-werkzeuge button.aktiv { outline: 2px solid var(--navy); }
+.reader-farben { display: inline-flex; gap: 0.2rem; margin-left: 0.2rem; }
+.reader-farbe { all: unset; cursor: pointer; width: 1.05rem; height: 1.05rem; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.2); }
+.reader-farbe.aktiv { box-shadow: 0 0 0 2px var(--karte), 0 0 0 4px var(--navy); }
+.reader-farbe:focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; }
+.reader-kopf-rechts { margin-left: auto; display: inline-flex; gap: 0.3rem; align-items: center; }
+.reader-meldung { margin: 0; padding: 0.45rem 0.8rem; border-radius: 10px; background: var(--gelb-hell, #fff6dd); border: 1px solid var(--rand); font-size: 0.86rem; }
+
+.reader-pdf { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 0.35rem; }
+.reader-werkzeuge-unter { display: flex; align-items: center; gap: 0.3rem; flex-wrap: wrap; font-size: 0.85rem; }
+.reader-seitenzahl input { width: 3.2rem; text-align: right; padding: 0.15rem 0.3rem; font-variant-numeric: tabular-nums; }
+.reader-suche { display: inline-flex; align-items: center; gap: 0.3rem; flex-wrap: wrap; }
+.reader-suche input { width: 12rem; padding: 0.2rem 0.5rem; }
+.reader-seitenknoepfe { margin-left: auto; display: inline-flex; gap: 0.25rem; }
+.reader-koerper { flex: 1; min-height: 0; display: flex; gap: 0.5rem; position: relative; }
+.reader-miniaturen { flex: none; width: 8.6rem; overflow-y: auto; display: flex; flex-direction: column; gap: 0.5rem; padding: 0.3rem; }
+.reader-mini { all: unset; cursor: pointer; display: grid; justify-items: center; gap: 0.15rem; font-size: 0.72rem; color: var(--leise); padding: 0.25rem; border-radius: 8px; }
+.reader-mini.aktiv { background: color-mix(in srgb, var(--navy) 12%, transparent); color: var(--text); font-weight: 700; }
+.reader-mini:focus-visible { outline: 2px solid var(--navy); }
+.reader-mini-seite { position: relative; background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 0.2); }
+.reader-mini-seite canvas { display: block; }
+.reader-flaeche { flex: 1; min-width: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; gap: 0.9rem; padding: 0.8rem 0.5rem 3rem; border-radius: 12px; background: color-mix(in srgb, var(--text) 7%, transparent); overscroll-behavior: contain; }
+.reader-seite { position: relative; flex: none; background: #fff; box-shadow: 0 2px 10px rgb(0 0 0 / 0.18); }
+.reader-seite canvas { position: absolute; inset: 0; display: block; }
+.reader-ueberlagerung { position: absolute; inset: 0; z-index: 3; touch-action: none; }
+.werkzeug-stift .reader-ueberlagerung { cursor: crosshair; }
+.werkzeug-notiz .reader-ueberlagerung { cursor: copy; }
+/* liegt ÜBER der Fläche: würde sie Platz wegnehmen, zeichnete pdf.js alle Seiten neu und die Auswahl ginge verloren */
+.reader-rechts { position: absolute; top: 0.5rem; right: 0.9rem; z-index: 6; width: 17rem; max-height: calc(100% - 1rem); overflow-y: auto; display: flex; flex-direction: column; gap: 0.5rem; box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); border-radius: var(--radius, 16px); }
+.reader-offen ul { list-style: none; margin: 0.4rem 0; padding: 0; display: grid; gap: 0.2rem; }
+.reader-offen li { display: flex; gap: 0.2rem; }
+.reader-offen li button:first-child { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.reader-text { flex: 1; min-height: 0; overflow: auto; }
+.reader-bild { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.reader-bild .reader-flaeche { align-items: flex-start; }
+
+/* Textebene von pdf.js (Auszug aus pdf_viewer.css, Apache-2.0) */
+.reader-seite .textLayer { position: absolute; text-align: initial; inset: 0; overflow: clip; opacity: 1; line-height: 1; letter-spacing: normal; word-spacing: normal; text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; caret-color: CanvasText; z-index: 2; color-scheme: only light;
+  --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv: calc(1 / var(--min-font-size)); }
+.reader-seite .textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; user-select: text; }
+.reader-seite .textLayer > :not(.markedContent), .reader-seite .textLayer .markedContent span:not(.markedContent) { z-index: 1; --font-height: 0; font-size: calc(var(--text-scale-factor) * var(--font-height)); --scale-x: 1; --rotate: 0deg; transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }
+.reader-seite .textLayer .markedContent { display: contents; }
+.reader-seite .textLayer span[role='img'] { user-select: none; cursor: default; }
+.reader-seite .textLayer ::selection { background: rgb(0 90 255 / 0.28); color: transparent; }
+.reader-seite .textLayer br::selection { background: transparent; }
+.reader-seite .textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; user-select: none; }
+.reader-seite .textLayer.selecting .endOfContent { top: 0; }
+.reader-seite [data-main-rotation='90'] { transform: rotate(90deg) translateY(-100%); }
+.reader-seite [data-main-rotation='180'] { transform: rotate(180deg) translate(-100%, -100%); }
+.reader-seite [data-main-rotation='270'] { transform: rotate(270deg) translateX(-100%); }
+
+/* Auswahl-Leiste + Eingabe (auch außerhalb des Readers benutzt – darum hier und in stil.css nicht doppelt) */
+.auswahl-leiste { position: fixed; z-index: 90; display: flex; gap: 0.1rem; padding: 0.25rem; border-radius: 12px; background: color-mix(in srgb, var(--navy-dunkel, #1b2538) 94%, transparent); box-shadow: 0 8px 24px rgb(0 0 0 / 0.28); }
+.auswahl-leiste button { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.35rem 0.55rem; border-radius: 8px; color: #fff; font-size: 0.82rem; font-weight: 600; white-space: nowrap; }
+.auswahl-leiste button:hover, .auswahl-leiste button:focus-visible { background: rgb(255 255 255 / 0.14); }
+.eingabe-hintergrund { position: fixed; inset: 0; z-index: 95; display: grid; place-items: center; background: rgb(10 20 40 / 0.3); padding: 1rem; }
+.eingabe-dialog { width: min(32rem, 100%); display: grid; gap: 0.5rem; }
+.eingabe-dialog textarea, .eingabe-dialog input { width: 100%; box-sizing: border-box; font: inherit; }
+
+@media (max-width: 800px) {
+  .reader { height: calc(100dvh - 8.5rem); }
+  .reader-name { max-width: 14ch; }
+  .reader-rechts { position: fixed; left: 0.5rem; right: 0.5rem; bottom: calc(4.5rem + env(safe-area-inset-bottom)); width: auto; max-height: 40vh; z-index: 70; }
+  .reader-miniaturen { display: none; }
+  .reader-suche input { width: 8rem; }
+  .auswahl-titel { display: none; }
+  .auswahl-leiste button { padding: 0.5rem 0.6rem; font-size: 1rem; }
+}
+/* schlanke Knöpfe im Reader (der Spiel-Look der App ist hier zu wuchtig) */
+.reader-kopf :is(button, .knopf), .reader-werkzeuge-unter button { min-height: 2rem; min-width: 2rem; padding: 0.15rem 0.5rem; font-size: 0.85rem; box-shadow: none; border-width: 1px; }
+.reader-kopf :is(button, .knopf):active, .reader-werkzeuge-unter button:active { transform: none; }
+@media (max-width: 800px) {
+  .reader-kopf { gap: 0.3rem; padding: 0.25rem 0.35rem; }
+  .reader-werkzeuge { border-left: 0; padding-left: 0; }
+  .reader-kopf-rechts { margin-left: 0; }
+  .reader-seitenknoepfe { margin-left: 0; }
+}

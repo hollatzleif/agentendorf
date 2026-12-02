@@ -1,7 +1,8 @@
 import { lazy, Suspense, useEffect } from 'react';
 import type { DateiKarte } from '@dorf/shared';
 import { rohUrl } from '../api';
-import { bibliothekUrl, linkKlick } from '../router';
+import { bibliothekUrl, lesenUrl, linkKlick } from '../router';
+import { AblegenKnopf } from '../ablage/Ablage';
 import { dateiSymbol, groesseText } from './Anhaenge';
 import { Em } from '../apple/wissen-teile';
 
@@ -28,6 +29,10 @@ export function DateiSeitenleiste({ datei, schliessen }: { datei: DateiKarte; sc
         </strong>
         {datei.groesse !== undefined && <span className="leise">{groesseText(datei.groesse)}</span>}
         <span className="abstand" />
+        <a className="knopf klein" href={lesenUrl(datei.pfad)} onClick={linkKlick} title="Im Reader öffnen (Vollbild, markieren, Bibliothekar fragen)" aria-label="Im Reader öffnen" data-testid="im-reader">
+          <Em e="📖" />
+        </a>
+        <AblegenKnopf was={{ art: 'datei', pfad: datei.pfad }} text="📋" />
         <a className="knopf klein" href={bibliothekUrl(datei.pfad)} onClick={linkKlick} title="In der Bibliothek öffnen (dort auch bearbeiten)" aria-label="In der Bibliothek öffnen">
           <Em e="📚" />
         </a>

@@ -5,7 +5,7 @@ import type { AktionInfo, AktionQuelle, QuellenOption } from '@dorf/shared';
 import type { VaultDienst } from '../vault/dienst.js';
 import { gebaeudeListe } from '../vault/gebaeude.js';
 import { DorfFehler } from '../fehler.js';
-import { aktionPruefen, motorPruefen } from './leine.js';
+import { aktionPruefen, bibliothekarPruefen, motorPruefen } from './leine.js';
 import { zeitplanLesen } from './zeitplan.js';
 
 // „ja“/„nein“ in Obsidian-Frontmatter als Wahrheitswerte akzeptieren
@@ -35,7 +35,7 @@ export const AktionKopf = z
     stufe: z.enum(['klein', 'mittel', 'gross']).default('mittel'),
     eingaben: z.array(Eingabe).default([]),
     anhaenge: z.array(z.string()).default([]),
-    werkzeuge: z.array(z.enum(['vault_lesen', 'vault_suchen', 'vault_schreiben', 'web', 'rechenraum', 'post', 'moodle', 'kalender', 'hafen'])).default(['vault_lesen', 'vault_suchen', 'vault_schreiben']),
+    werkzeuge: z.array(z.enum(['vault_lesen', 'vault_suchen', 'vault_schreiben', 'web', 'rechenraum', 'post', 'moodle', 'kalender', 'hafen', 'bibliothekar', 'sortieren'])).default(['vault_lesen', 'vault_suchen', 'vault_schreiben']),
     fremdinhalte: JaNein.default(false),
     freigabe_vor_start: JaNein.default(false),
     /** Sonderrolle: buergermeister bekommt aktionen_liste, helfer_starten, plan_vorlegen */
@@ -93,6 +93,8 @@ export function zuInfo(gebaeude: string, datei: string, roh: string): Aktion {
     if (k.gebaeude && k.gebaeude !== gebaeude) throw new Error(`liegt in ${gebaeude}, nennt aber gebaeude: ${k.gebaeude}`);
     const motorFehler = motorPruefen(gebaeude, k.motor);
     if (motorFehler) throw new Error(motorFehler);
+    const bibFehler = bibliothekarPruefen(gebaeude, k.werkzeuge);
+    if (bibFehler) throw new Error(bibFehler);
     if (k.ablage && (!k.ablage.startsWith(`${gebaeude}/`) || /^[^/]+\/(aktionen|protokolle|chats|archiv)\//.test(k.ablage)))
       throw new Error(`ablage muss im eigenen Gebäude liegen (${gebaeude}/…), nicht in aktionen/, protokolle/, chats/ oder archiv/`);
     if (!m.content.trim()) throw new Error('Der Text unter dem Frontmatter (der Prompt) ist leer.');

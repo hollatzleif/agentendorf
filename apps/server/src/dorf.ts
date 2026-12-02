@@ -7,7 +7,9 @@ import path from 'node:path';
 import type { Konfig } from './konfig.js';
 import { dbOeffnen } from './db.js';
 import { systemUhr, type Uhr } from './uhr.js';
-import { VaultDienst } from './vault/dienst.js';
+import { VaultDienst, versionVon } from './vault/dienst.js';
+import { eigeneLinksAnpassen, linksNachziehen } from './vault/links.js';
+import { SORTIEREN_AKTION, sortierenVorStart } from './bibliothekar.js';
 import { Suchindex, istText } from './vault/suche.js';
 import { vaultBeobachten } from './vault/waechter.js';
 import { LiveHub } from './live.js';
@@ -73,6 +75,9 @@ const PFLICHT_DATEIEN = [
   'Post/aktionen/antwort-entwerfen.md',
   '00_Stadtordnung/aktion-vorlage.md',
   'Bibliothek/aktionen/checkliste.md',
+  // E260: Bibliothekar
+  'Bibliothek/aktionen/bibliothekar.md',
+  'Bibliothek/aktionen/sortieren.md',
   'Bibliothek/vorlagen/checkliste-vorlage.html',
   'Uni/aktionen/kursuebersicht.md',
   'Rathaus/memory.md',
@@ -120,6 +125,8 @@ const PFLICHT_DATEIEN = [
  * entsprechen (sha256), Leif sie also nie verändert hat. Alles andere bleibt unangetastet.
  */
 const VORLAGE_FRUEHERE_FASSUNGEN: Record<string, string[]> = {
+  // E260: Bibliothekar beschrieben
+  'Bibliothek/gebaeude.md': ['033616f8cd973d9504fe8aeaf5f09702dda5bf36b93e8ea980846ec3e529a12e'],
   // E216: E213/E215 haben die Aktion geändert, ohne die alte Fassung hier einzutragen – jetzt alle drei
   'Atelier/aktionen/handschrift.md': [
     '21951fb1886f67a952c62c01e057a23f7a5e770d8bff29bfcb92377f0e3ca567', // E212
@@ -382,7 +389,7 @@ export async function dorfStarten(
     );
     db.prepare('UPDATE post_mails SET rechnung_todo = ? WHERE id = ?').run(t.pfad, r.mail.id);
   });
-  const automatik = new Automatik({ db, uhr, vault, agenten, log: (t) => console.warn(t) });
+  const automatik = new Automatik({ db, uhr, vault, agenten, log: (t) => console.warn(t), vorStart: { [SORTIEREN_AKTION]: () => sortierenVorStart({ db, vault }) } });
   // kalender_lesen für Aktionen mit werkzeuge: [kalender]: Hauptkalender + Uni-Fristen/Pflichttermine (nur lesen)
   agenten.kalender = async (von, bis) => {
     const aus: KalenderEintrag[] = [];
@@ -510,7 +517,27 @@ export async function dorfStarten(
     await hafen.anfrage('POST', '/notaus/aufheben', {});
     return 'Not-Aus aufgehoben – Bots wieder einzeln starten (Flotte).';
   });
-  agenten.rueckgaengig.registrieren('datei_verschoben', async (x: { von: string; nach: string }) => `Zurück verschoben: ${await vault.verschieben(x.nach, x.von)}`);
+  // E259: binärsicher (PDF, Word): alte Fassung aus dem Archiv zurück – nur, wenn seither niemand die Datei geändert hat
+  agenten.rueckgaengig.registrieren('datei_ersetzt', async (x: { pfad: string; archiv: string; version: string }) => {
+    const jetzt = await vault.puffer(x.pfad, { max: 60 * 1024 * 1024 });
+    if (jetzt && versionVon(jetzt.inhalt) !== x.version) throw new Error(`${x.pfad} wurde seither wieder geändert – die alte Fassung liegt in ${x.archiv}.`);
+    const archiv = await vault.puffer(x.archiv, { max: 60 * 1024 * 1024 });
+    if (!archiv) throw new Error(`Die alte Fassung (${x.archiv}) gibt es nicht mehr.`);
+    await vault.schreiben(x.pfad, archiv.inhalt);
+    return `Alte Fassung wiederhergestellt: ${x.pfad}`;
+  });
+  agenten.rueckgaengig.registrieren('datei_verschoben', async (x: { von: string; nach: string; links?: boolean }) => {
+    const zurueck = await vault.verschieben(x.nach, x.von);
+    if (!x.links) return `Zurück verschoben: ${zurueck}`;
+    // E260 (Bibliothekar): Links wie vorher – die eigenen der Notiz und die in anderen Notizen
+    if (zurueck.endsWith('.md')) {
+      const d = await vault.lesen(zurueck).catch(() => null);
+      const t = d && eigeneLinksAnpassen(d.inhalt, x.nach, zurueck, (p) => !!vault.statJetzt(p));
+      if (d && t) await vault.schreiben(zurueck, t, { basisVersion: d.version });
+    }
+    const n = await linksNachziehen(vault, x.nach, zurueck);
+    return `Zurück verschoben: ${zurueck}${n.length ? ` (Links in ${n.length} Notizen zurückgesetzt)` : ''}`;
+  });
   // E112: Blüte für Morgenzeitung und Wochenrückblick (wie im Dorfstatus)
   const blueteBerechnen = async () => bluete(await statistik({ db, uhr, todos, gewohnheiten }, 7), await wochenziele.lesen().catch(() => undefined));
   const noten = new Noten({ vault, hub, faecher: () => uni.faecher() });

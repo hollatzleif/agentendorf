@@ -95,6 +95,8 @@ export type LiveEreignis =
   | { typ: 'bank.geaendert' }
   | { typ: 'boerse.geaendert' }
   | { typ: 'aussehen.geaendert' }
+  | { typ: 'tastenkuerzel.geaendert' }
+  | { typ: 'ablage.geaendert' }
   | { typ: 'kirchturm.geaendert' }
   | { typ: 'kalender.geaendert' }
   | { typ: 'kirchturm.klingelt'; klingel: KirchturmKlingel }
@@ -280,7 +282,7 @@ export type Aufwand = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 export type LaufStatus = 'wartet_freigabe' | 'wartend' | 'laeuft' | 'fertig' | 'fehler' | 'abgebrochen';
 /** klick = Leif; zeitplan = Bürgermeister von selbst (api, Budget); buergermeister = seine Helfer; automatik = Aktion nach eigenem Zeitplan (Motor der Aktion) */
 export type Ausloeser = 'klick' | 'zeitplan' | 'buergermeister' | 'automatik';
-export type AktionsWerkzeug = 'vault_lesen' | 'vault_suchen' | 'vault_schreiben' | 'web' | 'rechenraum' | 'post' | 'moodle' | 'kalender' | 'hafen';
+export type AktionsWerkzeug = 'vault_lesen' | 'vault_suchen' | 'vault_schreiben' | 'web' | 'rechenraum' | 'post' | 'moodle' | 'kalender' | 'hafen' | 'bibliothekar' | 'sortieren';
 
 export interface AktionEingabe {
   name: string;
@@ -1119,9 +1121,37 @@ export interface Anschluss {
 export * from './tagesbudget.js';
 export * from './todotext.js';
 export * from './fachname.js';
+export * from './tasten.js';
 export * from './projekte.js';
 export * from './einsichten.js';
 export * from './etappen.js';
 export * from './boerse.js';
 export * from './aussehen.js';
 export * from './krypto.js';
+
+/** E258: Eintrag der Zwischenablage – Datei/Ordner/Chat werden als Vault-Pfad angehängt, Text als Zitat */
+export interface AblageEintrag {
+  id: string;
+  art: 'datei' | 'ordner' | 'chat' | 'text';
+  titel: string;
+  /** Vault-Pfad (bei Chats: der Markdown-Spiegel) */
+  pfad?: string;
+  chatId?: string;
+  gebaeude?: string;
+  text?: string;
+  /** woher der Text stammt (Vault-Pfad) */
+  quelle?: string;
+  zeit: number;
+}
+
+/** E259: Reader – was sich mit einem Dokument machen lässt */
+export interface ReaderInfo {
+  pfad: string;
+  art: 'pdf' | 'docx' | 'text' | 'bild' | 'sonst';
+  groesse: number;
+  /** sha256 des Inhalts (basisVersion beim Ändern); null bei sehr großen Dateien */
+  version: string | null;
+  /** ändern möglich (PDF/Word brauchen den Rechenraum) */
+  aenderbar: boolean;
+  rechenraum: boolean;
+}

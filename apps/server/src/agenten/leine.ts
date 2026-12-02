@@ -69,6 +69,9 @@ export type DorfWerkzeug =
   | 'meine_todos_lesen'
   | 'meine_todos_anlegen'
   | 'meine_todos_erledigen'
+  // E260: Bibliothekar – eine Stelle in der Datei seines Popups ändern; Sortieren im ganzen Vault
+  | 'stelle_aendern'
+  | 'bibliothek_verschieben'
   // E199: Werkzeuge aus der Ideen-Liste (Gruppen und Einstufung in leine-extra.ts)
   | ExtraWerkzeug
   // E231: Hafen (Paper-Bots, Auswertung, Backtest, Not-Aus – nie scharf/auszahlen)
@@ -216,6 +219,8 @@ export function werkzeugprofil(a: { werkzeuge: AktionsWerkzeug[]; fremdinhalte: 
   if (a.werkzeuge.includes('moodle')) dorf.push(...MOODLE_WERKZEUGE);
   if (a.werkzeuge.includes('kalender')) dorf.push(...KALENDER_WERKZEUGE);
   if (a.werkzeuge.includes('hafen')) dorf.push(...HAFEN_WERKZEUGE); // E231
+  if (a.werkzeuge.includes('bibliothekar')) dorf.push('stelle_aendern'); // E260
+  if (a.werkzeuge.includes('sortieren')) dorf.push('bibliothek_verschieben', 'vault_liste'); // E260
   // E199: Werkzeuge, die frei gewählten Text nach draußen schicken (Suchwörter, Orte), nur mit Web – wie die Websuche
   if (a.werkzeuge.includes('web')) dorf.push(...EXTRA_NETZ);
   return { dorf, web: a.werkzeuge.includes('web') };
@@ -296,5 +301,86 @@ export function pflegePruefen(gebaeude: string, pfad: string): string | null {
   if (GESCHUETZT_IM_GEBAEUDE.includes(teile[1]!)) return `${gebaeude}/${teile[1]} wird nur vom Dorf bzw. von Leif geschrieben.`;
   if (rel === 'Rathaus/memory.md' || rel === 'Rathaus/personality.md') return 'Gedächtnis und Persönlichkeit haben eigene Werkzeuge.';
   if (rel === MEINE_TODOS_BEREICH || rel.startsWith(`${MEINE_TODOS_BEREICH}/`)) return 'Die To-do-Liste des Bürgermeisters führt nur er selbst – über meine_todos_*.';
+  return null;
+}
+
+/**
+ * E260 – Bibliothekar. Seine zwei Sonderwerkzeuge gibt es nur in Aktionen des Gebäudes Bibliothek (App und
+ * aktion_anlegen können sie nicht vergeben – skills.ts kennt sie nicht).
+ */
+export const BIBLIOTHEK_GEBAEUDE = 'Bibliothek';
+export const BIBLIOTHEKAR_AKTION = 'Bibliothek/bibliothekar';
+export const SORTIEREN_MAX_JE_LAUF = 20;
+export function bibliothekarPruefen(gebaeude: string, werkzeuge: readonly string[]): string | null {
+  if ((werkzeuge.includes('bibliothekar') || werkzeuge.includes('sortieren')) && gebaeude !== BIBLIOTHEK_GEBAEUDE)
+    return `werkzeuge: bibliothekar/sortieren gibt es nur im Gebäude ${BIBLIOTHEK_GEBAEUDE}.`;
+  return null;
+}
+
+/**
+ * Was der Code an festen Stellen liest oder schreibt – das verschiebt der Bibliothekar NIE (sonst fände das Dorf es nicht
+ * mehr). Muster: exakter Pfad, „Ordner/**“ für alles darunter, „*“ = ein beliebiges Gebäude. Ein Test prüft, dass jeder
+ * fest verdrahtete Pfad aus dem Code hier abgedeckt ist.
+ */
+export const VOM_CODE_VERWALTET: readonly string[] = [
+  '00_Stadtordnung/**',
+  '*/gebaeude.md',
+  '*/aktionen/**',
+  '*/chats/**',
+  '*/protokolle/**',
+  '*/archiv/**',
+  '*/einstellungen.md',
+  '*/vorlagen/**',
+  'Rathaus/**',
+  'Marktplatz/**',
+  'Post/**',
+  // Uni: Fächer-Ordner selbst, Abgaben, Entwürfe, Karteikarten und die festen Dateien – in folien/ altklausuren/ u. a. darf sortiert werden
+  'Uni/faecher/*',
+  'Uni/faecher/*/aufgaben/**',
+  'Uni/faecher/*/entwuerfe/**',
+  'Uni/faecher/*/karten.md',
+  'Uni/moodle/**',
+  'Uni/noten.md',
+  'Uni/lernziele.md',
+  'Uni/literatur.bib',
+  'Bank/**',
+  'Boerse/**',
+  'Corpshaus/**',
+  'Einkaufsladen/**',
+  'Hafen/**',
+  'Atelier/schriftprobe.json',
+  'Bibliothek/00_Checkliste.html',
+  'Bibliothek/sortieren/**',
+];
+
+function musterPasst(muster: string, rel: string): boolean {
+  const m = muster.split('/');
+  const r = rel.split('/');
+  for (let i = 0; i < m.length; i++) {
+    if (m[i] === '**') return r.length > i;
+    if (i >= r.length) return false;
+    if (m[i] !== '*' && m[i] !== r[i]) return false;
+  }
+  return m.length === r.length;
+}
+export function vomCodeVerwaltet(rel: string): boolean {
+  return VOM_CODE_VERWALTET.some((m) => musterPasst(m, rel));
+}
+
+/** Sortieren: Quelle und Ziel müssen frei sein (nicht vom Code verwaltet, keine versteckten Teile); null = erlaubt */
+export function sortierenPruefen(von: string, nach: string): string | null {
+  let a: string;
+  let b: string;
+  try {
+    a = normalisieren(von);
+    b = normalisieren(nach);
+  } catch (e) {
+    return (e as Error).message;
+  }
+  if (!a || !b) return 'Pfad fehlt.';
+  if (vomCodeVerwaltet(a)) return `${a} liest bzw. schreibt das Dorf selbst – bleibt, wo es ist.`;
+  if (vomCodeVerwaltet(b)) return `Nach ${b} darf nichts verschoben werden – dort verwaltet das Dorf die Dateien.`;
+  if (!b.includes('/') ) return 'Ganz oben im Vault liegen nur Gebäude – leg die Datei in einen Ordner.';
+  if (path.posix.extname(a).toLowerCase() !== path.posix.extname(b).toLowerCase()) return 'Die Dateiendung bleibt gleich.';
   return null;
 }

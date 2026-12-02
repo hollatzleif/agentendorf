@@ -96,7 +96,17 @@ export class Automatik {
   private takt?: NodeJS.Timeout;
   private laeuft = false;
 
-  constructor(private o: { db: DB; uhr: Uhr; vault: VaultDienst; agenten: AgentenDienst; log?: (t: string) => void }) {}
+  constructor(
+    private o: {
+      db: DB;
+      uhr: Uhr;
+      vault: VaultDienst;
+      agenten: AgentenDienst;
+      log?: (t: string) => void;
+      /** E260: Prüfung ohne KI vor dem Start (z. B. Bibliothek/sortieren: nur, wenn es Neues gibt) – mit Eingaben für den Lauf */
+      vorStart?: Record<string, () => Promise<{ ueberspringen: string } | { eingaben: Record<string, string> }>>;
+    },
+  ) {}
 
   starten() {
     if (this.takt) return;
@@ -184,7 +194,12 @@ export class Automatik {
           continue;
         }
         try {
-          const s = await this.o.agenten.aktionStarten(a.id, {}, 'automatik');
+          const vor = await this.o.vorStart?.[a.id]?.();
+          if (vor && 'ueberspringen' in vor) {
+            db.prepare('UPDATE automatik_termine SET hinweis = ? WHERE aktion_id = ? AND termin = ?').run(vor.ueberspringen, a.id, termin);
+            continue;
+          }
+          const s = await this.o.agenten.aktionStarten(a.id, vor?.eingaben ?? {}, 'automatik');
           db.prepare('UPDATE automatik_termine SET lauf_id = ? WHERE aktion_id = ? AND termin = ?').run(s.laufId, a.id, termin);
           gestartet.push(a.id);
         } catch (e) {

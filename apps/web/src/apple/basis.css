@@ -830,3 +830,24 @@ html[data-design='apple'] .a-symbol { vertical-align: -0.16em; flex: none; }
 }
 html[data-design='apple'] .a-laden-seite { display: flex; align-items: center; gap: 0.5rem; padding: 1rem 0; }
 html[data-design='apple'] .a-zelle.gewaehlt > .a-symbol:last-child:not(:first-child) { color: rgba(255, 255, 255, 0.8); }
+
+/* E257: Fenster (Tabs) im Apple-Stil – Safari-artige Leiste unter der Glas-Kopfleiste, am Handy Knopf + Sheet-artige Übersicht */
+html[data-design='apple'] .tab-leiste { gap: 6px; padding: 0.4rem 1.25rem 0.45rem; border-bottom: 0.5px solid var(--a-trenner-fein); background: transparent; align-items: center; }
+html[data-design='apple'] .tab-reiter { border: none; border-radius: 9px; padding: 0.3rem 0.35rem 0.3rem 0.65rem; font-weight: 500; font-size: 0.8rem; color: var(--a-text2); background: color-mix(in srgb, var(--a-text2) 10%, transparent); margin: 0; }
+html[data-design='apple'] .tab-reiter.aktiv { background: var(--a-flaeche); color: var(--a-text, inherit); box-shadow: 0 0.5px 2px rgb(0 0 0 / 0.12); padding-bottom: 0.3rem; }
+html[data-design='apple'] .tab-neu { margin: 0; color: var(--a-blau); font-weight: 400; font-size: 1.3rem; }
+html[data-design='apple'] .tab-uebersicht { background: var(--a-flaeche2, #f2f2f7); border-radius: 14px 14px 0 0; }
+html[data-design='apple'] .tab-kachel { background: var(--a-flaeche); border: none; border-radius: 12px; box-shadow: 0 0.5px 2px rgb(0 0 0 / 0.1); }
+html[data-design='apple'] .tab-kachel.aktiv { box-shadow: 0 0 0 2px var(--a-blau); }
+html[data-design='apple'] .tab-knopf.a-glasknopf .tab-knopf-zahl { border-width: 1.5px; border-radius: 4px; font-weight: 600; }
+html[data-design='apple'] .a-kopf-rechts .tab-knopf { display: none; }
+@media (max-width: 700px) { html[data-design='apple'] .a-kopf-rechts .tab-knopf { display: inline-grid; } }
+/* E258: Zwischenablage im Apple-Stil */
+html[data-design='apple'] .ablage-panel { background: var(--a-flaeche2, #f2f2f7); border-left: 0.5px solid var(--a-trenner-fein); }
+html[data-design='apple'] .ablage-kopf { border-bottom: 0.5px solid var(--a-trenner-fein); }
+html[data-design='apple'] .ablage-karte { background: var(--a-flaeche); border: none; box-shadow: 0 0.5px 1.5px rgb(0 0 0 / 0.1); }
+html[data-design='apple'] .ablage-symbol { background: color-mix(in srgb, var(--a-blau) 12%, transparent); color: var(--a-blau); }
+html[data-design='apple'] .ablage-zahl { background: var(--a-rot); }
+html[data-design='apple'] .ablage-chip { background: color-mix(in srgb, var(--a-blau) 12%, transparent); font-weight: 500; }
+html[data-design='apple'] .toast { background: rgb(30 30 30 / 0.88); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); font-weight: 500; }
+html[data-design='apple'] .aus-ablage-liste { background: var(--a-flaeche); border: 0.5px solid var(--a-trenner-fein); }

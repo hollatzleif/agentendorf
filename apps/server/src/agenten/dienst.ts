@@ -692,6 +692,7 @@ Erledige genau diesen Auftrag. Lege Ergebnisse als Notiz in ${o.gebaeude}/ ab un
           rueckgaengig: this.rueckgaengig,
           rueckfrage: (f) => this.rueckfrageStellen(f),
           netz: this.netz,
+          rechenraumKlient: profil.dorf.includes('stelle_aendern') ? this.rechenraum : undefined,
         },
         c.rolle === 'buergermeister' ? this.rollenWerkzeuge : undefined,
       ));

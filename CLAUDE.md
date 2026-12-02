@@ -87,6 +87,14 @@ apps/server     Node + Fastify + SQLite (better-sqlite3). Einstieg: src/start.ts
   src/paketwerk.ts E230: /api/paketwerk* → Runner im Container paketwerk (gleiches Image wie der Rechenraum, RECHENRAUM_MODUS=paketwerk,
                   NUR /konsole/*, Internet über paketnetz, schreibt nur /pakete = /srv/dorf/rechenraum-pakete, pip --user); Rechenraum hängt
                   /pakete nur lesend ein (PYTHONUSERBASE). Nur Leifs Klick (App /paketwerk) – Agenten schlagen Befehle vor (Link /paketwerk?befehl=…)
+  src/ablage.ts   E258 Zwischenablage: dorf_stand 'zwischenablage' (≤ 50, Live), Datei/Ordner/Chat (gespiegelt)/Text; pfadePruefen –
+                  Anhängen bleibt ein Vault-Pfad (JSON anhaenge an Chat-Nachricht, Aktion starten, Schreibtisch)
+  src/reader.ts   E259 Reader: /api/reader/info|aendern, dokumentAendern (PDF/Word → Rechenraum dorfwerk.py pdf_aendern/docx_aendern mit
+                  PyMuPDF/python-docx; Text direkt), Archiv <Gebäude>/archiv/aenderungen/, basisVersion, Rückgängig datei_ersetzt
+  src/bibliothekar.ts E260: Sortieren nur bei Neuem (sortierenVorStart als Automatik-vorStart), Zeile für die Morgenzeitung; Werkzeuge
+                  stelle_aendern (nur Bibliothekar-Chat, nur seine Datei) und bibliothek_verschieben (Sperrliste VOM_CODE_VERWALTET in
+                  leine.ts, ≤ 20/Lauf, Links nachziehen über vault/links.ts, Protokoll Bibliothek/sortieren/) in werkzeuge.ts
+  src/tastenkuerzel.ts E261: GET/PUT /api/tastenkuerzel (nur Abweichungen vom Standard, Zod mit kuerzelPruefen aus shared/tasten.ts, Live)
   src/aussehen.ts E224: Aussehen der App (GET/PUT /api/aussehen, Zod, dorf_stand, Live) – Typen/Vorlagen in packages/shared/src/aussehen.ts,
                   Anwenden in apps/web/src/aussehen.ts (CSS-Variablen + data-Attribute an <html>; stil.css: keine festen Farben mehr, color-mix für Tönungen)
   src/schriftprobe.ts E216: Leifs Schriftprobe (Atelier/schriftprobe.json, GET/PUT /api/atelier/schriftprobe, Zod-Grenzen) – handschrift_schreiben
@@ -140,6 +148,13 @@ apps/server     Node + Fastify + SQLite (better-sqlite3). Einstieg: src/start.ts
   src/dorfplan.ts Etappe 5: Layout des Dorfs (DB, Version, 409 bei Konflikt, neue Gebäude automatisch platzieren) + Status (Rauch/Baustelle/Brief/Frist/Figuren)
   src/cli.ts      Verwaltung (passwort, totp-aus, sitzungen-beenden, db-sichern, vault-ergaenzen)
 apps/web        React + Vite, eigener Mini-Router (src/router.ts), TanStack Query, PWA (vite-plugin-pwa)
+  src/tabs/       E257 Fenster: tabs.ts (Zustand je Gerät, Keep-alive der 6 zuletzt benutzten, TabKontext → useOrt je Tab), TabLeiste.tsx
+  src/ablage/     E258 Zwischenablage: Knopf, Panel, „Aus Ablage“, Ziehen (text/x-dorf-ablage), Chips
+  src/reader/     E259/E260: Reader.tsx (/lesen, lazy), PdfReader.tsx (pdf.js + Textebene, Überlagerung offener Änderungen),
+                  AuswahlLeiste.tsx (Leiste an jeder Textauswahl, EingabeDialog), Bibliothekar.tsx (Fenster, global über BibliothekarWirt)
+  src/befehle/    E261 Tastenkürzel: befehle.ts (Register, ausfuehren, Belegung Server/Gerät), kuerzel.ts (Ereignis → „Mod+K“, „Maus4“),
+                  Waechter.tsx (EIN Handler für Tasten/Maustasten/Rad + Hilfe „?“), TastenEinstellungen.tsx; Bereichs-Befehle gehen als
+                  Ereignis dorf:befehl an die sichtbare Seite (data-bereich="reader|chat|atelier")
   src/apple/      E240 zweite Oberfläche „Apple“ (html[data-design=apple], Einstellungen → Aussehen → Oberfläche): tokens.css (--a-* hell/dunkel),
                   basis.css (allgemeine Bausteine, :where(…) – ersetzt nur gleich spezifische stil.css-Regeln), seiten-tag/-wissen/finanzen/werkzeuge.css
                   je Bereich, Schale.tsx (Handy Tab-Leiste + „Mehr“-Sheet, Desktop Seitenleiste, Glas-Kopfleiste), Sheet.tsx, design.ts (useDesign),
@@ -326,6 +341,7 @@ Lokal: `COOKIE_SICHER=false` setzen, wenn ohne HTTPS getestet wird (Dev-Server �
 - [x] E213 (22.11.): Handschrift kann Mathe – Formeln ($…$ oder schlicht), Rechenwege am „=“ ausgerichtet, Brüche/Wurzeln/∑∫, Markdown-Tabellen mit Handgitter (handformel.py + Hershey); „=“ wird nicht mehr zu „-“
 - [x] E214 (22.11.): Handschrift realistischer – gerade Linien wie GoodNotes (Tabellen, Bruchstriche), ruhigere Formeln, gleichmäßiger Stift, Logik-Zeichen (∧ ∨ ¬ ↔ ⊢ ⊨ ⊤ ⊥ □), Wahrheitstafeln mittig
 - [x] E215 (22.11.): Handschrift `stil: einheitlich` (Standard) – EINE Hand für Text, Formeln und Tabellen (Schreiber-Profil je Dokument, jedes Zeichen einmalig verformt, Wortgrundlinien, Unterschneiden); `stil: ki` = KI-Modell für freien Fließtext
+- [x] E257–E261 (02.12.): Fenster/Tabs, Zwischenablage, Reader wie Acrobat (PDF markieren/Text ändern über PyMuPDF im Rechenraum, Word, Vollbild), Bibliothekar (Fenster an der Auswahl, stelle_aendern, nächtliches Sortieren mit Sperrliste und Rückgängig), Tastenkürzel für hunderte Befehle inkl. Maustasten – Rechenraum-Image kommt mit dem Deploy; echte Läufe des Bibliothekars und PDF-Änderungen an Leifs Dateien abzunehmen
 - [x] E256 (02.12.): Börse – Rest heißt „nicht durch Kurse erklärt“ (das Dorf kennt keine Einzahlungen), Aufschlüsselung Bargeld / Käufe / Geld von außen / außerhalb der eigenen Stände (`restAufschluesseln`)
 - [x] E255 (02.12.): Sparplan-Rechner mit Kurs- und Dividendenrendite getrennt + Häkchen „Thesaurierend“ (Dividenden wachsen mit bzw. werden ausgeschüttet), Vergleich mit der anderen Variante
 - [x] E254 (02.12.): Börse – Kursgewinn auch nach Saxos letztem Rendite-Tag aus den Positionen (gleiche Stückzahl, Einzahlungen/Käufe zählen nicht; `renditeFortsetzen`/`kursGewinn`), Datenstand unter dem Diagramm, Kerzen-Takt wählbar inkl. 30 min, Auto nie feiner als die Daten

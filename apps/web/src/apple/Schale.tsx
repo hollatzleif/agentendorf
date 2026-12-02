@@ -30,33 +30,10 @@ const SYSTEM: Ziel[] = [
   { href: '/einstellungen', text: 'Einstellungen', symbol: 'zahnrad' },
 ];
 
-const TITEL: Record<string, string> = {
-  '/': 'Dorf',
-  '/heute': 'Heute',
-  '/bibliothek': 'Bibliothek',
-  '/einstellungen': 'Einstellungen',
-  '/planen': 'Woche planen',
-  '/abschluss': 'Tag abschließen',
-  '/fokus': 'Fokus',
-  '/atelier': 'Atelier',
-  '/anleitung': 'Anleitung',
-  '/schriftprobe': 'Schriftprobe',
-  '/paketwerk': 'Paketwerk',
-  '/codehaus/editor': 'Code-Editor',
-  '/codehaus/vscode': 'VS Code',
-  '/hafen/muster': 'Muster',
-};
-
-export function seitenTitel(pfad: string, gebaeude?: Gebaeude[]) {
-  if (TITEL[pfad]) return TITEL[pfad]!;
-  if (pfad.startsWith('/gebaeude/')) {
-    const id = decodeURIComponent(pfad.slice('/gebaeude/'.length));
-    return gebaeude?.find((g) => g.id === id)?.name ?? id;
-  }
-  if (pfad.startsWith('/hafen/')) return 'Kielwasser';
-  if (pfad.startsWith('/chats/')) return 'Chat';
-  return 'Agentendorf';
-}
+export { seitenTitel } from '../tabs/titel';
+import { seitenTitel } from '../tabs/titel';
+import { TabKnopf } from '../tabs/TabLeiste';
+import { AblageKnopf } from '../ablage/Ablage';
 
 const istRathaus = (pfad: string) => pfad === '/gebaeude/Rathaus';
 const istDorf = (pfad: string) => pfad === '/' || (pfad.startsWith('/gebaeude') && !istRathaus(pfad)) || pfad.startsWith('/chats') || pfad.startsWith('/codehaus') || pfad === '/atelier' || pfad === '/schriftprobe' || pfad.startsWith('/hafen/');
@@ -151,6 +128,8 @@ export function AppleSchale({ pfad, freigaben, konflikte, live, children }: { pf
               </a>
             )}
             <LetzteChats variante="apple" kinder={<Symbol name="sprechblase" />} />
+            <AblageKnopf klasse="a-glasknopf" kinder={<Symbol name="ablage" />} />
+            <TabKnopf klasse="a-glasknopf" />
             <button type="button" className="a-glasknopf" aria-label="Suchen" title="Suchen (⌘K)" onClick={() => window.dispatchEvent(new Event('dorf:palette'))}>
               <Symbol name="suche" />
             </button>

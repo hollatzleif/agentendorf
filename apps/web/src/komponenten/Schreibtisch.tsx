@@ -6,6 +6,8 @@ import { bibliothekUrl, linkKlick } from '../router';
 import { zeitKurz } from '../texte';
 import { BuergermeisterTodos } from './BuergermeisterTodos';
 import { AnhangWahl, dateienAus, dateienHinzufuegen } from './Anhaenge';
+import type { AblageEintrag } from '@dorf/shared';
+import { AblageChips, ablageAusZiehen, ablageZuNachricht, AusAblageWahl, istAblageZiehen } from '../ablage/Ablage';
 
 export const SCHREIBTISCH_STATUS: Record<SchreibtischStatus, string> = {
   neu: 'neu – noch nicht bearbeitet',
@@ -76,6 +78,7 @@ export function Schreibtisch() {
   const versteckt = (liste.data?.length ?? 0) - (sichtbar?.length ?? 0);
   const [text, setText] = useState('');
   const [dateien, setDateien] = useState<File[]>([]);
+  const [ausAblage, setAusAblage] = useState<AblageEintrag[]>([]);
   const [fehler, setFehler] = useState('');
   const [laeuft, setLaeuft] = useState(false);
 
@@ -84,12 +87,15 @@ export function Schreibtisch() {
     setLaeuft(true);
     setFehler('');
     try {
+      const n = ablageZuNachricht(text, ausAblage);
       const f = new FormData();
-      f.append('text', text);
+      f.append('text', n.text);
+      for (const p of n.pfade) f.append('pfad', p);
       for (const d of dateien) f.append('datei', d, d.name);
       await api('/api/schreibtisch', { formular: f });
       setText('');
       setDateien([]);
+      setAusAblage([]);
       await qc.invalidateQueries({ queryKey: ['schreibtisch'] });
     } catch (err) {
       setFehler(err instanceof ApiFehler ? err.message : String(err));
@@ -105,9 +111,16 @@ export function Schreibtisch() {
         className="formspalte breit"
         onSubmit={ablegen}
         onDragOver={(e) => {
-          if (Array.from(e.dataTransfer.types).includes('Files')) e.preventDefault();
+          if (Array.from(e.dataTransfer.types).includes('Files') || istAblageZiehen(e.dataTransfer)) e.preventDefault();
         }}
         onDrop={(e) => {
+          // E258: Karte aus der Zwischenablage
+          const aus = ablageAusZiehen(e.dataTransfer);
+          if (aus.length) {
+            e.preventDefault();
+            setAusAblage((l) => [...l, ...aus.filter((x) => !l.some((y) => y.id === x.id))]);
+            return;
+          }
           // E190: Dateien hineinziehen
           const neu = dateienAus(e.dataTransfer);
           if (!neu.length) return;
@@ -117,6 +130,7 @@ export function Schreibtisch() {
       >
         <label>
           Neue Aufgabe für den Bürgermeister
+          <AblageChips gewaehlt={ausAblage} setGewaehlt={setAusAblage} />
           <textarea
             rows={4}
             value={text}
@@ -134,10 +148,11 @@ export function Schreibtisch() {
           />
         </label>
         <div className="werkzeuge">
-          <button type="submit" className="haupt" disabled={laeuft || (!text.trim() && !dateien.length)}>
+          <button type="submit" className="haupt" disabled={laeuft || (!text.trim() && !dateien.length && !ausAblage.length)}>
             {laeuft ? 'Lege hin …' : 'Auf den Schreibtisch'}
           </button>
           <AnhangWahl dateien={dateien} setDateien={setDateien} setFehler={setFehler} />
+          <AusAblageWahl gewaehlt={ausAblage} setGewaehlt={setAusAblage} />
           <span className="leise">Word, Excel, PDF, Fotos, Mails, ZIP, Sprachnachrichten … je bis 25 MB – auch hineinziehen oder einfügen</span>
         </div>
         {fehler && <p className="fehler">{fehler}</p>}

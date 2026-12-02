@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { belegtMs, istFristBlock, minutenText, type Projekt } from '@dorf/shared';
+import { sortierZeilen } from './bibliothekar.js';
 import matter from 'gray-matter';
 import { WETTER_TEXT, type MorgenzeitungInfo, type MorgenzeitungUebersicht } from '@dorf/shared';
 import type { DB } from './db.js';
@@ -279,6 +280,9 @@ export class Morgenzeitung {
     // E231: Bericht des Hafenmeisters (06:05) – nur wenn er von heute ist
     const flotte = await this.tagesberichtLesen(datum, FLOTTENBERICHT_PFAD);
     if (flotte.length) abschnitte.push({ titel: '⚓ Hafen', zeilen: flotte });
+    // E260: Bibliothekar hat sortiert (gestern nach der Zeitung + heute früh)
+    const bib = await sortierZeilen(this.o.vault, [tagPlus(datum, -1), datum]).catch(() => [] as string[]);
+    if (bib.length) abschnitte.push({ titel: 'Bibliothek', zeilen: bib });
 
     return { datum, einleitung: null, abschnitte };
   }

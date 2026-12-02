@@ -16,6 +16,7 @@ import type { Buergermeister } from './buergermeister.js';
 import { DorfFehler } from '../fehler.js';
 import type { Automatik } from './automatik.js';
 import { skillAnlegen, skillPruefen } from './skills.js';
+import { pfadePruefen } from '../ablage.js';
 
 export function agentenRouten(
   app: FastifyInstance,
@@ -49,8 +50,10 @@ export function agentenRouten(
   });
 
   app.post('/api/aktionen/starten', async (req) => {
-    const b = z.object({ id: z.string(), eingaben: z.record(z.string(), z.string()).default({}) }).parse(req.body);
-    return agenten.aktionStarten(b.id, b.eingaben, 'klick');
+    const b = z.object({ id: z.string(), eingaben: z.record(z.string(), z.string()).default({}), anhaenge: z.array(z.string().max(1000)).max(20).default([]) }).parse(req.body);
+    // E258: Dateien/Chats aus der Zwischenablage gleich mitgeben (Vault-Pfade, geprüft)
+    const extra = pfadePruefen(vault, b.anhaenge);
+    return agenten.aktionStarten(b.id, b.eingaben, 'klick', extra.length ? { extraAnhaenge: extra } : undefined);
   });
 
   app.get('/api/chats', async (req) => {
@@ -67,10 +70,12 @@ export function agentenRouten(
       agenten.chatZeile(id); // 404 vor dem Speichern
       const e = await anhaengeEmpfangen(req, vault, (name, strom) => agenten.anhangSpeichern(id, name, strom));
       if (e.text.length > 100_000) throw new DorfFehler(400, 'Die Nachricht ist zu lang.');
-      return agenten.nachrichtSenden(id, e.text, 'klick', e.anhaenge);
+      return agenten.nachrichtSenden(id, e.text, 'klick', [...e.anhaenge, ...e.pfade]);
     }
-    const { text } = z.object({ text: z.string().max(100_000) }).parse(req.body);
-    return agenten.nachrichtSenden(id, text);
+    // E258: JSON mit Vault-Pfaden (aus der Zwischenablage) – jeder Pfad muss existieren
+    const b = z.object({ text: z.string().max(100_000), anhaenge: z.array(z.string().max(1000)).max(20).default([]) }).parse(req.body);
+    agenten.chatZeile(id);
+    return agenten.nachrichtSenden(id, b.text, 'klick', pfadePruefen(vault, b.anhaenge));
   });
   // E185: wartende Nachricht wieder herausnehmen
   app.delete('/api/chats/:id/wartend/:nr', async (req) => {
@@ -129,8 +134,15 @@ export function agentenRouten(
   app.post('/api/schreibtisch', async (req) => {
     let text = '';
     let anhaenge: string[] = [];
-    if (req.isMultipart()) ({ text, anhaenge } = await anhaengeEmpfangen(req, vault, (name, strom) => d.schreibtisch.anhangSpeichern(name, strom)));
-    else text = z.object({ text: z.string() }).parse(req.body).text;
+    if (req.isMultipart()) {
+      const e = await anhaengeEmpfangen(req, vault, (name, strom) => d.schreibtisch.anhangSpeichern(name, strom));
+      text = e.text;
+      anhaenge = [...e.anhaenge, ...e.pfade];
+    } else {
+      const b = z.object({ text: z.string(), anhaenge: z.array(z.string().max(1000)).max(20).default([]) }).parse(req.body);
+      text = b.text;
+      anhaenge = pfadePruefen(vault, b.anhaenge);
+    }
     const a = await d.schreibtisch.anlegen({ text, quelle: 'app', anhaenge });
     await d.buergermeister.starten(a.id, 'klick');
     return d.schreibtisch.holen(a.id);
@@ -155,6 +167,8 @@ export function agentenRouten(
 async function anhaengeEmpfangen(req: FastifyRequest, vault: VaultDienst, speichern: (name: string, strom: Readable) => Promise<string>) {
   let text = '';
   const anhaenge: string[] = [];
+  // E258: Vault-Pfade aus der Zwischenablage als Feld „pfad“ (mehrfach) – geprüft, nichts wird kopiert
+  const pfadeRoh: string[] = [];
   try {
     for await (const teil of req.parts({ limits: { fileSize: MAX_ANHANG_BYTES, files: 20 } })) {
       if (teil.type === 'file') {
@@ -166,11 +180,19 @@ async function anhaengeEmpfangen(req: FastifyRequest, vault: VaultDienst, speich
           throw e;
         }
       } else if (teil.fieldname === 'text') text = String(teil.value ?? '');
+      else if (teil.fieldname === 'pfad' && pfadeRoh.length < 20) pfadeRoh.push(String(teil.value ?? '').slice(0, 1000));
     }
   } catch (e) {
     for (const p of anhaenge) await vault.loeschen(p).catch(() => undefined);
     if ((e as { code?: string }).code === 'FST_FILES_LIMIT') throw new DorfFehler(413, 'Höchstens 20 Dateien auf einmal.');
     throw e;
   }
-  return { text, anhaenge };
+  let pfade: string[];
+  try {
+    pfade = pfadePruefen(vault, pfadeRoh);
+  } catch (e) {
+    for (const p of anhaenge) await vault.loeschen(p).catch(() => undefined);
+    throw e;
+  }
+  return { text, anhaenge, pfade };
 }

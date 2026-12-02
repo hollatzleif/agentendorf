@@ -36,6 +36,7 @@ Im Rechenraum-Image (`apps/rechenraum/Dockerfile`), unverändert, nur für Leifs
 | Paket | Zweck | Lizenz |
 |---|---|---|
 | pypdf 7.1.1 | PDF zusammenfügen, teilen, drehen, Formulare | BSD-3-Clause |
+| PyMuPDF 2.2 (E259) | Reader: PDF-Anmerkungen, Text ersetzen, Seiten drehen/löschen/umsortieren (Rechenraum, `pdf_aendern`) | AGPL-3.0 – das Agentendorf ist öffentlich und quelloffen, der Quelltext liegt im selben Repo (Bedingung der AGPL erfüllt) |
 | Ghostscript (Debian) | PDF verkleinern (`gs -dPDFSETTINGS=/ebook`) | AGPL-3.0 (unverändertes Programm, nur intern aufgerufen) |
 | Graphviz (Debian) | Diagramme aus DOT | EPL-1.0 |
 | segno 1.6.6 | QR-Codes | BSD-3-Clause |
