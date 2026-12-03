@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { appleAn } from './apple-hilfe';
 /** Nachtrag E258: im Apple-Look hing das Panel an der Glas-Kopfleiste (backdrop-filter macht sie zum Bezug für fixed) */
 test('Zwischenablage im Apple-Look: Panel über die ganze Höhe, auch im gescrollten Chat', async ({ page }, info) => {
+  test.setTimeout(60_000);
   await appleAn(page);
   await page.addInitScript(() => localStorage.setItem('dorf-ansicht', 'liste'));
   await page.goto('/');
@@ -17,8 +18,8 @@ test('Zwischenablage im Apple-Look: Panel über die ganze Höhe, auch im gescrol
   await page.getByRole('button', { name: 'Auf den Schreibtisch' }).click();
   // genau diesen Chat öffnen (oben steht sonst evtl. noch ein älterer)
   await page.locator('.chatliste li').filter({ hasText: kennung }).first().getByRole('link').first().click();
-  await expect(page.getByText(/Lauf 1: fertig/)).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'Diesen Chat in die Zwischenablage legen' }).click();
+  // der Lauf muss nicht fertig sein (in der CI steht er manchmal in der Warteschlange) – der Chat genügt
+  await page.getByRole('button', { name: 'Diesen Chat in die Zwischenablage legen' }).click({ timeout: 30_000 });
   await page.mouse.wheel(0, 2000);
   await page.getByTestId('ablage-knopf').click();
   await page.waitForTimeout(800);

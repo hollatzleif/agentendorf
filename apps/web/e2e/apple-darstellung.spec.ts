@@ -33,7 +33,8 @@ test('Apple: „Aus Ablage“ als runder Knopf neben „+“, Zahl am „Letzte 
   await page.getByLabel('Neue Aufgabe für den Bürgermeister').fill(kennung);
   await page.getByRole('button', { name: 'Auf den Schreibtisch' }).click();
   await page.locator('.chatliste li').filter({ hasText: kennung }).first().getByRole('link').first().click();
-  await expect(page.getByText(/Lauf 1: fertig/)).toBeVisible({ timeout: 30_000 });
+  // der Lauf muss nicht fertig sein (in der CI steht er manchmal in der Warteschlange) – die Eingabe genügt
+  await expect(page.getByTestId('aus-ablage').filter({ visible: true })).toBeVisible({ timeout: 30_000 });
 
   const eingabe = page.locator('.chat-eingabe').filter({ visible: true }).first();
   const plus = (await eingabe.locator('.anhang-knopf').first().boundingBox())!;
