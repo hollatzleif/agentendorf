@@ -142,6 +142,7 @@ const FEST = new Map(FESTE.map((b) => [b.id, b]));
 /** Sprünge wie vor E261 („g h“ …) – als Standard-Belegung erzeugter Befehle */
 export const STANDARD_DYNAMISCH: Record<string, string[]> = {
   'seite:/heute': ['G H'],
+  'seite:/wartet': ['G A'],
   'seite:/': ['G D'],
   'seite:/gebaeude/Marktplatz?reiter=todo': ['G T'],
   'seite:/gebaeude/Marktplatz?reiter=wochenplan': ['G W'],

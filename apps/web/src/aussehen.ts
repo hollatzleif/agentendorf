@@ -214,7 +214,7 @@ export function geraetAussehenSetzen(a: AussehenT | null) {
 export function aussehenMerken(a: AussehenT) {
   localStorage.setItem(SPEICHER, JSON.stringify(a));
   // Anzeigeart „Startseite“ wirkt über die bisherigen Gerät-Schalter
-  if (a.startseite === 'heute') localStorage.setItem('dorf-start', 'heute');
+  if (a.startseite === 'heute' || a.startseite === 'wartet') localStorage.setItem('dorf-start', a.startseite);
   else localStorage.removeItem('dorf-start');
   if (a.startseite === 'liste') localStorage.setItem('dorf-ansicht', 'liste');
   else if (a.startseite === 'dorf' && localStorage.getItem('dorf-ansicht') === 'liste') localStorage.setItem('dorf-ansicht', 'dorf');

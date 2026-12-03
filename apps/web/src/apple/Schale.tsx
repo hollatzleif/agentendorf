@@ -14,6 +14,7 @@ import { LetzteChats } from '../komponenten/LetzteChats';
 
 type Ziel = { href: string; text: string; symbol: SymbolName };
 
+const BIBLIOTHEK: Ziel[] = [{ href: '/bibliothek', text: 'Bibliothek', symbol: 'buch' }];
 const PLANEN: Ziel[] = [
   { href: '/planen', text: 'Woche planen', symbol: 'liste' },
   { href: '/abschluss', text: 'Tag abschließen', symbol: 'mond' },
@@ -38,7 +39,7 @@ import { AblageKnopf } from '../ablage/Ablage';
 const istRathaus = (pfad: string) => pfad === '/gebaeude/Rathaus';
 const istDorf = (pfad: string) => pfad === '/' || (pfad.startsWith('/gebaeude') && !istRathaus(pfad)) || pfad.startsWith('/chats') || pfad.startsWith('/codehaus') || pfad === '/atelier' || pfad === '/schriftprobe' || pfad.startsWith('/hafen/');
 
-export function AppleSchale({ pfad, freigaben, konflikte, live, children }: { pfad: string; freigaben: number; konflikte: number; live: string; children: ReactNode }) {
+export function AppleSchale({ pfad, freigaben, konflikte, live, wartet = 0, children }: { pfad: string; freigaben: number; konflikte: number; live: string; wartet?: number; children: ReactNode }) {
   const gebaeude = useQuery({ queryKey: ['gebaeude'], queryFn: () => api<Gebaeude[]>('/api/gebaeude') });
   const [scroll, setScroll] = useState(0);
   const [mehr, setMehr] = useState(false);
@@ -52,7 +53,7 @@ export function AppleSchale({ pfad, freigaben, konflikte, live, children }: { pf
   useEffect(() => setMehr(false), [pfad]);
   const dunkel = document.documentElement.dataset.dunkel === 'ja';
   const titel = seitenTitel(pfad, gebaeude.data);
-  const imMehr = [...PLANEN, ...WERKZEUGE, ...SYSTEM].some((z) => z.href === pfad) && !istDorf(pfad);
+  const imMehr = [...BIBLIOTHEK, ...PLANEN, ...WERKZEUGE, ...SYSTEM].some((z) => z.href === pfad) && !istDorf(pfad);
 
   const link = (z: Ziel, extra?: ReactNode, aktiv = pfad === z.href) => (
     <a key={z.href} href={z.href} onClick={linkKlick} className={aktiv ? 'aktiv' : ''} aria-current={aktiv ? 'page' : undefined}>
@@ -77,6 +78,7 @@ export function AppleSchale({ pfad, freigaben, konflikte, live, children }: { pf
           </button>
           <nav aria-label="Navigation">
             {link({ href: '/', text: 'Dorf', symbol: 'haus' }, undefined, istDorf(pfad) && !(gebaeude.data ?? []).some((g) => pfad === `/gebaeude/${encodeURIComponent(g.id)}`))}
+            {link({ href: '/wartet', text: 'Wartet auf dich', symbol: 'glocke' }, wartet > 0 ? <span className="a-nav-zahl" data-testid="nav-wartet-apple">{wartet}</span> : undefined)}
             {link({ href: '/heute', text: 'Heute', symbol: 'kalender' })}
             {link({ href: '/gebaeude/Rathaus', text: 'Rathaus', symbol: 'rathaus' }, freigaben > 0 ? <span className="a-nav-zahl rot" title="Freigaben warten auf dich">{freigaben}</span> : undefined, istRathaus(pfad))}
             {link({ href: '/bibliothek', text: 'Bibliothek', symbol: 'buch' })}
@@ -154,7 +156,7 @@ export function AppleSchale({ pfad, freigaben, konflikte, live, children }: { pf
         <Tab href="/" text="Dorf" symbol="haus" aktiv={istDorf(pfad)} />
         <Tab href="/heute" text="Heute" symbol="kalender" aktiv={pfad === '/heute'} />
         <Tab href="/gebaeude/Rathaus" text="Rathaus" symbol="rathaus" aktiv={istRathaus(pfad)} zahl={freigaben} />
-        <Tab href="/bibliothek" text="Bibliothek" symbol="buch" aktiv={pfad === '/bibliothek'} />
+        <Tab href="/wartet" text="Wartet" symbol="glocke" aktiv={pfad === '/wartet'} zahl={wartet} />
         <button type="button" className={`a-tab${imMehr || mehr ? ' aktiv' : ''}`} onClick={() => setMehr(true)} aria-haspopup="dialog" aria-expanded={mehr}>
           <Symbol name="mehr" />
           <span>Mehr</span>
@@ -164,6 +166,7 @@ export function AppleSchale({ pfad, freigaben, konflikte, live, children }: { pf
 
       {mehr && (
         <Sheet titel="Mehr" onSchliessen={() => setMehr(false)}>
+          <MehrListe titel="Wissen" ziele={BIBLIOTHEK} pfad={pfad} />
           <MehrListe titel="Planen" ziele={PLANEN} pfad={pfad} />
           <section className="a-abschnitt" aria-label="Gebäude">
             <h3 className="a-abschnitt-titel">Gebäude</h3>

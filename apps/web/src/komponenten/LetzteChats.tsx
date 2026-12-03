@@ -66,8 +66,12 @@ export function LetzteChats({ variante, kinder }: { variante: 'dorf' | 'apple'; 
         von: c.treffer ? 'agent' : (c.von ?? 'agent'),
         vorschau: c.treffer ? `🔎 ${c.treffer}` : (c.vorschau ?? ''),
         ...(c.status ? { status: c.status } : {}),
+        ...(c.ungelesen ? { ungelesen: true } : {}),
       }))
     : (q.data ?? []);
+  // E264: Zahl ungelesener Chats am Knopf
+  const ungelesen = useQuery({ queryKey: ['chats', 'ungelesen'], queryFn: () => api<{ gesamt: number }>('/api/chats/ungelesen'), staleTime: 15_000 });
+  const nu = ungelesen.data?.gesamt ?? 0;
   const laedt = offenUndSuche(such) ? treffer.isLoading : q.isLoading;
   return (
     <div className={`letzte-chats letzte-chats-${variante}`} ref={box} onMouseEnter={hover ? oeffnen : undefined} onMouseLeave={hover ? spaeterZu : undefined} data-testid="letzte-chats">
@@ -82,6 +86,11 @@ export function LetzteChats({ variante, kinder }: { variante: 'dorf' | 'apple'; 
         onFocus={hover ? oeffnen : undefined}
       >
         {kinder}
+        {nu > 0 && (
+          <span className="ungelesen-zahl" data-testid="ungelesen-zahl" aria-label={`${nu} ungelesen`}>
+            {nu}
+          </span>
+        )}
       </button>
       {offen && (
         <div className="letzte-chats-liste" role="menu" aria-label="Letzte Chats" onMouseEnter={oeffnen}>
@@ -110,7 +119,7 @@ export function LetzteChats({ variante, kinder }: { variante: 'dorf' | 'apple'; 
                 key={c.id}
                 type="button"
                 role="menuitem"
-                className="letzte-chats-eintrag"
+                className={`letzte-chats-eintrag${c.ungelesen ? ' ungelesen' : ''}`}
                 data-testid="letzter-chat"
                 onClick={() => {
                   setOffen(false);
@@ -124,7 +133,10 @@ export function LetzteChats({ variante, kinder }: { variante: 'dorf' | 'apple'; 
                     {c.status === 'laeuft' || c.status === 'wartend' ? ` · ${laufStatusText(c.status)}` : ''}
                   </span>
                 </span>
-                <span className="letzte-chats-titel">{c.titel}</span>
+                <span className="letzte-chats-titel">
+                  {c.ungelesen && <span className="ungelesen-punkt" title="Neue Antwort" />}
+                  {c.titel}
+                </span>
                 <span className="letzte-chats-vorschau leise">
                   {c.von === 'nutzer' ? 'Du: ' : ''}
                   {c.vorschau}

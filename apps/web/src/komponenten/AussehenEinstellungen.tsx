@@ -61,7 +61,7 @@ const TEXTE: Record<string, string> = {
   mitlaufend: 'Läuft mit', fest: 'Bleibt oben',
   gelb: 'Gelb', akzent: 'Akzentfarbe',
   fett: 'Fett', extra: 'Extra fett',
-  dorf: '3D-Dorf', liste: 'Dorf als Liste', heute: '„Heute“',
+  dorf: '3D-Dorf', liste: 'Dorf als Liste', heute: '„Heute“', wartet: '„Wartet auf dich“',
   system: 'Wie das Gerät', nachts: 'Nachts (20–7 Uhr)',
   kraeftig: 'Kräftig', pastell: 'Pastell', standard: 'Standard',
   oben: 'Oben', unten: 'Unten (Handy)', eng: 'Eng', weit: 'Weit', tafel: 'Tafel', glas: 'Glas',

@@ -32,6 +32,7 @@ export function ChatSeite({ id, eingebettet }: { id: string; eingebettet?: boole
   const aktiv = chat.data?.laeufe.find((l) => ['wartend', 'laeuft', 'wartet_freigabe'].includes(l.status));
   const live = useLiveText(aktiv?.status === 'laeuft' ? aktiv.id : undefined);
   const apple = useDesign() === 'apple';
+  useGelesen(id, chat.data);
 
   useEffect(() => {
     unten.current?.scrollIntoView({ block: 'end' });
@@ -121,7 +122,7 @@ export function ChatSeite({ id, eingebettet }: { id: string; eingebettet?: boole
           <a href={`/gebaeude/${encodeURIComponent(c.gebaeude)}?reiter=chats`} onClick={linkKlick} className="zurueck">
             {apple ? <Chevron richtung="links" /> : '←'} {c.gebaeude}
           </a>
-          <h1>{c.titel}</h1>
+          <ChatKopf c={c} />
         </>
       )}
       {c.elternChatId && (
@@ -363,4 +364,85 @@ function ChatBefehle({ id, bereich }: { id: string; bereich: React.RefObject<HTM
     return () => window.removeEventListener('dorf:befehl', f);
   }, [aktiv, id, bereich]);
   return null;
+}
+
+/** E264: gesehen = gelesen – solange der Chat im aktiven Tab sichtbar ist, auch für Antworten, die gerade erst ankommen */
+function useGelesen(id: string, c: ChatDetail | undefined) {
+  const tabAktiv = useTabAktiv();
+  const ungelesen = !!c?.ungelesen;
+  useEffect(() => {
+    if (!ungelesen || !tabAktiv) return;
+    const melden = () => {
+      if (document.visibilityState === 'visible') void api(`/api/chats/${id}/gelesen`, { body: {} }).catch(() => undefined);
+    };
+    melden();
+    document.addEventListener('visibilitychange', melden);
+    return () => document.removeEventListener('visibilitychange', melden);
+  }, [id, ungelesen, tabAktiv, c?.nachrichten.length]);
+}
+
+/** E264: Titel umbenennen, anheften, archivieren */
+function ChatKopf({ c }: { c: ChatDetail }) {
+  const qc = useQueryClient();
+  const [bearbeiten, setBearbeiten] = useState(false);
+  const [titel, setTitel] = useState(c.titel);
+  const [fehler, setFehler] = useState('');
+  const aendern = async (b: { titel?: string; angeheftet?: boolean; archiviert?: boolean }) => {
+    setFehler('');
+    try {
+      await api(`/api/chats/${c.id}`, { methode: 'PATCH', body: b });
+      await qc.invalidateQueries({ queryKey: ['chat', c.id] });
+      await qc.invalidateQueries({ queryKey: ['chats'] });
+      setBearbeiten(false);
+    } catch (e) {
+      setFehler(e instanceof ApiFehler ? e.message : String(e));
+    }
+  };
+  if (bearbeiten)
+    return (
+      <form
+        className="chat-titel-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void aendern({ titel });
+        }}
+      >
+        <input value={titel} onChange={(e) => setTitel(e.target.value)} maxLength={200} aria-label="Neuer Titel" autoFocus onKeyDown={(e) => e.key === 'Escape' && setBearbeiten(false)} />
+        <button type="submit">Speichern</button>
+        <button type="button" className="leise" onClick={() => setBearbeiten(false)}>
+          Abbrechen
+        </button>
+        {fehler && <span className="fehler">{fehler}</span>}
+      </form>
+    );
+  return (
+    <div className="chat-titel">
+      <h1>
+        {c.angeheftet && <span title="Angeheftet">📌 </span>}
+        {c.titel}
+      </h1>
+      <span className="chat-titel-knoepfe">
+        <button
+          type="button"
+          className="klein"
+          onClick={() => {
+            setTitel(c.titel);
+            setBearbeiten(true);
+          }}
+          title="Umbenennen"
+          aria-label="Umbenennen"
+        >
+          ✏️
+        </button>
+        <button type="button" className="klein" onClick={() => void aendern({ angeheftet: !c.angeheftet })} title={c.angeheftet ? 'Nicht mehr anheften' : 'Anheften (steht immer oben)'} aria-label={c.angeheftet ? 'Lösen' : 'Anheften'} aria-pressed={!!c.angeheftet}>
+          📌
+        </button>
+        <button type="button" className="klein" onClick={() => void aendern({ archiviert: !c.archiviert })} title={c.archiviert ? 'Aus dem Archiv holen' : 'Archivieren (verschwindet aus den Listen, eine neue Nachricht holt ihn zurück)'} aria-label={c.archiviert ? 'Aus dem Archiv holen' : 'Archivieren'}>
+          {c.archiviert ? '📤' : '🗄️'}
+        </button>
+      </span>
+      {c.archiviert && <span className="abzeichen">archiviert</span>}
+      {fehler && <span className="fehler">{fehler}</span>}
+    </div>
+  );
 }

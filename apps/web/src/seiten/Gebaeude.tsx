@@ -127,6 +127,9 @@ export function GebaeudeInhalt({ id, reiter, reiterWaehlen, kompakt }: { id: str
     enabled: reiter === 'uebersicht',
   });
 
+  // E264: ungelesene Chats dieses Gebäudes am Reiter „Chats“
+  const ungelesen = useQuery({ queryKey: ['chats', 'ungelesen'], queryFn: () => api<{ gesamt: number; jeGebaeude: Record<string, number> }>('/api/chats/ungelesen'), staleTime: 15_000 });
+  const nu = ungelesen.data?.jeGebaeude[id] ?? 0;
   if (liste.isPending) return <p>Lade …</p>;
   if (!g) return <p className="karte">Gebäude „{id}“ gibt es nicht (mehr).</p>;
   const alle = reiterFuer(id);
@@ -147,6 +150,7 @@ export function GebaeudeInhalt({ id, reiter, reiterWaehlen, kompakt }: { id: str
         {alle.map(([k, t]) => (
           <button key={k} className={reiter === k ? 'aktiv' : ''} onClick={() => reiterWaehlen(k)}>
             {t}
+            {k === 'chats' && nu > 0 && <span className="ungelesen-zahl" aria-label={`${nu} ungelesen`}>{nu}</span>}
           </button>
         ))}
       </div>

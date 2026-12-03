@@ -374,6 +374,10 @@ export interface ChatInfo {
   von?: 'nutzer' | 'agent';
   /** E263: bei einer Suche die passende Stelle aus einer Nachricht (wenn der Titel nicht schon passt) */
   treffer?: string;
+  /** E264: ein Modell hat geantwortet, seit Leif zuletzt hineingesehen hat */
+  ungelesen?: boolean;
+  angeheftet?: boolean;
+  archiviert?: boolean;
 }
 
 export interface ChatNachricht {
@@ -400,6 +404,7 @@ export interface LetzterChat {
   /** Anfang der letzten Nachricht (ohne Arbeitsanweisung) */
   vorschau: string;
   status?: LaufStatus;
+  ungelesen?: boolean;
 }
 
 export interface ChatDetail extends ChatInfo {
@@ -1162,3 +1167,14 @@ export interface ReaderInfo {
   rechenraum: boolean;
 }
 export * from './apps.js';
+
+/** E265: „Wartet auf dich“ – alles, was eine Entscheidung oder einen Blick von Leif braucht; Erledigtes verschwindet */
+export interface WartetAuf {
+  gesamt: number;
+  freigaben: { id: string; titel: string; art: string; gebaeude: string; erstellt: string; chatId?: string }[];
+  rueckfragen: { id: string; chatId: string; chatTitel: string; gebaeude: string; frage: string; optionen: string[]; erstellt: string }[];
+  /** Chats mit neuer Antwort oder fehlgeschlagenem Lauf seit Leifs letztem Blick */
+  ergebnisse: { chatId: string; titel: string; gebaeude: string; vorschau: string; zeit: string; fehler?: true }[];
+  /** offene To-dos, die heute fällig oder überfällig sind (inkl. Nachfass-Tag bei „wartet auf“) */
+  faellig: { pfad: string; version: string; titel: string; faellig: string; ueberfaellig: boolean; wichtig?: boolean; wartet?: string }[];
+}

@@ -59,6 +59,9 @@ interface ChatZeile {
   plan_id: string | null;
   erstellt: number;
   geaendert: number;
+  gelesen: number | null;
+  angeheftet: number;
+  archiviert: number;
 }
 interface LaufZeile {
   id: string;
@@ -449,6 +452,11 @@ Erledige genau diesen Auftrag. Lege Ergebnisse als Notiz in ${o.gebaeude}/ ab un
     // E190: nur Dateien, kein Text → der Agent soll sie sich ansehen
     const text = textRoh.trim() ? textRoh : `Ich habe dir ${anhaenge.length === 1 ? 'eine Datei' : `${anhaenge.length} Dateien`} angehängt – schau sie dir an.`;
     const anhaengeJson = JSON.stringify(anhaenge);
+    if (ausloeser === 'klick') {
+      // E264: Leif schreibt → der Chat ist gelesen und kommt aus dem Archiv; eine offene Rückfrage gilt als beantwortet
+      this.db.prepare('UPDATE chats SET gelesen = ?, archiviert = 0 WHERE id = ?').run(this.uhr.jetzt(), chatId);
+      this.db.prepare('UPDATE rueckfragen SET antwort = ? WHERE chat_id = ? AND antwort IS NULL').run(text.slice(0, 500), chatId);
+    }
     const offen = this.offenerLauf(chatId);
     // Auch einreihen, wenn noch Älteres wartet (der Lauf ist gerade zu Ende, die Schlange aber noch nicht übergeben) –
     // sonst käme die neue Nachricht vor den älteren dran (Review zu E185).
@@ -917,7 +925,7 @@ Erledige genau diesen Auftrag. Lege Ergebnisse als Notiz in ${o.gebaeude}/ ab un
    * ein alter Chat mit neuer Nachricht steht wieder oben). Suche: jedes Wort muss im Titel oder in einer Nachricht von Leif
    * bzw. einem Modell stehen; `treffer` zeigt die Stelle der jüngsten passenden Nachricht.
    */
-  chatListe(f: { gebaeude?: string; q?: string } = {}): ChatInfo[] {
+  chatListe(f: { gebaeude?: string; q?: string; archiv?: boolean } = {}): ChatInfo[] {
     const woerter = (f.q ?? '').trim().split(/\s+/).filter(Boolean).slice(0, 6);
     const muster = woerter.map((w) => `%${w.replace(/[\\%_]/g, (x) => `\\${x}`)}%`);
     const wo = muster.map(
@@ -929,10 +937,13 @@ Erledige genau diesen Auftrag. Lege Ergebnisse als Notiz in ${o.gebaeude}/ ab un
            (SELECT n.rolle || char(1) || n.text FROM nachrichten n WHERE n.chat_id = c.id AND n.rolle IN ('nutzer', 'agent') AND TRIM(n.text) != ''
               ORDER BY n.id DESC LIMIT 1) AS letzte,
            (SELECT MIN(n.id) FROM nachrichten n WHERE n.chat_id = c.id AND n.rolle = 'nutzer') AS erste_id,
-           (SELECT n.id FROM nachrichten n WHERE n.chat_id = c.id AND n.rolle IN ('nutzer', 'agent') AND TRIM(n.text) != '' ORDER BY n.id DESC LIMIT 1) AS letzte_id
-         FROM chats c WHERE (? IS NULL OR c.gebaeude = ?) ${wo.map((x) => `AND ${x}`).join(' ')} ORDER BY c.geaendert DESC, c.erstellt DESC LIMIT 300`,
+           (SELECT n.id FROM nachrichten n WHERE n.chat_id = c.id AND n.rolle IN ('nutzer', 'agent') AND TRIM(n.text) != '' ORDER BY n.id DESC LIMIT 1) AS letzte_id,
+           ${UNGELESEN_SQL} AS ungelesen
+         FROM chats c WHERE (? IS NULL OR c.gebaeude = ?) ${woerter.length && !f.archiv ? '' : `AND c.archiviert = ${f.archiv ? 1 : 0}`} ${wo.map((x) => `AND ${x}`).join(' ')}
+         ORDER BY c.angeheftet DESC, c.geaendert DESC, c.erstellt DESC LIMIT 300`,
       )
       .all(f.gebaeude ?? null, f.gebaeude ?? null, ...muster.flatMap((m) => [m, m])) as (ChatZeile & {
+      ungelesen: number;
       lauf_status: LaufStatus | null;
       letzte: string | null;
       erste_id: number | null;
@@ -943,6 +954,7 @@ Erledige genau diesen Auftrag. Lege Ergebnisse als Notiz in ${o.gebaeude}/ ab un
     );
     return rows.map((c) => {
       const info = this.chatInfo(c, c.lauf_status ?? undefined);
+      if (c.ungelesen) info.ungelesen = true;
       const [rolle, ...rest] = (c.letzte ?? '').split('\u0001');
       let text = rest.join('\u0001');
       if (c.letzte_id != null && c.letzte_id === c.erste_id) text = auftragAnzeige(c) ?? text;
@@ -976,7 +988,81 @@ Erledige genau diesen Auftrag. Lege Ergebnisse als Notiz in ${o.gebaeude}/ ab un
       schreibtischId: c.schreibtisch_id ?? undefined,
       elternChatId: c.eltern_chat_id ?? undefined,
       planId: c.plan_id ?? undefined,
+      ...(c.angeheftet ? { angeheftet: true } : {}),
+      ...(c.archiviert ? { archiviert: true } : {}),
     };
+  }
+
+  /** E264: Leif hat den Chat gesehen */
+  chatGelesen(id: string) {
+    const c = this.chatZeile(id);
+    this.db.prepare('UPDATE chats SET gelesen = ? WHERE id = ?').run(this.uhr.jetzt(), id);
+    this.hub.senden({ typ: 'chat.geaendert', chatId: id, gebaeude: c.gebaeude });
+  }
+
+  /** E264: alle (bzw. alle eines Gebäudes) als gelesen markieren */
+  alleGelesen(gebaeude?: string) {
+    const r = this.db.prepare('UPDATE chats AS c SET gelesen = ? WHERE (? IS NULL OR c.gebaeude = ?) AND ' + UNGELESEN_SQL).run(this.uhr.jetzt(), gebaeude ?? null, gebaeude ?? null);
+    if (r.changes) this.hub.senden({ typ: 'chat.geaendert', chatId: '', gebaeude: gebaeude ?? '' });
+    return { anzahl: r.changes };
+  }
+
+  /** E264: umbenennen, anheften, archivieren */
+  chatAendern(id: string, b: { titel?: string; angeheftet?: boolean; archiviert?: boolean }) {
+    const c = this.chatZeile(id);
+    const titel = b.titel?.replace(/\s+/g, ' ').trim();
+    if (b.titel !== undefined && !titel) throw new DorfFehler(400, 'Der Titel ist leer.');
+    this.db
+      .prepare('UPDATE chats SET titel = COALESCE(?, titel), angeheftet = COALESCE(?, angeheftet), archiviert = COALESCE(?, archiviert) WHERE id = ?')
+      .run(titel?.slice(0, 200) ?? null, b.angeheftet === undefined ? null : Number(b.angeheftet), b.archiviert === undefined ? null : Number(b.archiviert), id);
+    // archivieren = auch gelesen (sonst zählte er unsichtbar weiter)
+    if (b.archiviert) this.db.prepare('UPDATE chats SET gelesen = ?, angeheftet = 0 WHERE id = ?').run(this.uhr.jetzt(), id);
+    this.hub.senden({ typ: 'chat.geaendert', chatId: id, gebaeude: c.gebaeude });
+    return this.chatInfo(this.chatZeile(id));
+  }
+
+  /** E265: Chats mit neuer Antwort oder fehlgeschlagenem Lauf seit Leifs letztem Blick (für „Wartet auf dich“) */
+  ergebnisseNeu(anzahl = 30): { chatId: string; titel: string; gebaeude: string; vorschau: string; zeit: string; fehler?: true }[] {
+    const z = this.db
+      .prepare(
+        `SELECT c.*, ${UNGELESEN_SQL} AS ungelesen,
+           EXISTS (SELECT 1 FROM laeufe l WHERE l.chat_id = c.id AND l.ausloeser = 'klick' AND l.status = 'fehler' AND COALESCE(l.ende, l.erstellt) > COALESCE(c.gelesen, 0)) AS fehler,
+           (SELECT n.text FROM nachrichten n WHERE n.chat_id = c.id AND n.rolle IN ('agent', 'hinweis') AND TRIM(n.text) != '' ORDER BY n.id DESC LIMIT 1) AS letzte
+         FROM chats c WHERE c.archiviert = 0 AND COALESCE(c.rolle, '') != 'system'
+           AND (${UNGELESEN_SQL} OR EXISTS (SELECT 1 FROM laeufe l WHERE l.chat_id = c.id AND l.ausloeser = 'klick' AND l.status = 'fehler' AND COALESCE(l.ende, l.erstellt) > COALESCE(c.gelesen, 0)))
+         ORDER BY c.geaendert DESC LIMIT ?`,
+      )
+      .all(anzahl) as (ChatZeile & { ungelesen: number; fehler: number; letzte: string | null })[];
+    return z.map((c) => {
+      let text = c.letzte ?? '';
+      const zf = /^##\s*Zusammenfassung\s*$/m.exec(text);
+      if (zf && zf.index > 0) text = text.slice(0, zf.index);
+      return {
+        chatId: c.id,
+        titel: c.titel,
+        gebaeude: c.gebaeude,
+        vorschau: text.replace(/\s+/g, ' ').trim().slice(0, 160),
+        zeit: iso(c.geaendert)!,
+        ...(c.fehler ? { fehler: true as const } : {}),
+      };
+    });
+  }
+
+  /** E265: offene Rückfragen (noch keine Antwort, höchstens 14 Tage alt) */
+  rueckfragenOffen(): { id: string; chatId: string; chatTitel: string; gebaeude: string; frage: string; optionen: string[]; erstellt: string }[] {
+    const z = this.db
+      .prepare(
+        `SELECT r.id, r.chat_id, r.frage, r.optionen_json, r.erstellt, c.titel, c.gebaeude FROM rueckfragen r JOIN chats c ON c.id = r.chat_id
+         WHERE r.antwort IS NULL AND r.erstellt >= ? ORDER BY r.erstellt DESC LIMIT 20`,
+      )
+      .all(this.uhr.jetzt() - 14 * 86_400_000) as { id: string; chat_id: string; frage: string; optionen_json: string; erstellt: number; titel: string; gebaeude: string }[];
+    return z.map((r) => ({ id: r.id, chatId: r.chat_id, chatTitel: r.titel, gebaeude: r.gebaeude, frage: r.frage, optionen: JSON.parse(r.optionen_json) as string[], erstellt: iso(r.erstellt)! }));
+  }
+
+  /** E264: ungelesene Chats je Gebäude */
+  ungelesen(): { gesamt: number; jeGebaeude: Record<string, number> } {
+    const z = this.db.prepare(`SELECT gebaeude, COUNT(*) AS n FROM chats c WHERE ${UNGELESEN_SQL} GROUP BY gebaeude`).all() as { gebaeude: string; n: number }[];
+    return { gesamt: z.reduce((a, x) => a + x.n, 0), jeGebaeude: Object.fromEntries(z.map((x) => [x.gebaeude, x.n])) };
   }
 
   chatDetail(id: string): ChatDetail {
@@ -1019,13 +1105,14 @@ Erledige genau diesen Auftrag. Lege Ergebnisse als Notiz in ${o.gebaeude}/ ab un
            (SELECT n.rolle || char(1) || n.text FROM nachrichten n WHERE n.chat_id = c.id AND n.rolle IN ('nutzer', 'agent') AND TRIM(n.text) != ''
               ORDER BY n.id DESC LIMIT 1) AS letzte,
            (SELECT MIN(n.id) FROM nachrichten n WHERE n.chat_id = c.id AND n.rolle = 'nutzer') AS erste_id,
-           (SELECT n.id FROM nachrichten n WHERE n.chat_id = c.id AND n.rolle IN ('nutzer', 'agent') AND TRIM(n.text) != '' ORDER BY n.id DESC LIMIT 1) AS letzte_id
+           (SELECT n.id FROM nachrichten n WHERE n.chat_id = c.id AND n.rolle IN ('nutzer', 'agent') AND TRIM(n.text) != '' ORDER BY n.id DESC LIMIT 1) AS letzte_id,
+           ${UNGELESEN_SQL} AS ungelesen
          FROM chats c
          JOIN (SELECT chat_id, MAX(erstellt) AS zuletzt FROM nachrichten WHERE rolle IN ('nutzer', 'agent') AND TRIM(text) != '' GROUP BY chat_id) m ON m.chat_id = c.id
-         WHERE COALESCE(c.rolle, '') != 'system'
+         WHERE COALESCE(c.rolle, '') != 'system' AND c.archiviert = 0
          ORDER BY m.zuletzt DESC LIMIT ?`,
       )
-      .all(Math.max(1, Math.min(20, anzahl))) as (ChatZeile & { zuletzt: number; lauf_status: LaufStatus | null; letzte: string | null; erste_id: number | null; letzte_id: number | null })[];
+      .all(Math.max(1, Math.min(20, anzahl))) as (ChatZeile & { ungelesen: number; zuletzt: number; lauf_status: LaufStatus | null; letzte: string | null; erste_id: number | null; letzte_id: number | null })[];
     return zeilen.map((c) => {
       const [rolle, ...rest] = (c.letzte ?? 'agent\u0001').split('\u0001');
       let text = rest.join('\u0001');
@@ -1042,6 +1129,7 @@ Erledige genau diesen Auftrag. Lege Ergebnisse als Notiz in ${o.gebaeude}/ ab un
         von: rolle === 'nutzer' ? 'nutzer' : 'agent',
         vorschau: text.replace(/\s+/g, ' ').trim().slice(0, 140),
         ...(c.lauf_status ? { status: c.lauf_status } : {}),
+        ...(c.ungelesen ? { ungelesen: true } : {}),
       };
     });
   }
@@ -1050,6 +1138,14 @@ Erledige genau diesen Auftrag. Lege Ergebnisse als Notiz in ${o.gebaeude}/ ab un
     return (this.db.prepare("SELECT * FROM laeufe WHERE status IN ('wartet_freigabe', 'wartend', 'laeuft') ORDER BY erstellt").all() as LaufZeile[]).map(laufInfo);
   }
 }
+
+/**
+ * E264: ungelesen = ein Modell hat nach Leifs letztem Blick geantwortet – nur in Chats, die Leif selbst angestoßen oder
+ * fortgesetzt hat (Auslöser klick), nie in System-Chats; Rundgänge und Helfer erzeugen keine Ungelesen-Flut.
+ */
+const UNGELESEN_SQL = `(COALESCE(c.rolle, '') != 'system'
+  AND EXISTS (SELECT 1 FROM laeufe l WHERE l.chat_id = c.id AND l.ausloeser = 'klick')
+  AND EXISTS (SELECT 1 FROM nachrichten n WHERE n.chat_id = c.id AND n.rolle = 'agent' AND TRIM(n.text) != '' AND n.erstellt > COALESCE(c.gelesen, 0)))`;
 
 /** E263: Ausschnitt um das erste Vorkommen von `wort` (für die Trefferanzeige der Chat-Suche) */
 export function trefferStelle(text: string, wort: string, breite = 60): string {

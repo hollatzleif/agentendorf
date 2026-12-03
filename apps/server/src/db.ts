@@ -425,6 +425,16 @@ const MIGRATIONEN: string[] = [
   );
   CREATE INDEX app_taten_zeit ON app_taten (zeit);
   `,
+  // 30: E264 – zuletzt gelesen (ungelesen = Antwort eines Modells danach), angeheftet, archiviert; bestehende Chats gelten als gelesen.
+  // E267 – Nutzung der App je Tag (Gebäude/Reiter/Seite, nur Zähler) für „Aufräumen“
+  `
+  ALTER TABLE chats ADD COLUMN gelesen INTEGER;
+  ALTER TABLE chats ADD COLUMN angeheftet INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE chats ADD COLUMN archiviert INTEGER NOT NULL DEFAULT 0;
+  UPDATE chats SET gelesen = geaendert;
+  CREATE INDEX nachrichten_chat_rolle ON nachrichten (chat_id, rolle, erstellt);
+  CREATE TABLE nutzung (tag TEXT NOT NULL, schluessel TEXT NOT NULL, anzahl INTEGER NOT NULL, PRIMARY KEY (tag, schluessel));
+  `,
 ];
 
 export function dbOeffnen(datei: string): DB {

@@ -13,6 +13,7 @@ export const SEITEN: [string, string, string][] = [
   ['📝', 'Notizen', '/gebaeude/Rathaus?reiter=notizen'],
   ['🎓', 'Noten & ECTS', '/gebaeude/Uni?reiter=noten'],
   ['📋', 'Heute (Mein Tag)', '/heute'],
+  ['🔔', 'Wartet auf dich', '/wartet'],
   ['🍅', 'Fokus-Vollbild', '/fokus'],
   ['🗓️', 'Woche planen (Sonntags-Ritual)', '/planen'],
   ['🌙', 'Tag abschließen (Abend-Ritual)', '/abschluss'],

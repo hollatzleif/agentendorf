@@ -59,6 +59,7 @@ export function useLiveVerbindung(qc: QueryClient, aktiv: boolean) {
             void qc.invalidateQueries({ queryKey: ['baum'] });
             void qc.invalidateQueries({ queryKey: ['datei', e.pfad] });
             void qc.invalidateQueries({ queryKey: ['suche'] });
+            if (e.pfad.startsWith('Marktplatz/todos/')) void qc.invalidateQueries({ queryKey: ['wartet'] });
             if (/^(Marktplatz\/todos|Einkaufsladen\/(liste|wunschliste)|Corpshaus\/aufgaben)\//.test(e.pfad)) void qc.invalidateQueries({ queryKey: ['liste'] });
             break;
           case 'kalender.geaendert':
@@ -88,6 +89,7 @@ export function useLiveVerbindung(qc: QueryClient, aktiv: boolean) {
             break;
           case 'todos.geaendert':
             void qc.invalidateQueries({ queryKey: e.liste ? ['liste', e.liste] : ['liste'] });
+            void qc.invalidateQueries({ queryKey: ['wartet'] });
             break;
           case 'gebaeude.geaendert':
             void qc.invalidateQueries({ queryKey: ['gebaeude'] });
@@ -109,6 +111,7 @@ export function useLiveVerbindung(qc: QueryClient, aktiv: boolean) {
             void qc.invalidateQueries({ queryKey: ['chat', e.chatId] });
             void qc.invalidateQueries({ queryKey: ['chats'] });
             void qc.invalidateQueries({ queryKey: ['laeufe-aktiv'] });
+            void qc.invalidateQueries({ queryKey: ['wartet'] });
             if (e.status !== 'laeuft') liveTextLeeren(e.laufId);
             break;
           case 'lauf.text':
@@ -117,10 +120,12 @@ export function useLiveVerbindung(qc: QueryClient, aktiv: boolean) {
           case 'chat.geaendert':
             void qc.invalidateQueries({ queryKey: ['chat', e.chatId] });
             void qc.invalidateQueries({ queryKey: ['chats'] });
+            void qc.invalidateQueries({ queryKey: ['wartet'] });
             break;
           case 'freigaben.geaendert':
             void qc.invalidateQueries({ queryKey: ['dorf-status'] });
             void qc.invalidateQueries({ queryKey: ['freigaben'] });
+            void qc.invalidateQueries({ queryKey: ['wartet'] });
             break;
           case 'verbrauch.geaendert':
             void qc.invalidateQueries({ queryKey: ['dorf-status'] });

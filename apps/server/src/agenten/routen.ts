@@ -57,8 +57,22 @@ export function agentenRouten(
   });
 
   app.get('/api/chats', async (req) => {
-    const q = z.object({ gebaeude: z.string().optional(), q: z.string().max(100).optional() }).parse(req.query);
-    return agenten.chatListe(q);
+    const q = z
+      .object({ gebaeude: z.string().optional(), q: z.string().max(100).optional(), archiv: z.enum(['1', 'true']).optional() })
+      .parse(req.query);
+    return agenten.chatListe({ gebaeude: q.gebaeude, q: q.q, archiv: !!q.archiv });
+  });
+  // E264: ungelesen, gelesen markieren, umbenennen/anheften/archivieren
+  app.get('/api/chats/ungelesen', async () => agenten.ungelesen());
+  app.post('/api/chats/alle-gelesen', async (req) => agenten.alleGelesen(z.object({ gebaeude: z.string().max(100).optional() }).parse(req.body ?? {}).gebaeude));
+  app.post('/api/chats/:id/gelesen', async (req) => {
+    agenten.chatGelesen(z.object({ id: z.string() }).parse(req.params).id);
+    return { ok: true };
+  });
+  app.patch('/api/chats/:id', async (req) => {
+    const { id } = z.object({ id: z.string() }).parse(req.params);
+    const b = z.object({ titel: z.string().max(200).optional(), angeheftet: z.boolean().optional(), archiviert: z.boolean().optional() }).strict().parse(req.body);
+    return agenten.chatAendern(id, b);
   });
   // E245: Kopfleiste „Letzte Chats“
   app.get('/api/chats/letzte', async (req) => agenten.letzteChats(z.object({ anzahl: z.coerce.number().int().min(1).max(20).default(5) }).parse(req.query).anzahl));
@@ -89,6 +103,12 @@ export function agentenRouten(
   });
   app.get('/api/laeufe/aktiv', async () => agenten.aktiveLaeufe());
 
+  // E265: Rückfrage in der App beantworten (wie der Telegram-Knopf: genau einmal)
+  app.post('/api/rueckfragen/:id', async (req) => {
+    const { id } = z.object({ id: z.string().max(40) }).parse(req.params);
+    const { nr } = z.object({ nr: z.number().int().min(0).max(9) }).parse(req.body);
+    return agenten.rueckfrageBeantworten(id, nr);
+  });
   app.get('/api/freigaben', async (req) => {
     const { status } = z.object({ status: z.enum(['offen', 'erledigt']).optional() }).parse(req.query);
     return agenten.freigaben.liste(status);

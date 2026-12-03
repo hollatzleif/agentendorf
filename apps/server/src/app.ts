@@ -1,3 +1,4 @@
+import { wartetAuf } from './wartet.js';
 import type { Boerse } from './boerse.js';
 import { aussehenRouten } from './aussehen.js';
 import { tastenkuerzelRouten } from './tastenkuerzel.js';
@@ -927,6 +928,8 @@ export async function appBauen(a: Abhaengigkeiten): Promise<FastifyInstance> {
 
   // ---- Agenten (Etappe 2a) ------------------------------------------------------------------
   agentenRouten(app, { agenten: a.agenten, vault, uhr, db, hub, schreibtisch: a.schreibtisch, buergermeister: a.buergermeister, automatik: a.automatik });
+  // E265: „Wartet auf dich“
+  app.get('/api/wartet', async () => wartetAuf({ agenten: a.agenten, todos: a.listen?.todo, uhr }));
   // E182: Geräte koppeln (App) und Geräte-API (Cardputer)
   geraeteRouten(app, a, { geraete, drossel, einmalig: einmaligAusfuehren });
 

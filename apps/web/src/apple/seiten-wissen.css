@@ -130,7 +130,7 @@ html[data-design='apple'] .chatliste.chats > li > a:focus-visible { outline: non
 
 /* ---------- Chat (Nachrichten) ---------- */
 html[data-design='apple'] .chat { max-width: 780px; margin: 0 auto; }
-html[data-design='apple'] .chat > h1 { justify-content: center; text-align: center; margin: 0 0 2px; font: var(--a-title2); letter-spacing: var(--a-tracking-gross); color: var(--a-text); }
+html[data-design='apple'] :is(.chat > h1, .chat > .chat-titel h1) { justify-content: center; text-align: center; margin: 0 0 2px; font: var(--a-title2); letter-spacing: var(--a-tracking-gross); color: var(--a-text); }
 html[data-design='apple'] .chat > p.leise { margin: 0 0 2px; text-align: center; font: var(--a-footnote); color: var(--a-text2); }
 html[data-design='apple'] .chat > p.leise a { color: var(--a-blau); text-decoration: none; }
 html[data-design='apple'] .chat.eingebettet > p.leise:first-child { text-align: left; font: var(--a-headline); }
@@ -233,7 +233,7 @@ html[data-design='apple'] .chat-eingabe .chat-tipp { grid-column: 1 / -1; text-a
 html[data-design='apple'] .chat-eingabe > .fehler { grid-column: 1 / -1; margin: 0 8px 4px; font: var(--a-footnote); }
 @media (max-width: 700px) {
   html[data-design='apple'] .chat-eingabe .chat-tipp { display: none; }
-  html[data-design='apple'] .chat > h1 { font: var(--a-headline); font-size: 1.1875rem; }
+  html[data-design='apple'] :is(.chat > h1, .chat > .chat-titel h1) { font: var(--a-headline); font-size: 1.1875rem; }
   html[data-design='apple'] .nachrichten { padding: 12px 8px; }
   html[data-design='apple'] .nachricht { max-width: 88%; }
 }

@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { schnellDunkelUmschalten, useAussehen } from './aussehen';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { FreigabeInfo, Ich, Konflikt } from '@dorf/shared';
+import type { FreigabeInfo, Ich, Konflikt, WartetAuf } from '@dorf/shared';
 import { api } from './api';
 import { linkKlick, mittelklickAbfangen, navigieren, useOrt } from './router';
 import { gemountet, TabKontext, useTabs } from './tabs/tabs';
@@ -27,6 +27,7 @@ import { AblageKnopf } from './ablage/Ablage';
 const GebaeudeSeite = lazy(() => import('./seiten/Gebaeude').then((m) => ({ default: m.GebaeudeSeite })));
 const Bibliothek = lazy(() => import('./seiten/Bibliothek').then((m) => ({ default: m.Bibliothek })));
 const Heute = lazy(() => import('./seiten/Heute').then((m) => ({ default: m.Heute })));
+const WartetSeite = lazy(() => import('./seiten/Wartet').then((m) => ({ default: m.WartetSeite })));
 const Einstellungen = lazy(() => import('./seiten/Einstellungen').then((m) => ({ default: m.Einstellungen })));
 const ChatSeite = lazy(() => import('./seiten/Chat').then((m) => ({ default: m.ChatSeite })));
 const Anleitung = lazy(() => import('./seiten/Anleitung').then((m) => ({ default: m.Anleitung })));
@@ -88,7 +89,8 @@ function Rahmen() {
   useEffect(() => {
     if (startGeprueft) return;
     startGeprueft = true;
-    if (pfad === '/' && !location.search && localStorage.getItem('dorf-start') === 'heute') navigieren('/heute', true);
+    const start = localStorage.getItem('dorf-start');
+    if (pfad === '/' && !location.search && (start === 'heute' || start === 'wartet')) navigieren(`/${start}`, true);
   }, [pfad]);
   const live = useLiveZustand();
   const design = useDesign();
@@ -96,6 +98,9 @@ function Rahmen() {
   const n = konflikte.data?.length ?? 0;
   const freigaben = useQuery({ queryKey: ['freigaben', 'offen'], queryFn: () => api<FreigabeInfo[]>('/api/freigaben?status=offen') });
   const nf = freigaben.data?.length ?? 0;
+  // E265: alles, was auf Leif wartet (Freigaben, Rückfragen, neue Ergebnisse, Fälliges)
+  const wartet = useQuery({ queryKey: ['wartet'], queryFn: () => api<WartetAuf>('/api/wartet'), staleTime: 20_000, refetchInterval: 5 * 60_000 });
+  const nw = wartet.data?.gesamt ?? 0;
   // Plakette am App-Symbol (installierte PWA am Handy/PC): offene Freigaben auf einen Blick; Titel im Browser-Reiter
   useEffect(() => {
     if (!freigaben.data) return;
@@ -136,7 +141,7 @@ function Rahmen() {
   // E240: Apple-Oberfläche – gleiche Seiten, andere Schale (Tab-Leiste/Seitenleiste statt Kopfleiste)
   if (design === 'apple')
     return (
-      <AppleSchale pfad={pfad} freigaben={nf} konflikte={n} live={live}>
+      <AppleSchale pfad={pfad} freigaben={nf} konflikte={n} live={live} wartet={nw}>
         <TabLeiste />
         <OfflineSchlange />
         <main>{seiten}</main>
@@ -157,6 +162,9 @@ function Rahmen() {
         </a>
         <nav>
           {nav('/', 'Dorf', pfad === '/' || pfad.startsWith('/gebaeude') || pfad.startsWith('/chats') || pfad.startsWith('/codehaus') || pfad === '/atelier' || pfad === '/schriftprobe' || pfad.startsWith('/hafen/'))}
+          <a href="/wartet" onClick={linkKlick} className={pfad === '/wartet' ? 'aktiv' : ''} data-testid="nav-wartet">
+            Wartet{nw > 0 && <span className="ungelesen-zahl" aria-label={`${nw} warten`}>{nw}</span>}
+          </a>
           {nav('/heute', 'Heute', pfad === '/heute')}
           {nav('/bibliothek', 'Bibliothek', pfad === '/bibliothek')}
           {nav('/einstellungen', 'Einstellungen', pfad === '/einstellungen' || pfad === '/paketwerk')}
@@ -192,6 +200,7 @@ function seiteFuer(pfad: string): React.ReactNode {
   if (pfad === '/') return <Dorfplatz />;
   if (pfad.startsWith('/gebaeude/')) return <GebaeudeSeite id={decodeURIComponent(pfad.slice('/gebaeude/'.length))} />;
   if (pfad === '/heute') return <Heute />;
+  if (pfad === '/wartet') return <WartetSeite />;
   if (pfad === '/fokus') return <FokusVollbild />;
   if (pfad === '/atelier') return <AtelierSeite />;
   if (pfad === '/hafen/muster') return <MusterKielwasserSeite />;

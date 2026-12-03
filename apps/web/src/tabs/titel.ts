@@ -4,6 +4,7 @@ import type { ChatDetail, Gebaeude } from '@dorf/shared';
 export const SEITEN_TITEL: Record<string, string> = {
   '/': 'Dorf',
   '/heute': 'Heute',
+  '/wartet': 'Wartet auf dich',
   '/bibliothek': 'Bibliothek',
   '/einstellungen': 'Einstellungen',
   '/planen': 'Woche planen',
@@ -21,6 +22,7 @@ export const SEITEN_TITEL: Record<string, string> = {
 const SYMBOL: Record<string, string> = {
   '/': '🏘️',
   '/heute': '📅',
+  '/wartet': '🔔',
   '/bibliothek': '📚',
   '/einstellungen': '⚙️',
   '/planen': '🗓️',
