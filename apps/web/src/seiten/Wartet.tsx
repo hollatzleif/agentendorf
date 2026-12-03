@@ -61,6 +61,12 @@ export function WartetSeite() {
         </div>
       )}
 
+      {d.wochenreview && (
+        <a className="karte wartet-gruppe planen-hinweis" href="/wochenreview" onClick={linkKlick} data-testid="wartet-wochenreview">
+          🗓️ <strong>Wochenreview</strong> – 10 Minuten für die Woche ab {new Date(`${d.wochenreview}T12:00:00Z`).toLocaleDateString('de-AT', { day: 'numeric', month: 'numeric', timeZone: 'UTC' })} →
+        </a>
+      )}
+
       {d.freigaben.length > 0 && (
         <div className="karte wartet-gruppe" data-testid="wartet-freigaben">
           <h2>Freigaben ({d.freigaben.length})</h2>

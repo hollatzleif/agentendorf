@@ -98,6 +98,13 @@ apps/server     Node + Fastify + SQLite (better-sqlite3). Einstieg: src/start.ts
                   app_<app>__<werkzeug> geprüft/gekappt, fuerLauf, app_taten), oauth.ts (OAuth 2.1 PKCE/DCR, Stand in app_geheimnisse,
                   Migration 29), routen.ts (/api/apps*, Rückleitung ohne Sitzung über state); Werkzeuge in werkzeuge.ts (appAufruf: Notschalter,
                   Schreiben direkt/freigabe/nie, Hülle, Log), Sichtbarkeit nur mit werkzeuge: [app:x] oder Bürgermeister-Schalter
+  src/wartet.ts   E265: GET /api/wartet – Freigaben, Rückfragen, ungelesene/fehlgeschlagene Ergebnisse (chats.gelesen, E264), fällige To-dos,
+                  offene Wochenreview; nur zusammengesucht, keine eigene Datenhaltung
+  src/vorlagen.ts E266: Auftrags-Vorlagen (GET/PUT /api/vorlagen, dorf_stand, ≤ 50, {Platzhalter}) + Vorschläge aus Leifs Schreibtisch-Aufträgen
+                  (vorlagenVorschlaege in shared/eingang.ts; dort auch eingangEinordnen – rät To-do/Termin/Notiz/Auftrag ohne KI)
+  src/wochenreview.ts E267: Stand der geführten Wochenreview je Planungswoche (GET/PUT /api/wochenreview, dorf_stand; sonntags = kommende Woche)
+  src/nutzung.ts  E267: Nutzungszähler je Tag (Tabelle nutzung, Migration 30; POST/GET /api/nutzung, Löschen nach 400 Tagen) + Ausblenden
+                  (GET/PUT /api/ausgeblendet: Gebäude/Reiter nur in der Ansicht – nie im 3D-Dorf, nie für Agenten)
   src/tastenkuerzel.ts E261: GET/PUT /api/tastenkuerzel (nur Abweichungen vom Standard, Zod mit kuerzelPruefen aus shared/tasten.ts, Live)
   src/aussehen.ts E224: Aussehen der App (GET/PUT /api/aussehen, Zod, dorf_stand, Live) – Typen/Vorlagen in packages/shared/src/aussehen.ts,
                   Anwenden in apps/web/src/aussehen.ts (CSS-Variablen + data-Attribute an <html>; stil.css: keine festen Farben mehr, color-mix für Tönungen)
@@ -152,6 +159,9 @@ apps/server     Node + Fastify + SQLite (better-sqlite3). Einstieg: src/start.ts
   src/dorfplan.ts Etappe 5: Layout des Dorfs (DB, Version, 409 bei Konflikt, neue Gebäude automatisch platzieren) + Status (Rauch/Baustelle/Brief/Frist/Figuren)
   src/cli.ts      Verwaltung (passwort, totp-aus, sitzungen-beenden, db-sichern, vault-ergaenzen)
 apps/web        React + Vite, eigener Mini-Router (src/router.ts), TanStack Query, PWA (vite-plugin-pwa)
+  src/komponenten/EingangFeld.tsx E266: EIN Eingabefeld (Taste E/➕ → Eingang.tsx, Programm-Schnelleingabe), rät per eingangEinordnen, Vorlagen
+  src/nutzung.ts  E267: Zähler im Browser bündeln (minütlich/beim Verstecken), useAusgeblendet (Seitenleiste, Dorfplatz, Palette, Reiter)
+  src/seiten/Wartet.tsx E265 „Wartet auf dich“; seiten/WochePlanen.tsx mit gefuehrt (/wochenreview, E267)
   src/tabs/       E257 Fenster: tabs.ts (Zustand je Gerät, Keep-alive der 6 zuletzt benutzten, TabKontext → useOrt je Tab), TabLeiste.tsx
   src/ablage/     E258 Zwischenablage: Knopf, Panel, „Aus Ablage“, Ziehen (text/x-dorf-ablage), Chips
   src/reader/     E259/E260: Reader.tsx (/lesen, lazy), PdfReader.tsx (pdf.js + Textebene, Überlagerung offener Änderungen),
@@ -345,6 +355,7 @@ Lokal: `COOKIE_SICHER=false` setzen, wenn ohne HTTPS getestet wird (Dev-Server �
 - [x] E213 (22.11.): Handschrift kann Mathe – Formeln ($…$ oder schlicht), Rechenwege am „=“ ausgerichtet, Brüche/Wurzeln/∑∫, Markdown-Tabellen mit Handgitter (handformel.py + Hershey); „=“ wird nicht mehr zu „-“
 - [x] E214 (22.11.): Handschrift realistischer – gerade Linien wie GoodNotes (Tabellen, Bruchstriche), ruhigere Formeln, gleichmäßiger Stift, Logik-Zeichen (∧ ∨ ¬ ↔ ⊢ ⊨ ⊤ ⊥ □), Wahrheitstafeln mittig
 - [x] E215 (22.11.): Handschrift `stil: einheitlich` (Standard) – EINE Hand für Text, Formeln und Tabellen (Schreiber-Profil je Dokument, jedes Zeichen einmalig verformt, Wortgrundlinien, Unterschneiden); `stil: ki` = KI-Modell für freien Fließtext
+- [x] E264–E267 (03.12.): Effektiver arbeiten – Ungelesen + Chats anheften/umbenennen/archivieren, „Wartet auf dich“ (Startseite wählbar), ein Eingang für alles (Taste E, rät ohne KI) + Auftrags-Vorlagen mit Vorschlägen, geführte Wochenreview mit Aufräum-Schritt (Stand auf dem Server), Nutzung zählen + Gebäude/Reiter ausblenden – Nutzungszahlen erst nach Wochen aussagekräftig
 - [x] E262 (03.12.): Apps über MCP – Notion, Todoist (OAuth), GitHub, Zapier (Token) oder eigene Adresse; Werkzeuge für Bürgermeister/Aktionen mit Hülle und Log, Schreiben direkt (Leifs Entscheidung, kein Rückgängig; je App Freigabe/nie), Rathaus → Apps + Morgenzeitung – echte Anmeldungen auf dem Server abzunehmen
 - [x] E263 (03.12.): Chats nach letzter Aktivität (auch Gebäude und Letzte Chats), Suche in Titeln und Nachrichten mit Trefferstelle
 - [x] E257–E261 (02.12.): Fenster/Tabs, Zwischenablage, Reader wie Acrobat (PDF markieren/Text ändern über PyMuPDF im Rechenraum, Word, Vollbild), Bibliothekar (Fenster an der Auswahl, stelle_aendern, nächtliches Sortieren mit Sperrliste und Rückgängig), Tastenkürzel für hunderte Befehle inkl. Maustasten – Rechenraum-Image kommt mit dem Deploy; echte Läufe des Bibliothekars und PDF-Änderungen an Leifs Dateien abzunehmen

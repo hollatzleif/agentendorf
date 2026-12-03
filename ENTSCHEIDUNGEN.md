@@ -3023,3 +3023,48 @@ Leif wollte Apps anschließen wie in der Claude-Desktop-App. **Geprüft:** Die C
 - `chats.geaendert` wird bei jedem neuen Lauf und jeder Nachricht in der Warteschlange gesetzt. Gebäude-Chats, „Alle Chats“ und „Letzte Chats“ sortieren danach. Ein alter Chat mit neuer Nachricht steht wieder oben.
 - **Suche** (`/api/chats?q=`): Jedes Wort (höchstens 6) muss im Titel oder in einer Nachricht von Leif oder einem Modell stehen; die Arbeitsanweisung zählt nicht. Treffer im Text werden mit Umgebung angezeigt (`trefferStelle`), sonst die letzte Nachricht als Vorschau.
 - „Letzte Chats“ in der Kopfleiste zeigt 8 Chats und hat ein Suchfeld (Enter öffnet den ersten Treffer) sowie „Alle Chats →“.
+
+## E264–E267 – Effektiver arbeiten (03.12.)
+
+Leif fragte, wie er mit der App am effektivsten arbeitet und was dafür fehlt. Vorgeschlagen waren sieben Punkte, Leif sagte „mach alle“.
+
+**E264 – Ungelesen, Chats anheften/umbenennen/archivieren** (Migration 30)
+- `chats.gelesen` hält fest, wann Leif den Chat zuletzt gesehen hat. Ungelesen ist ein Chat, wenn danach eine Modell-Antwort kam. Öffnen markiert ihn als gelesen. Bestehende Chats gelten bei der Migration als gelesen, damit nicht auf einen Schlag alles leuchtet.
+- Zähler je Gebäude stehen am Reiter „Chats“, in „Letzte Chats“ und in der Chat-Liste.
+- Im Chat gibt es: Umbenennen, Anheften (📌 steht immer oben) und Archivieren. Archivierte Chats verschwinden aus den Listen; der Schalter „Archiv“ zeigt sie wieder. Eine neue Nachricht holt einen Chat aus dem Archiv. Die Suche findet auch Archiviertes.
+
+**E265 – „Wartet auf dich“** (`/wartet`, `GET /api/wartet`, `apps/server/src/wartet.ts`)
+- Eine Seite für alles, was gerade Leifs Zug ist:
+  - offene Freigaben
+  - Rückfragen der Agenten (mit Antwortknöpfen)
+  - neue und fehlgeschlagene Ergebnisse („Gesehen“ / „Alle gesehen“)
+  - heute fällige und überfällige To-dos („✓ Erledigt“, „Morgen“)
+  - sonntags/montags die offene Wochenreview
+- Zahl in der Navigation. Einstellbar als Startseite (Aussehen → Startseite). Taste G A.
+- Keine neue Datenhaltung – alles wird aus vorhandenen Tabellen und Dateien zusammengesucht.
+
+**E266 – Ein Eingang für alles + Auftrags-Vorlagen**
+- **Ein Feld überall** (Taste E, ➕ in der Kopfleiste, Programm-Schnelleingabe).
+  - Der Code rät ohne KI, was der Text ist (`eingangEinordnen` in `packages/shared/src/eingang.ts`):
+    - Ein Präfix wie `todo:`, `termin:`, `notiz:` oder `bm:` entscheidet immer.
+    - Eine Frage oder ein Imperativ („recherchier …“, „schreib …“, „fass … zusammen“) geht an den Bürgermeister.
+    - Datum *und* Uhrzeit ergibt einen Termin.
+    - Ein Gedanke oder ein langer Text wird eine Notiz.
+    - Sonst wird es ein To-do.
+  - Leif sieht die Vermutung („Geraten: …“) und kann sie mit einem Klick ändern.
+  - Bewusst ohne KI: Es muss sofort und kostenlos gehen, und eine falsche Vermutung kostet nur einen Klick.
+- **Auftrags-Vorlagen** (`GET/PUT /api/vorlagen`, `dorf_stand`, höchstens 50): Texte mit `{Platzhaltern}`. Beim Einsetzen ist der erste Platzhalter markiert; Abschicken geht erst, wenn alle ausgefüllt sind.
+- **Vorschläge:** Der Code schlägt Vorlagen aus Leifs eigenen Aufträgen der letzten Zeit vor (Schreibtisch, App/Telegram, nichts Fremdes). Grundlage sind gleiche erste zwei Wörter, mindestens 3 Mal; der gemeinsame Anfang wird zu „… {details}“.
+
+**E267 – Geführte Wochenreview + Aufräumen** (Migration 30: Tabelle `nutzung`)
+- **Wochenreview** (`/wochenreview`):
+  - Baut auf der Wochenplanung (E129, `/planen`) auf statt daneben: 5 Schritte – Rückblick, Ziele, **Aufräumen** (neu: Überfälliges einzeln erledigen, verschieben oder löschen), Verteilen, Gewohnheiten.
+  - Geführt Schritt für Schritt oder alles auf einer Seite.
+  - Der Stand liegt jetzt auf dem Server (`GET/PUT /api/wochenreview`, `dorf_stand`, je Planungswoche – sonntags zählt schon die kommende Woche). Damit stimmt er auf allen Geräten.
+  - Hinweis auf „Mein Tag“ und in „Wartet auf dich“ nur sonntags/montags, solange die Review nicht fertig ist.
+- **Aufräumen** (Einstellungen → 🧹 Aufräumen):
+  - Die App zählt, wie oft Leif Gebäude, Reiter und Seiten öffnet. Gezählt wird nur ein Zähler je Tag, keine Inhalte. Die Zähler werden im Browser gebündelt und minütlich bzw. beim Verlassen gesendet (`POST /api/nutzung`). Nach 400 Tagen werden sie gelöscht.
+  - Die Tabelle zeigt 30/90 Tage und „zuletzt“. Ausblenden (`/api/ausgeblendet`) nimmt Gebäude aus Seitenleiste, Gebäude-Liste und Palette (die Suche findet sie weiter) und Reiter aus dem Gebäude.
+  - Nichts wird gelöscht, und was gerade offen ist, bleibt sichtbar.
+  - Das 3D-Dorf bleibt vollständig, ebenso die Agenten – Ausblenden ist reine Ansicht.
+  - Automatisch ausgeblendet wird nichts: Die Zahlen sind erst nach ein paar Wochen aussagekräftig, und Leif entscheidet.

@@ -1,8 +1,9 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Gebaeude, VaultDatei } from '@dorf/shared';
 import { api, ApiFehler } from '../api';
 import { bibliothekUrl, linkKlick, navigieren, useOrt } from '../router';
+import { nutzungZaehlen, useAusgeblendet } from '../nutzung';
 import { Markdown } from '../komponenten/Markdown';
 import { Dateibaum } from '../komponenten/Dateibaum';
 import { Aktionen } from '../komponenten/Aktionen';
@@ -130,9 +131,17 @@ export function GebaeudeInhalt({ id, reiter, reiterWaehlen, kompakt }: { id: str
   // E264: ungelesene Chats dieses Gebäudes am Reiter „Chats“
   const ungelesen = useQuery({ queryKey: ['chats', 'ungelesen'], queryFn: () => api<{ gesamt: number; jeGebaeude: Record<string, number> }>('/api/chats/ungelesen'), staleTime: 15_000 });
   const nu = ungelesen.data?.jeGebaeude[id] ?? 0;
+  // E267: Nutzung zählen, ausgeblendete Reiter weglassen (der gerade offene bleibt sichtbar)
+  useEffect(() => {
+    nutzungZaehlen(`gebaeude:${id}`);
+  }, [id]);
+  useEffect(() => {
+    nutzungZaehlen(`reiter:${id}/${reiter}`);
+  }, [id, reiter]);
+  const { reiterAus } = useAusgeblendet();
   if (liste.isPending) return <p>Lade …</p>;
   if (!g) return <p className="karte">Gebäude „{id}“ gibt es nicht (mehr).</p>;
-  const alle = reiterFuer(id);
+  const alle = reiterFuer(id).filter(([k]) => k === reiter || !reiterAus(id, k));
 
   return (
     <>

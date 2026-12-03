@@ -6,6 +6,7 @@ import { todoAusText } from '@dorf/shared';
 import { bibliothekUrl, navigieren } from '../router';
 import { SEITEN } from '../befehle/seiten';
 import { useDesign } from '../apple/design';
+import { useAusgeblendet } from '../nutzung';
 import { Ikon, IkonText, Symbol } from '../apple/Ikon';
 
 /**
@@ -54,6 +55,7 @@ function Palette({ schliessen }: { schliessen: () => void }) {
   const apple = useDesign() === 'apple';
 
   const gebaeude = useQuery({ queryKey: ['gebaeude'], queryFn: () => api<Gebaeude[]>('/api/gebaeude') });
+  const { gebaeudeAus } = useAusgeblendet();
   const todos = useQuery({ queryKey: ['liste', 'todo'], queryFn: () => api<TodoInfo[]>('/api/todos') });
   const aktionen = useQuery({ queryKey: ['aktionen', 'alle'], queryFn: () => api<AktionInfo[]>('/api/aktionen') });
   const suche = q.trim().length >= 3 && !/^(todo|termin|fokus|timer|frag)\b/i.test(q.trim());
@@ -149,7 +151,7 @@ function Palette({ schliessen }: { schliessen: () => void }) {
     if (befehl) return cmds;
     // Treffer
     for (const [symbol, titel, url] of SEITEN) if (!t || passt(titel, t)) aus.push({ id: `seite:${url}`, symbol, titel, tun: () => gehe(url) });
-    for (const g of gebaeude.data ?? []) if (!t || passt(`${g.name} ${g.id}`, t)) aus.push({ id: `g:${g.id}`, symbol: g.symbol, titel: g.name, zusatz: 'Gebäude', tun: () => gehe(`/gebaeude/${encodeURIComponent(g.id)}`) });
+    for (const g of gebaeude.data ?? []) if ((!gebaeudeAus(g.id) || t) && (!t || passt(`${g.name} ${g.id}`, t))) aus.push({ id: `g:${g.id}`, symbol: g.symbol, titel: g.name, zusatz: 'Gebäude', tun: () => gehe(`/gebaeude/${encodeURIComponent(g.id)}`) });
     if (t) {
       for (const x of (todos.data ?? []).filter((y) => !y.erledigt && passt(y.titel, t)).slice(0, 6))
         aus.push({ id: `t:${x.pfad}`, symbol: '☐', titel: x.titel, zusatz: x.faellig ? `To-do · fällig ${x.faellig}` : 'To-do', tun: () => gehe('/gebaeude/Marktplatz?reiter=todo') });
@@ -158,7 +160,7 @@ function Palette({ schliessen }: { schliessen: () => void }) {
       for (const s of (treffer.data ?? []).slice(0, 8)) aus.push({ id: `v:${s.pfad}`, symbol: '📄', titel: s.titel, zusatz: s.pfad, tun: () => gehe(bibliothekUrl(s.pfad)) });
     }
     return [...aus.slice(0, 30), ...(t ? cmds : [])];
-  }, [q, gebaeude.data, todos.data, aktionen.data, treffer.data, bestaetigen, qc]);
+  }, [q, gebaeude.data, gebaeudeAus, todos.data, aktionen.data, treffer.data, bestaetigen, qc]);
 
   useEffect(() => setWahl(0), [q]);
   const ausfuehren = async (e?: Eintrag) => {

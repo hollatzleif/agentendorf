@@ -3,13 +3,15 @@ import type { AgentenDienst } from './agenten/dienst.js';
 import type { TodoDienst } from './todos.js';
 import type { Uhr } from './uhr.js';
 import { tagIn } from './zeit.js';
+import type { DB } from './db.js';
+import { wochenreviewOffen } from './wochenreview.js';
 
 /**
  * E265: „Wartet auf dich“ – Freigaben, Rückfragen, neue Ergebnisse (ungelesen/fehlgeschlagen) und heute fällige oder
  * überfällige To-dos. Nur Fakten aus vorhandenen Diensten, keine KI. Was Leif erledigt (entscheidet, antwortet, ansieht,
  * abhakt, verschiebt), fällt von selbst heraus.
  */
-export async function wartetAuf(o: { agenten: AgentenDienst; todos?: TodoDienst; uhr: Uhr }): Promise<WartetAuf> {
+export async function wartetAuf(o: { agenten: AgentenDienst; todos?: TodoDienst; uhr: Uhr; db?: DB }): Promise<WartetAuf> {
   const heute = tagIn(o.uhr.jetzt());
   const freigaben = o.agenten.freigaben
     .liste('offen')
@@ -32,5 +34,13 @@ export async function wartetAuf(o: { agenten: AgentenDienst; todos?: TodoDienst;
       ...(t.wichtig ? { wichtig: true } : {}),
       ...(t.wartet ? { wartet: t.wartet } : {}),
     }));
-  return { gesamt: freigaben.length + rueckfragen.length + ergebnisse.length + faellig.length, freigaben, rueckfragen, ergebnisse, faellig };
+  const wochenreview = o.db ? wochenreviewOffen(o.db, o.uhr) : null;
+  return {
+    gesamt: freigaben.length + rueckfragen.length + ergebnisse.length + faellig.length + (wochenreview ? 1 : 0),
+    freigaben,
+    rueckfragen,
+    ergebnisse,
+    faellig,
+    ...(wochenreview ? { wochenreview } : {}),
+  };
 }

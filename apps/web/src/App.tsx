@@ -14,6 +14,7 @@ import { ProgrammMeldungen } from './programm/Meldungen';
 import { KirchturmGlocke } from './programm/KirchturmGlocke';
 import { Befehlspalette } from './komponenten/Befehlspalette';
 import { Eingang } from './komponenten/Eingang';
+import { nutzungZaehlen, seitenSchluessel } from './nutzung';
 import { OfflineSchlange } from './komponenten/OfflineSchlange';
 import { SeitenFehler } from './komponenten/SeitenFehler';
 import { Waechter } from './befehle/Waechter';
@@ -93,6 +94,11 @@ function Rahmen() {
     startGeprueft = true;
     const start = localStorage.getItem('dorf-start');
     if (pfad === '/' && !location.search && (start === 'heute' || start === 'wartet')) navigieren(`/${start}`, true);
+  }, [pfad]);
+  // E267: Seiten zählen (Gebäude/Reiter zählt GebaeudeInhalt)
+  useEffect(() => {
+    const k = seitenSchluessel(pfad);
+    if (k) nutzungZaehlen(k);
   }, [pfad]);
   const live = useLiveZustand();
   const design = useDesign();
@@ -213,6 +219,7 @@ function seiteFuer(pfad: string): React.ReactNode {
   if (pfad === '/schriftprobe') return <Schriftprobe />;
   if (pfad === '/anleitung') return <Anleitung />;
   if (pfad === '/planen') return <WochePlanen />;
+  if (pfad === '/wochenreview') return <WochePlanen gefuehrt />;
   if (pfad === '/abschluss') return <TagAbschliessen />;
   if (pfad === '/codehaus/editor') return <CodeEditorSeite />;
   if (pfad === '/codehaus/vscode') return <VsCodeSeite />;

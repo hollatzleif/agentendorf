@@ -35,12 +35,16 @@ export { seitenTitel } from '../tabs/titel';
 import { seitenTitel } from '../tabs/titel';
 import { TabKnopf } from '../tabs/TabLeiste';
 import { AblageKnopf } from '../ablage/Ablage';
+import { useAusgeblendet } from '../nutzung';
 
 const istRathaus = (pfad: string) => pfad === '/gebaeude/Rathaus';
 const istDorf = (pfad: string) => pfad === '/' || (pfad.startsWith('/gebaeude') && !istRathaus(pfad)) || pfad.startsWith('/chats') || pfad.startsWith('/codehaus') || pfad === '/atelier' || pfad === '/schriftprobe' || pfad.startsWith('/hafen/');
 
 export function AppleSchale({ pfad, freigaben, konflikte, live, wartet = 0, children }: { pfad: string; freigaben: number; konflikte: number; live: string; wartet?: number; children: ReactNode }) {
   const gebaeude = useQuery({ queryKey: ['gebaeude'], queryFn: () => api<Gebaeude[]>('/api/gebaeude') });
+  // E267: ausgeblendete Gebäude nicht in Seitenleiste/„Mehr“ (das offene bleibt)
+  const { gebaeudeAus } = useAusgeblendet();
+  const sichtbar = (g: Gebaeude) => !gebaeudeAus(g.id) || pfad === `/gebaeude/${encodeURIComponent(g.id)}`;
   const [scroll, setScroll] = useState(0);
   const [mehr, setMehr] = useState(false);
   const [, neu] = useState(0);
@@ -86,7 +90,7 @@ export function AppleSchale({ pfad, freigaben, konflikte, live, wartet = 0, chil
             {PLANEN.map((z) => link(z))}
             {!!gebaeude.data?.length && <div className="a-seitenleiste-abschnitt">Gebäude</div>}
             {gebaeude.data
-              ?.filter((g) => g.id !== 'Rathaus')
+              ?.filter((g) => g.id !== 'Rathaus' && sichtbar(g))
               .map((g) => {
                 const href = `/gebaeude/${encodeURIComponent(g.id)}`;
                 return (
@@ -174,7 +178,7 @@ export function AppleSchale({ pfad, freigaben, konflikte, live, wartet = 0, chil
           <section className="a-abschnitt" aria-label="Gebäude">
             <h3 className="a-abschnitt-titel">Gebäude</h3>
             <div className="a-gruppe">
-              {gebaeude.data?.map((g) => (
+              {gebaeude.data?.filter(sichtbar).map((g) => (
                 <a key={g.id} href={`/gebaeude/${encodeURIComponent(g.id)}`} onClick={linkKlick} className="a-zelle">
                   <span className="a-zelle-symbol a-farbe-blau">
                     <Ikon e={g.symbol} />

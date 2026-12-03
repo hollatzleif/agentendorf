@@ -1,5 +1,7 @@
 import { wartetAuf } from './wartet.js';
 import { vorlagenRouten } from './vorlagen.js';
+import { wochenreviewRouten } from './wochenreview.js';
+import { nutzungRouten } from './nutzung.js';
 import type { Boerse } from './boerse.js';
 import { aussehenRouten } from './aussehen.js';
 import { tastenkuerzelRouten } from './tastenkuerzel.js';
@@ -786,6 +788,8 @@ export async function appBauen(a: Abhaengigkeiten): Promise<FastifyInstance> {
   aussehenRouten(app, { db: a.db, hub: a.hub }); // E224
   tastenkuerzelRouten(app, { db: a.db, hub: a.hub }); // E261
   vorlagenRouten(app, { db: a.db, hub: a.hub, schreibtisch: a.schreibtisch }); // E266
+  wochenreviewRouten(app, { db: a.db, hub: a.hub, uhr }); // E267
+  nutzungRouten(app, { db: a.db, hub: a.hub, uhr }); // E267
   ablageRouten(app, { db: a.db, hub: a.hub, vault, uhr: a.uhr }); // E258
   readerRouten(app, { vault, uhr: a.uhr, rechenraum: () => a.agenten.rechenraum, rueckgaengig: a.agenten.rueckgaengig }); // E259
   paketwerkRouten(app, { konfig }); // E230
@@ -931,7 +935,7 @@ export async function appBauen(a: Abhaengigkeiten): Promise<FastifyInstance> {
   // ---- Agenten (Etappe 2a) ------------------------------------------------------------------
   agentenRouten(app, { agenten: a.agenten, vault, uhr, db, hub, schreibtisch: a.schreibtisch, buergermeister: a.buergermeister, automatik: a.automatik });
   // E265: „Wartet auf dich“
-  app.get('/api/wartet', async () => wartetAuf({ agenten: a.agenten, todos: a.listen?.todo, uhr }));
+  app.get('/api/wartet', async () => wartetAuf({ agenten: a.agenten, todos: a.listen?.todo, uhr, db }));
   // E182: Geräte koppeln (App) und Geräte-API (Cardputer)
   geraeteRouten(app, a, { geraete, drossel, einmalig: einmaligAusfuehren });
 

@@ -1515,28 +1515,54 @@ test('To-do aus Text in der App: „… jeden Montag 30 min“ mit Vorschau (E12
   await expect(page.locator('.todo-text-hinweis')).toHaveCount(0);
 });
 
-test('Wochenplanung (/planen): vier Schritte, Häkchen bleiben; Hinweis auf „Heute“ am Sonntag (E129)', async ({ page }, info) => {
+test('Wochenreview: Hinweis am Sonntag, Schritt für Schritt inkl. Überfälliges aufräumen, Stand auf dem Server (E129/E267)', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'einmal reicht');
+  test.setTimeout(60_000);
   await anmelden(page);
-  // Sonntag 15:00 Wien → Hinweis auf Heute, geplant wird die kommende Woche
+  const o = { origin: ORIGIN };
+  await page.request.put('/api/wochenreview', { headers: o, data: { schritte: [], fertig: false } });
+  const alt = (await (await page.request.post('/api/todos', { headers: o, data: { titel: `Liegen geblieben ${Date.now()}`, faellig: '2026-11-10' } })).json()) as { titel: string };
+  // Sonntag 15:00 Wien → Hinweis auf Heute
   await page.clock.setFixedTime(new Date('2026-11-22T15:00:00+01:00'));
   await page.goto('/heute');
-  await page.getByRole('link', { name: /Zeit für die Wochenplanung/ }).click();
-  await expect(page).toHaveURL(/\/planen$/);
+  await page.getByRole('link', { name: /Zeit für die Wochenreview/ }).click();
+  await expect(page).toHaveURL(/\/wochenreview$/);
+  const r = page.getByRole('region', { name: 'Wochenplanung' });
+  await expect(r.getByRole('heading', { name: /Wochenreview/ })).toBeVisible();
+  const schritt = r.getByTestId('wochenreview-schritt');
+  await expect(schritt).toContainText('Schritt 1 von 5');
+  await schritt.getByRole('button', { name: 'Weiter →' }).click();
+  await expect(schritt).toContainText('2 · Drei Ziele');
+  await schritt.getByRole('button', { name: 'Weiter →' }).click();
+  await expect(schritt).toContainText('3 · Überfälliges aufräumen');
+  await schritt.getByRole('button', { name: `${alt.titel} nächste Woche` }).click();
+  await expect(schritt.getByRole('button', { name: `${alt.titel} nächste Woche` })).toHaveCount(0);
+  // Stand liegt auf dem Server: neu laden → weiter bei Schritt 3
+  await page.reload();
+  await expect(schritt).toContainText('Schritt 3 von 5');
+  for (let i = 0; i < 2; i++) await schritt.getByRole('button', { name: 'Weiter →' }).click();
+  await expect(schritt).toContainText('5 · Gewohnheiten');
+  await schritt.getByRole('button', { name: '✓ Fertig' }).click();
+  await expect(r.getByTestId('wochenreview-fertig')).toBeVisible();
+  // /planen zeigt dieselben fünf Schritte, alle erledigt
+  await page.goto('/planen');
   const p = page.getByRole('region', { name: 'Wochenplanung' });
-  for (const n of ['1 · Zurückschauen', '2 · Drei Ziele', '3 · Woche verteilen', '4 · Gewohnheiten']) await expect(p.getByRole('region', { name: n })).toBeVisible();
+  for (const n of ['1 · Zurückschauen', '2 · Drei Ziele', '3 · Überfälliges aufräumen', '4 · Woche verteilen', '5 · Gewohnheiten']) await expect(p.getByRole('region', { name: n })).toBeVisible();
   await expect(p.getByRole('region', { name: 'Wochenplan' })).toContainText('23.11.');
   // E165: Projekte aufklappbar unter den Zielen
   await p.getByText('📁 Deine Projekte ansehen').click();
   await expect(p.getByRole('region', { name: '2 · Drei Ziele' }).locator('.projekte, .projekte-leer').first()).toBeVisible();
-  await p.getByRole('checkbox', { name: '1 · Zurückschauen erledigt' }).check();
-  await expect(p).toContainText('1/4 erledigt');
-  await page.reload();
-  await expect(page.getByRole('checkbox', { name: '1 · Zurückschauen erledigt' })).toBeChecked();
-  for (const n of ['2 · Drei Ziele', '3 · Woche verteilen', '4 · Gewohnheiten']) await page.getByRole('checkbox', { name: `${n} erledigt` }).check();
-  await expect(page.getByRole('region', { name: 'Wochenplanung' })).toContainText('4/4 erledigt – gute Woche!');
+  await expect(p).toContainText('5/5 erledigt – gute Woche!');
+  // Häkchen weg → wieder offen, Hinweis kommt zurück; alle Häkchen → fertig
+  await p.getByRole('checkbox', { name: '1 · Zurückschauen erledigt' }).click();
+  await expect(p).toContainText('4/5 erledigt');
   await page.goto('/heute');
-  await expect(page.getByRole('link', { name: /Zeit für die Wochenplanung/ })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /Zeit für die Wochenreview/ })).toBeVisible();
+  await page.goto('/planen');
+  await page.getByRole('checkbox', { name: '1 · Zurückschauen erledigt' }).click();
+  await expect(page.getByRole('region', { name: 'Wochenplanung' })).toContainText('5/5 erledigt');
+  await page.goto('/heute');
+  await expect(page.getByRole('link', { name: /Zeit für die Wochenreview/ })).toHaveCount(0);
 });
 
 test('Fokus-Vollbild: Schritte des To-dos abhaken und ergänzen, ohne den Fokus zu verlassen (E136)', async ({ page }, info) => {

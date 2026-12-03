@@ -97,6 +97,8 @@ export type LiveEreignis =
   | { typ: 'aussehen.geaendert' }
   | { typ: 'tastenkuerzel.geaendert' }
   | { typ: 'vorlagen.geaendert' }
+  | { typ: 'wochenreview.geaendert' }
+  | { typ: 'ausgeblendet.geaendert' }
   | { typ: 'apps.geaendert' }
   | { typ: 'ablage.geaendert' }
   | { typ: 'kirchturm.geaendert' }
@@ -1139,6 +1141,38 @@ export * from './einsichten.js';
 export * from './etappen.js';
 export * from './boerse.js';
 export * from './eingang.js';
+
+/** E267: Aufräumen – Nutzung je Gebäude/Reiter/Seite und was Leif ausgeblendet hat */
+export interface NutzungEintrag {
+  /** gebaeude:<id> · reiter:<id>/<reiter> · seite:<pfad> */
+  schluessel: string;
+  anzahl: number;
+  /** letzter Tag (JJJJ-MM-TT) */
+  zuletzt: string;
+}
+export interface NutzungAntwort {
+  tage: number;
+  ab: string;
+  /** erster gezählter Tag überhaupt (null = noch nichts gezählt) */
+  seit: string | null;
+  eintraege: NutzungEintrag[];
+}
+export interface Ausgeblendet {
+  gebaeude: string[];
+  /** <Gebäude-ID>/<Reiter> */
+  reiter: string[];
+}
+
+/** E267: Schritte der Wochenreview (/planen, /wochenreview) */
+export const WOCHENREVIEW_SCHRITTE = ['rueckblick', 'ziele', 'aufraeumen', 'verteilen', 'gewohnheiten'] as const;
+export type WochenreviewSchritt = (typeof WOCHENREVIEW_SCHRITTE)[number];
+export interface WochenreviewStand {
+  /** Montag der Planungswoche (sonntags: die kommende) */
+  woche: string;
+  schritte: WochenreviewSchritt[];
+  /** Zeitpunkt „Review fertig“ */
+  fertig?: number;
+}
 export * from './aussehen.js';
 export * from './krypto.js';
 
@@ -1179,4 +1213,6 @@ export interface WartetAuf {
   ergebnisse: { chatId: string; titel: string; gebaeude: string; vorschau: string; zeit: string; fehler?: true }[];
   /** offene To-dos, die heute fällig oder überfällig sind (inkl. Nachfass-Tag bei „wartet auf“) */
   faellig: { pfad: string; version: string; titel: string; faellig: string; ueberfaellig: boolean; wichtig?: boolean; wartet?: string }[];
+  /** E267: sonntags/montags, solange die Wochenreview der Planungswoche offen ist (Montag als JJJJ-MM-TT) */
+  wochenreview?: string;
 }

@@ -6,6 +6,7 @@ import { api } from '../api';
 import { linkKlick } from '../router';
 import { webglMoeglich } from '../dorf/gl';
 import { Em } from '../apple/wissen-teile';
+import { useAusgeblendet } from '../nutzung';
 
 // three.js wird nur geladen, wenn das Dorf wirklich gezeigt wird
 const DorfAnsicht = lazy(() => import('../dorf/DorfAnsicht'));
@@ -45,6 +46,7 @@ class Fehlergrenze extends Component<{ ersatz: ReactNode; children: ReactNode },
 
 export function DorfListe({ zumDorf, hinweis }: { zumDorf: (() => void) | null; hinweis?: string }) {
   const g = useQuery({ queryKey: ['gebaeude'], queryFn: () => api<Gebaeude[]>('/api/gebaeude') });
+  const { gebaeudeAus } = useAusgeblendet();
   const s = useQuery({ queryKey: ['dorf-status'], queryFn: () => api<DorfStatus>('/api/dorf/status'), refetchInterval: 60_000 });
   if (g.isPending) return <p>Lade Gebäude …</p>;
   if (g.isError) return <p className="fehler">{g.error.message}</p>;
@@ -60,7 +62,7 @@ export function DorfListe({ zumDorf, hinweis }: { zumDorf: (() => void) | null; 
       </div>
       {hinweis && <p className="leise">{hinweis}</p>}
       <div className="gebaeude-raster">
-        {g.data.map((x) => {
+        {g.data.filter((x) => !gebaeudeAus(x.id)).map((x) => {
           const st = s.data?.gebaeude[x.id];
           const figuren = s.data?.figuren.filter((f) => f.gebaeude === x.id).length ?? 0;
           return (

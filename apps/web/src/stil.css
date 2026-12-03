@@ -2360,3 +2360,13 @@ a.ablage-titel:hover { text-decoration: underline; }
 .vorlagen-liste { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.6rem; }
 .vorlagen-liste li { display: grid; gap: 0.3rem; }
 .vorlagen-liste textarea { width: 100%; box-sizing: border-box; }
+
+/* E267: Wochenreview + Aufräumen */
+.planen-weiter { display: flex; justify-content: space-between; gap: 0.5rem; margin-top: 0.8rem; }
+.aufraeumen-liste { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.4rem; }
+.aufraeumen-liste li { display: flex; flex-wrap: wrap; gap: 0.3rem 0.8rem; align-items: center; padding: 0.35rem 0; border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent); }
+.aufraeumen-tabelle { width: 100%; border-collapse: collapse; }
+.aufraeumen-tabelle td, .aufraeumen-tabelle th { padding: 0.3rem 0.4rem; text-align: left; border-bottom: 1px solid color-mix(in srgb, currentColor 10%, transparent); }
+.aufraeumen-tabelle td.zahl, .aufraeumen-tabelle th.zahl { text-align: right; font-variant-numeric: tabular-nums; }
+.aufraeumen-tabelle tr.ausgeblendet td { opacity: 0.55; }
+.aufraeumen-reiter td:first-child { padding-left: 1.6rem; }

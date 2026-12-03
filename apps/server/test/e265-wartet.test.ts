@@ -19,7 +19,7 @@ describe('Wartet auf dich (E265)', () => {
   it('sammelt alles, was Leifs Zug ist, und lässt Erledigtes verschwinden', async () => {
     const d = await dorf();
     const holen = async () => (await d.app.inject({ url: '/api/wartet', headers: d.h })).json() as WartetAuf;
-    expect((await holen()).gesamt).toBe(0);
+    expect((await holen()).gesamt).toBe(1); // nur die offene Wochenreview (Montag, E267)
     expect((await d.app.inject({ url: '/api/wartet' })).statusCode).toBe(401);
 
     // Ergebnis: ein Lauf auf Leifs Klick, Antwort noch nicht gesehen
@@ -51,7 +51,8 @@ describe('Wartet auf dich (E265)', () => {
       ['Jetzt', false],
       ['Alt', true],
     ]);
-    expect(w.gesamt).toBe(1 + 1 + 1 + 2);
+    expect(w.wochenreview).toBe('2026-11-16'); // Montag: Wochenreview noch offen (E267)
+    expect(w.gesamt).toBe(1 + 1 + 1 + 2 + 1);
 
     // Rückfrage per Knopf beantworten
     const id = w.rueckfragen[0]!.id;

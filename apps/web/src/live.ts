@@ -75,6 +75,13 @@ export function useLiveVerbindung(qc: QueryClient, aktiv: boolean) {
           case 'apps.geaendert':
             void qc.invalidateQueries({ queryKey: ['apps'] });
             break;
+          case 'wochenreview.geaendert':
+            void qc.invalidateQueries({ queryKey: ['wochenreview'] });
+            void qc.invalidateQueries({ queryKey: ['wartet'] });
+            break;
+          case 'ausgeblendet.geaendert':
+            void qc.invalidateQueries({ queryKey: ['ausgeblendet'] });
+            break;
           case 'vorlagen.geaendert':
             void qc.invalidateQueries({ queryKey: ['vorlagen'] });
             break;
