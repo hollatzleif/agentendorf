@@ -29,9 +29,10 @@ test('Apple: „Aus Ablage“ als runder Knopf neben „+“, Zahl am „Letzte 
   await page.route('**/api/chats/ungelesen', (r) => r.fulfill({ json: { gesamt: 3, jeGebaeude: {} } }));
 
   await page.goto('/gebaeude/Rathaus');
-  await page.getByLabel('Neue Aufgabe für den Bürgermeister').fill(`Darstellung ${info.project.name} ${Date.now()}`);
+  const kennung = `Darstellung ${info.project.name} ${Date.now()}`;
+  await page.getByLabel('Neue Aufgabe für den Bürgermeister').fill(kennung);
   await page.getByRole('button', { name: 'Auf den Schreibtisch' }).click();
-  await page.locator('.chatliste li').first().getByRole('link').first().click();
+  await page.locator('.chatliste li').filter({ hasText: kennung }).first().getByRole('link').first().click();
   await expect(page.getByText(/Lauf 1: fertig/)).toBeVisible({ timeout: 30_000 });
 
   const eingabe = page.locator('.chat-eingabe').filter({ visible: true }).first();

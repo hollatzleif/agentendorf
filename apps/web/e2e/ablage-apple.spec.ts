@@ -11,10 +11,12 @@ test('Zwischenablage im Apple-Look: Panel über die ganze Höhe, auch im gescrol
   const origin = new URL(page.url()).origin;
   await page.request.post('/api/ablage/leeren', { headers: { origin }, data: {} });
   await page.goto('/gebaeude/Rathaus');
-  const titel = `Ablage Apple ${info.project.name} ${Date.now()} ${'lange Nachricht mit Pfaden Rathaus/buergermeister-todos/2026-12-02_1152_rundgang - [ ] (bis 05.12.) (FÄLLIG) '.repeat(4)}`;
+  const kennung = `Ablage Apple ${info.project.name} ${Date.now()}`;
+  const titel = `${kennung} ${'lange Nachricht mit Pfaden Rathaus/buergermeister-todos/2026-12-02_1152_rundgang - [ ] (bis 05.12.) (FÄLLIG) '.repeat(4)}`;
   await page.getByLabel('Neue Aufgabe für den Bürgermeister').fill(titel);
   await page.getByRole('button', { name: 'Auf den Schreibtisch' }).click();
-  await page.locator('.chatliste li').first().getByRole('link').first().click();
+  // genau diesen Chat öffnen (oben steht sonst evtl. noch ein älterer)
+  await page.locator('.chatliste li').filter({ hasText: kennung }).first().getByRole('link').first().click();
   await expect(page.getByText(/Lauf 1: fertig/)).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Diesen Chat in die Zwischenablage legen' }).click();
   await page.mouse.wheel(0, 2000);
