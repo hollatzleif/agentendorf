@@ -3068,3 +3068,11 @@ Leif fragte, wie er mit der App am effektivsten arbeitet und was dafür fehlt. V
   - Nichts wird gelöscht, und was gerade offen ist, bleibt sichtbar.
   - Das 3D-Dorf bleibt vollständig, ebenso die Agenten – Ausblenden ist reine Ansicht.
   - Automatisch ausgeblendet wird nichts: Die Zahlen sind erst nach ein paar Wochen aussagekräftig, und Leif entscheidet.
+
+## E268 – Apple-Darstellung nachgebessert (03.12.)
+Leif hat im Apple-Look vier Stellen gemeldet, die schlecht aussahen. Ursachen und Lösung:
+- **„Aus Ablage“ im Chat:** Der Knopf hatte im Raster der Eingabeleiste keinen Platz, rutschte in eine eigene Zeile, und der Text lief aus dem 38-px-Kreis. Jetzt ist er ein runder Symbol-Knopf direkt neben „+“ (Text nur für Vorleser/Tooltip). Im Dorf-Look bleibt er unverändert.
+- **Saxo-Kopf:** Er ist jetzt eine Zeile. Links stehen „Saxo“ und der Stand, rechts drei gleich große kleine Knöpfe („Beträge verbergen“, „Aktualisieren“, „Trennen“). Der Schalter für die Beträge sitzt nur dann im Saxo-Kopf, wenn Saxo eingerichtet ist; sonst steht er wie bisher für sich.
+- **Reader-Leiste:** Die schlanke Knopfregel des Readers (min-width/Padding) galt auch für die Farbpunkte und machte sie oval. Die Punkte sind davon jetzt ausgenommen und echte Kreise. Die Werkzeuge sind im Apple-Look eine Segment-Gruppe mit eigenen Symbolen, im Dorf-Look gleich breit. Die Lupe überdeckt das Suchfeld nicht mehr.
+- **Zahl am „Letzte Chats“-Knopf:** Sie ist jetzt eine rote Plakette oben rechts, nicht mehr grau unter dem Symbol.
+- Ein e2e-Test misst das alles (`apple-darstellung.spec.ts`): gleiche Höhen, runde Punkte, Lage der Plakette, Apple und Dorf.

@@ -602,6 +602,9 @@ input::file-selector-button {
 /* Bank (Etappe 7) */
 .bank-kopf { display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center; margin-bottom: 0.8rem; }
 .bank-kopf select { width: auto; }
+.saxo-kopf-titel { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.2rem 0.6rem; min-width: 0; }
+.saxo-kopf-knoepfe { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem; margin-left: auto; }
+.saxo-kopf-knoepfe button { margin: 0; }
 .bank-kacheln { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.6rem; margin-bottom: 1rem; }
 .bank-kachel { display: flex; flex-direction: column; gap: 0.1rem; padding: 0.6rem 0.8rem; background: var(--flaeche); border: 2px solid var(--navy); border-radius: 14px; box-shadow: 0 3px 0 var(--navy); }
 .bank-kachel strong { font-size: 1.2rem; font-variant-numeric: tabular-nums; }

@@ -5,6 +5,7 @@ import { api, ApiFehler } from '../api';
 import { Sparkline, usePrivat } from '../boerse/teile';
 import type { BoerseAnalyse } from '@dorf/shared';
 import { useDesign } from '../apple/design';
+import { EmText } from '../hafen/zeichen';
 
 const prozent = (n: number | null | undefined) => (n == null ? '–' : `${n >= 0 ? '+' : ''}${(n * 100).toLocaleString('de-DE', { maximumFractionDigits: 1 })} %`);
 const zahl = (n?: number, st = 2) => (n == null ? '–' : n.toLocaleString('de-DE', { maximumFractionDigits: st }));
@@ -13,7 +14,7 @@ const zahl = (n?: number, st = 2) => (n == null ? '–' : n.toLocaleString('de-D
  * Saxo (E73): Depotwert, Positionen und Performance direkt aus Leifs Saxo-Konto – nur lesen.
  * Anmelden: Knopf → Saxo-Login → zurück ins Dorf. Das Dorf hält die Sitzung selbst am Leben.
  */
-export function SaxoDepot() {
+export function SaxoDepot({ extra }: { extra?: React.ReactNode } = {}) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['boerse', 'saxo'], queryFn: () => api<SaxoUebersicht>('/api/boerse/saxo') });
   const [meldung, setMeldung] = useState('');
@@ -72,23 +73,29 @@ export function SaxoDepot() {
   const geld = (n: number | null | undefined) => (n == null || !st ? '–' : privat ? '•••' : n.toLocaleString('de-DE', { style: 'currency', currency: st.waehrung }));
   return (
     <section className="saxo" aria-label="Saxo">
-      <div className="zeile bank-kopf">
-        <h3 style={{ margin: 0 }}>Saxo</h3>
-        {d.verbunden ? (
-          <>
-            <button type="button" onClick={() => void tun(() => api('/api/boerse/saxo/aktualisieren', { body: {} }))} disabled={laeuft}>
-              {laeuft ? 'Hole …' : '↻ Aktualisieren'}
+      {/* ein Kopf, eine Zeile: links Titel + Stand, rechts gleich große kleine Knöpfe (Leif, 03.12.: vorher drei Größen, zwei Zeilen) */}
+      <div className="zeile bank-kopf saxo-kopf">
+        <div className="saxo-kopf-titel">
+          <h3 style={{ margin: 0 }}>Saxo</h3>
+          {st && <span className="leise">Stand {new Date(st.zeit).toLocaleString('de-AT', { dateStyle: 'short', timeStyle: 'short' })}</span>}
+        </div>
+        <div className="saxo-kopf-knoepfe">
+          {extra}
+          {d.verbunden ? (
+            <>
+              <button type="button" className="klein" onClick={() => void tun(() => api('/api/boerse/saxo/aktualisieren', { body: {} }))} disabled={laeuft}>
+                {laeuft ? 'Hole …' : <EmText t="↻ Aktualisieren" />}
+              </button>
+              <button type="button" className="klein" onClick={() => void tun(() => api('/api/boerse/saxo/abmelden', { body: {} }))}>
+                Trennen
+              </button>
+            </>
+          ) : (
+            <button type="button" className="haupt klein" onClick={() => void verbinden()} disabled={laeuft}>
+              Mit Saxo verbinden
             </button>
-            <button type="button" className="klein" onClick={() => void tun(() => api('/api/boerse/saxo/abmelden', { body: {} }))}>
-              Trennen
-            </button>
-          </>
-        ) : (
-          <button type="button" className="haupt" onClick={() => void verbinden()} disabled={laeuft}>
-            Mit Saxo verbinden
-          </button>
-        )}
-        {st && <span className="leise">Stand {new Date(st.zeit).toLocaleString('de-AT', { dateStyle: 'short', timeStyle: 'short' })}</span>}
+          )}
+        </div>
       </div>
       {meldung && <p className="hinweis">{meldung}</p>}
       {d.fehler && <p className="fehler">{d.fehler}</p>}

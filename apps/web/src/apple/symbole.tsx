@@ -381,6 +381,7 @@ export const SYMBOLE = {
   ),
   bewegen: <path d="M12 3v18M3 12h18M9.5 5.5 12 3l2.5 2.5M9.5 18.5 12 21l2.5-2.5M5.5 9.5 3 12l2.5 2.5M18.5 9.5 21 12l-2.5 2.5" />,
   auswahl: <rect x="4" y="5" width="16" height="14" rx="1.5" strokeDasharray="2.6 2.6" />,
+  textcursor: <path d="M9 4h6M9 20h6M12 4v16M10 12h4" />,
   lasso: (
     <>
       <ellipse cx="12.5" cy="9.5" rx="7.5" ry="5" />

@@ -12,6 +12,8 @@ import { ablegen, AblegenKnopf } from '../ablage/Ablage';
 import { TextAnsicht, UmgewandeltAnsicht } from '../seiten/Bibliothek';
 import { AuswahlLeiste, EingabeDialog, standardAktionen, useDomAuswahl, type AuswahlAktion } from './AuswahlLeiste';
 import { FARBEN, PdfReader, type PdfSteuerung, type Werkzeug } from './PdfReader';
+import { useDesign } from '../apple/design';
+import { Symbol } from '../apple/Ikon';
 import './reader.css';
 
 export function ReaderSeite() {
@@ -25,6 +27,7 @@ export function ReaderSeite() {
   const pdf = useRef<PdfSteuerung>(null);
   const [vollbild, setVollbild] = useState(false);
   const [werkzeug, setWerkzeug] = useState<Werkzeug>('auswahl');
+  const apple = useDesign() === 'apple';
   const [farbe, setFarbe] = useState(FARBEN[0]!);
   const [meldung, setMeldung] = useState('');
   const [offen, setOffen] = useState(0);
@@ -107,17 +110,19 @@ export function ReaderSeite() {
         )}
         {d.art === 'pdf' && (
           <span className="reader-werkzeuge" role="toolbar" aria-label="Werkzeuge">
-            {(
-              [
-                ['auswahl', '𝐈', 'Text auswählen (H)'],
-                ['stift', '✒️', 'Stift (P)'],
-                ['notiz', '📝', 'Notiz setzen (N)'],
-              ] as const
-            ).map(([w, s, t]) => (
-              <button key={w} type="button" className={`klein${werkzeug === w ? ' aktiv' : ''}`} aria-pressed={werkzeug === w} title={t} aria-label={t} onClick={() => setWerkzeug(w)}>
-                {s}
-              </button>
-            ))}
+            <span className="reader-werkzeug-gruppe a-segmente">
+              {(
+                [
+                  ['auswahl', '𝐈', 'textcursor', 'Text auswählen (H)'],
+                  ['stift', '✒️', 'feder', 'Stift (P)'],
+                  ['notiz', '📝', 'karteikarte', 'Notiz setzen (N)'],
+                ] as const
+              ).map(([w, s, sym, t]) => (
+                <button key={w} type="button" className={`klein reader-werkzeug${werkzeug === w ? ' aktiv' : ''}`} aria-pressed={werkzeug === w} title={t} aria-label={t} onClick={() => setWerkzeug(w)}>
+                  {apple ? <Symbol name={sym} /> : s}
+                </button>
+              ))}
+            </span>
             <span className="reader-farben">
               {FARBEN.map((f) => (
                 <button key={f} type="button" className={`reader-farbe${farbe === f ? ' aktiv' : ''}`} style={{ background: f }} aria-label={`Farbe ${f}`} aria-pressed={farbe === f} onClick={() => setFarbe(f)} />

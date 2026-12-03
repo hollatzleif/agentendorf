@@ -7,7 +7,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AblageEintrag } from '@dorf/shared';
 import { api, ApiFehler } from '../api';
 import { bibliothekUrl, linkKlick } from '../router';
-import { Em } from '../apple/wissen-teile';
+import { Em, Unsichtbar } from '../apple/wissen-teile';
+import { useDesign } from '../apple/design';
 
 export const ABLAGE_MIME = 'text/x-dorf-ablage';
 const SYMBOL: Record<AblageEintrag['art'], string> = { datei: '📄', ordner: '📁', chat: '💬', text: '❝' };
@@ -240,6 +241,7 @@ export function AusAblageWahl({ gewaehlt, setGewaehlt }: { gewaehlt: AblageEintr
   const qc = useQueryClient();
   const l = a.data ?? [];
   const ref = useRef<HTMLDivElement>(null);
+  const apple = useDesign() === 'apple';
   useEffect(() => {
     if (!offen) return;
     const weg = (e: MouseEvent) => {
@@ -252,8 +254,17 @@ export function AusAblageWahl({ gewaehlt, setGewaehlt }: { gewaehlt: AblageEintr
   const an = (id: string) => gewaehlt.some((x) => x.id === id);
   return (
     <div className="aus-ablage" ref={ref}>
-      <button type="button" className="anhang-knopf" aria-expanded={offen} onClick={() => setOffen((x) => !x)} data-testid="aus-ablage">
-        <Em e="📋" /> Aus Ablage
+      <button type="button" className="anhang-knopf" aria-expanded={offen} onClick={() => setOffen((x) => !x)} data-testid="aus-ablage" title="Aus Ablage">
+        {apple ? (
+          <>
+            <Em e="📋" />
+            <Unsichtbar>Aus Ablage</Unsichtbar>
+          </>
+        ) : (
+          <>
+            <Em e="📋" /> Aus Ablage
+          </>
+        )}
       </button>
       {offen && (
         <div className="aus-ablage-liste" role="listbox" aria-multiselectable="true" aria-label="Aus der Zwischenablage anhängen">

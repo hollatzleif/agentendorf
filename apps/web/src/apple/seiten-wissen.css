@@ -224,6 +224,13 @@ html[data-design='apple'] .chat-eingabe .anhang-knopf:active,
 html[data-design='apple'] .chat-eingabe .chat-senden:not(:disabled):active { transform: scale(0.92); }
 html[data-design='apple'] .chat-eingabe .anhang-knopf:focus-visible,
 html[data-design='apple'] .chat-eingabe .chat-senden:focus-visible { outline: 2px solid var(--a-blau); outline-offset: 2px; }
+/* „Aus Ablage“ als zweiter runder Knopf neben „+“ (sonst rutschte er in eine eigene Zeile und der Text lief heraus) */
+html[data-design='apple'] .chat-eingabe:has(> .werkzeuge > .aus-ablage) { grid-template-columns: auto auto minmax(0, 1fr) auto; }
+html[data-design='apple'] .chat-eingabe:has(> .werkzeuge > .aus-ablage) textarea { grid-column: 3; }
+html[data-design='apple'] .chat-eingabe:has(> .werkzeuge > .aus-ablage) .chat-senden { grid-column: 4; }
+html[data-design='apple'] .chat-eingabe .aus-ablage { grid-column: 2; grid-row: 1; display: block; position: relative; }
+html[data-design='apple'] .chat-eingabe .aus-ablage .anhang-knopf { margin: 0; }
+html[data-design='apple'] .chat-eingabe .aus-ablage .a-symbol { width: 20px; height: 20px; }
 html[data-design='apple'] .chat-eingabe .datei-karten.gewaehlt { grid-column: 1 / -1; margin: 2px 4px; }
 html[data-design='apple'] .chat-eingabe .chat-abbrechen {
   grid-column: 1 / -1; justify-self: center; min-height: 32px; padding: 4px 14px; border: 0; border-radius: var(--a-r-voll); box-shadow: none;
@@ -661,6 +668,10 @@ html[data-design='apple'] .mailliste .plus { color: color-mix(in srgb, var(--a-g
 
 /* ---------- Bank (Wallet-Übersicht) ---------- */
 html[data-design='apple'] .bank-kopf { gap: 10px; margin-bottom: 14px; }
+html[data-design='apple'] .saxo-kopf-titel .leise { font: var(--a-footnote); color: var(--a-text2); }
+html[data-design='apple'] .saxo-kopf-knoepfe { gap: 6px; }
+html[data-design='apple'] .saxo-kopf-knoepfe button.klein { margin: 0; }
+html[data-design='apple'] .saxo-kopf-knoepfe .a-symbol { width: 0.95rem; height: 0.95rem; }
 html[data-design='apple'] .bank-wallet { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: 'rest rest' 'ein aus'; gap: 12px; margin-bottom: 18px; }
 html[data-design='apple'] .bank-kachel { gap: 4px; padding: 14px 16px; border: 0; border-radius: var(--a-r-l); background: var(--a-flaeche); box-shadow: var(--a-schatten-1); }
 html[data-design='apple'] .bank-wallet > .bank-kachel:nth-child(1) { grid-area: ein; }

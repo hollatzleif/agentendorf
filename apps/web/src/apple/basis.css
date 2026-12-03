@@ -590,6 +590,11 @@ html[data-design='apple'] .a-plakette {
   position: absolute; top: -3px; right: -3px; min-width: 1.15rem; height: 1.15rem; padding: 0 0.3rem; border-radius: 99px; background: var(--a-rot); color: #fff;
   font: 600 0.6875rem/1.15rem var(--a-schrift); text-align: center; box-shadow: 0 0 0 2px var(--a-grund);
 }
+/* Zahl ungelesener Chats an einem runden Glasknopf: iOS-Plakette oben rechts statt unter dem Symbol (Leif, 03.12.) */
+html[data-design='apple'] .a-glasknopf .ungelesen-zahl {
+  position: absolute; top: -3px; right: -3px; display: block; min-width: 1.15rem; height: 1.15rem; padding: 0 0.3rem; margin: 0; border-radius: 99px;
+  background: var(--a-rot); color: #fff; font: 600 0.6875rem/1.15rem var(--a-schrift); text-align: center; box-shadow: 0 0 0 2px var(--a-grund);
+}
 html[data-design='apple'] .a-live { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--a-grau); margin: 0 0.35rem; flex: none; }
 html[data-design='apple'] .a-live.verbunden { background: var(--a-gruen); }
 html[data-design='apple'] .a-live.getrennt { background: var(--a-rot); }
