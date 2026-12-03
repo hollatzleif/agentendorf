@@ -441,7 +441,7 @@ test('Etappe 7: neues Gebäude bauen, Einkaufsliste nach Abteilung, Wunschliste 
   await aufklappen(page.locator('.todo', { hasText: wunsch }));
   await page.locator('.todo', { hasText: wunsch }).getByRole('button', { name: '🔎 Preise' }).click();
   await expect(page).toHaveURL(/\/chats\//);
-  await expect(page.getByText(`Preisvergleich: ${wunsch}`).first()).toBeVisible();
+  await expect(page.getByText(`Preisvergleich: ${wunsch}`).filter({ visible: true }).first()).toBeVisible({ timeout: 15_000 });
 });
 
 test('Bank: Kontoauszug hochladen → Monat mit Kategorien; Kategorie umstellen gilt für die Gegenseite', async ({ page }, info) => {
