@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { appleAn } from './apple-hilfe';
 
 /** E259: Reader – PDF mit Textebene, Auswahl → Markieren/Text ändern → Speichern, Suche, Seiten, Vollbild; Markdown mit Auswahl-Leiste */
 async function anmelden(page: Page) {
@@ -117,6 +118,10 @@ test('Reader: PDF auswählen, markieren, Text ändern, speichern; Suche, Seite, 
   await expect(zeile).toBeAttached({ timeout: 10_000 });
   await zeile.scrollIntoViewIfNeeded();
   await zeile.selectText();
+  // Ablegen liegt hinter „›“ (wie bei iOS)
+  await expect(leiste.locator('[data-aktion="ablegen"]')).toHaveCount(0);
+  await leiste.getByTestId('auswahl-weitere').click();
+  await expect(leiste.locator('[data-aktion="unterstreichen"]')).toBeVisible();
   await leiste.locator('[data-aktion="ablegen"]').click();
   await expect(page.getByRole('status').filter({ hasText: 'liegt in der Ablage' })).toBeVisible();
   // kein Überlauf am Handy
@@ -233,4 +238,36 @@ test('Tastenkürzel: Standard „G H“, Maustaste aufnehmen und auslösen, Konf
   await page.keyboard.press('Alt+w');
   await expect(page.getByTestId('tab')).toHaveCount(vorher);
   await page.request.put('/api/tastenkuerzel', { headers: { origin }, data: {} });
+});
+
+test('Reader im Apple-Look: Auswahl-Leiste als Glas-Menü, lesbar, schmal', async ({ page }, info) => {
+  for (const dunkel of [false, true]) {
+    await appleAn(page, { dunkel });
+    await anmelden(page);
+    const origin = new URL(page.url()).origin;
+    const pfad = `E259-${info.project.name}/apple-${dunkel ? 'dunkel' : 'hell'}-${Date.now()}.md`;
+    expect((await page.request.put('/api/vault/datei', { headers: { origin }, data: { pfad, inhalt: '# Notiz\n\nDie sequence-only model reaches an AUROC of 0.94 in HaCaT.', neu: true } })).ok()).toBe(true);
+    await page.goto(`/lesen?pfad=${encodeURIComponent(pfad)}`);
+    await page.getByTestId('reader').getByText('AUROC of 0.94').selectText();
+    const leiste = page.getByTestId('auswahl-leiste');
+    await expect(leiste).toBeVisible();
+    const st = await leiste.evaluate((el) => {
+      const s = getComputedStyle(el);
+      const k = getComputedStyle(el.querySelector('button[data-aktion]')!);
+      const symbol = getComputedStyle(el.querySelector('.auswahl-symbol')!).display;
+      return { bg: s.backgroundColor, farbe: k.color, symbol, breite: el.getBoundingClientRect().right, knoepfe: el.querySelectorAll('button').length };
+    });
+    const kanaele = (c: string) => (c.match(/[\d.]+/g) ?? []).map(Number);
+    const [r, g, b, a = 1] = kanaele(st.bg);
+    const [fr] = kanaele(st.farbe);
+    expect(a).toBeGreaterThan(0.8); // nicht durchsichtig
+    const hellerGrund = (r! + g! + b!) / 3 > 128;
+    expect(hellerGrund).toBe(!dunkel);
+    expect(dunkel ? fr! > 200 : fr! < 60).toBe(true); // Schrift kontrastiert
+    expect(st.symbol).toBe('none'); // kein Emoji
+    expect(st.knoepfe).toBeLessThanOrEqual(6);
+    expect(st.breite).toBeLessThanOrEqual(page.viewportSize()!.width);
+    if (info.project.name === 'desktop') await page.screenshot({ path: `test-results/apple-leiste-${dunkel ? 'dunkel' : 'hell'}.png`, clip: { x: 0, y: 0, width: 1000, height: 400 } });
+    await page.context().clearCookies();
+  }
 });

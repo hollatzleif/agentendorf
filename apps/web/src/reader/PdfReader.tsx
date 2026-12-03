@@ -241,12 +241,13 @@ export const PdfReader = forwardRef<PdfSteuerung, Props>(function PdfReader({ in
   const aktionen: AuswahlAktion[] = useMemo(
     () => [
       { id: 'markieren', titel: 'Markieren', symbol: '🖍️', tun: () => ausAuswahl('markieren') },
-      { id: 'unterstreichen', titel: 'Unterstreichen', symbol: 'U̲', tun: () => ausAuswahl('unterstreichen') },
-      { id: 'durchstreichen', titel: 'Durchstreichen', symbol: 'S̶', tun: () => ausAuswahl('durchstreichen') },
+      { id: 'unterstreichen', titel: 'Unterstreichen', symbol: 'U̲', tun: () => ausAuswahl('unterstreichen'), mehr: true },
+      { id: 'durchstreichen', titel: 'Durchstreichen', symbol: 'S̶', tun: () => ausAuswahl('durchstreichen'), mehr: true },
       {
         id: 'notiz',
         titel: 'Notiz',
         symbol: '📝',
+        mehr: true,
         tun: () => {
           const je = auswahlRechtecke();
           setDialog({

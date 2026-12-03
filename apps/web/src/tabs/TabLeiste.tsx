@@ -1,5 +1,6 @@
 // E257: Tab-Leiste („Fenster“) – Desktop: schlanke Leiste unter der Kopfleiste; Handy: Knopf mit Anzahl → Übersicht.
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ChatDetail, Gebaeude } from '@dorf/shared';
 import { api } from '../api';
@@ -105,7 +106,7 @@ export function TabKnopf({ klasse = '' }: { klasse?: string }) {
       <button type="button" className={`tab-knopf ${klasse}`} aria-label={`${z.tabs.length} offene Fenster`} title="Offene Fenster" onClick={() => setOffen(true)} data-testid="tab-knopf">
         <span className="tab-knopf-zahl">{z.tabs.length}</span>
       </button>
-      {offen && <TabUebersicht schliessen={() => setOffen(false)} />}
+      {offen && createPortal(<TabUebersicht schliessen={() => setOffen(false)} />, document.body)}
     </>
   );
 }

@@ -2,6 +2,7 @@
 // Knopf mit Zähler in der Kopfleiste → schlankes Panel von rechts; Ablegen-Knöpfe an Chat, Datei, Textauswahl; im Chat/Schreibtisch
 // „Aus Ablage“ oder Karten aus dem Panel hineinziehen (MIME text/x-dorf-ablage).
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AblageEintrag } from '@dorf/shared';
 import { api, ApiFehler } from '../api';
@@ -99,7 +100,8 @@ export function AblageKnopf({ klasse = '', kinder }: { klasse?: string; kinder?:
         {kinder ?? <Em e="📋" />}
         {n > 0 && <span className="ablage-zahl">{n}</span>}
       </button>
-      {offen && <AblagePanel schliessen={() => setOffen(false)} />}
+      {/* an <body>: in der Apple-Glas-Kopfleiste (backdrop-filter) würde fixed sonst an der Leiste kleben */}
+      {offen && createPortal(<AblagePanel schliessen={() => setOffen(false)} />, document.body)}
     </>
   );
 }

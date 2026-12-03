@@ -15,6 +15,8 @@ export interface AuswahlAktion {
   titel: string;
   symbol: string;
   tun: (a: Auswahl) => void;
+  /** erst hinter „›“ (wie das Bearbeiten-Menü von iOS) – Kürzel wirken trotzdem */
+  mehr?: true;
 }
 
 /** Auswahl im DOM innerhalb von `bereich` beobachten (auch in CodeMirror, das eine echte DOM-Auswahl hält) */
@@ -54,7 +56,9 @@ export function useDomAuswahl(bereich: RefObject<HTMLElement | null>, aktiv = tr
 export function AuswahlLeiste({ auswahl, aktionen, schliessen }: { auswahl: Auswahl | null; aktionen: AuswahlAktion[]; schliessen: () => void }) {
   const leiste = useRef<HTMLDivElement>(null);
   const [breite, setBreite] = useState(0);
-  useEffect(() => setBreite(leiste.current?.offsetWidth ?? 0), [auswahl, aktionen.length]);
+  const [zweite, setZweite] = useState(false);
+  useEffect(() => setZweite(false), [auswahl?.text]);
+  useEffect(() => setBreite(leiste.current?.offsetWidth ?? 0), [auswahl, aktionen.length, zweite]);
   // E261: Kürzel für Aktionen an der Auswahl (Reader: M, U, B …)
   useEffect(() => {
     if (!auswahl) return;
@@ -83,23 +87,37 @@ export function AuswahlLeiste({ auswahl, aktionen, schliessen }: { auswahl: Ausw
   const ziel = (document.fullscreenElement as HTMLElement | null) ?? document.body;
   return createPortal(
     <div className="auswahl-leiste" role="toolbar" aria-label="Zur Auswahl" ref={leiste} style={{ left, top }} data-testid="auswahl-leiste">
-      {aktionen.map((x) => (
-        <button
-          key={x.id}
-          type="button"
-          // Auswahl behalten: nicht fokussieren
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => {
-            x.tun(auswahl);
-            schliessen();
-          }}
-          title={x.titel}
-          data-aktion={x.id}
-        >
-          <span aria-hidden>{x.symbol}</span>
-          <span className="auswahl-titel">{x.titel}</span>
+      {zweite && (
+        <button type="button" className="auswahl-blaettern" onMouseDown={(e) => e.preventDefault()} onClick={() => setZweite(false)} aria-label="Zurück" title="Zurück">
+          ‹
         </button>
-      ))}
+      )}
+      {aktionen
+        .filter((x) => !!x.mehr === zweite)
+        .map((x) => (
+          <button
+            key={x.id}
+            type="button"
+            // Auswahl behalten: nicht fokussieren
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              x.tun(auswahl);
+              schliessen();
+            }}
+            title={x.titel}
+            data-aktion={x.id}
+          >
+            <span className="auswahl-symbol" aria-hidden>
+              {x.symbol}
+            </span>
+            <span className="auswahl-titel">{x.titel}</span>
+          </button>
+        ))}
+      {!zweite && aktionen.some((x) => x.mehr) && (
+        <button type="button" className="auswahl-blaettern" onMouseDown={(e) => e.preventDefault()} onClick={() => setZweite(true)} aria-label="Weitere" title="Weitere" data-testid="auswahl-weitere">
+          ›
+        </button>
+      )}
     </div>,
     ziel,
   );
@@ -121,7 +139,7 @@ export function standardAktionen(pfad: string, ablegenFn: (text: string) => void
   return [
     { id: 'fragen', titel: 'Bibliothekar fragen', symbol: '💬', tun: (a) => bibliothekarOeffnen({ pfad, auswahl: a.text, ...(a.seite ? { seite: a.seite } : {}), modus: 'fragen' }) },
     { id: 'aendern-lassen', titel: 'Ändern lassen', symbol: '✨', tun: (a) => bibliothekarOeffnen({ pfad, auswahl: a.text, ...(a.seite ? { seite: a.seite } : {}), modus: 'aendern' }) },
-    { id: 'ablegen', titel: 'Ablegen', symbol: '📋', tun: (a) => ablegenFn(a.text) },
+    { id: 'ablegen', titel: 'Ablegen', symbol: '📋', tun: (a) => ablegenFn(a.text), mehr: true },
     {
       id: 'kopieren',
       titel: 'Kopieren',

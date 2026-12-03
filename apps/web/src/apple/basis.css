@@ -851,3 +851,26 @@ html[data-design='apple'] .ablage-zahl { background: var(--a-rot); }
 html[data-design='apple'] .ablage-chip { background: color-mix(in srgb, var(--a-blau) 12%, transparent); font-weight: 500; }
 html[data-design='apple'] .toast { background: rgb(30 30 30 / 0.88); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); font-weight: 500; }
 html[data-design='apple'] .aus-ablage-liste { background: var(--a-flaeche); border: 0.5px solid var(--a-trenner-fein); }
+
+/* E259 (Nachtrag): Leiste an einer Textauswahl wie das Bearbeiten-Menü von iOS/macOS – Glas, Systemschrift, Trennlinien, ohne Emoji.
+   Die Dorf-Fassung färbt mit --navy-dunkel und weißer Schrift; im Apple-Look ist die Variable hell → unlesbar. */
+html[data-design='apple'] .auswahl-leiste {
+  gap: 0; padding: 0; border-radius: var(--a-r-m); overflow: hidden;
+  background: var(--a-glas-dicht); -webkit-backdrop-filter: var(--a-glas-blur); backdrop-filter: var(--a-glas-blur);
+  box-shadow: var(--a-glas-schatten), inset 0 0 0 0.5px var(--a-glas-rand);
+}
+html[data-design='apple'] .auswahl-leiste button {
+  color: var(--a-text); font: 400 0.9375rem/1.2 var(--a-schrift); padding: 0.55rem 0.8rem; border-radius: 0;
+}
+html[data-design='apple'] .auswahl-leiste button + button { box-shadow: inset 0.5px 0 0 var(--a-trenner); }
+html[data-design='apple'] .auswahl-leiste button:hover, html[data-design='apple'] .auswahl-leiste button:focus-visible { background: var(--a-fuellung); }
+html[data-design='apple'] .auswahl-leiste .auswahl-symbol { display: none; }
+html[data-design='apple'] .auswahl-leiste .auswahl-titel { display: inline; }
+html[data-design='apple'] .auswahl-leiste .auswahl-blaettern { font-size: 1.15rem; color: var(--a-akzent); opacity: 1; padding: 0.45rem 0.7rem; }
+html[data-design='apple'] .eingabe-hintergrund { background: var(--a-scrim); }
+html[data-design='apple'] .eingabe-dialog {
+  background: var(--a-flaeche); color: var(--a-text); border: 0; border-radius: var(--a-r-l); box-shadow: var(--a-glas-schatten); font: var(--a-body); padding: 1rem;
+}
+html[data-design='apple'] .eingabe-dialog :is(textarea, input) {
+  border: 0; border-radius: var(--a-r-m); background: var(--a-fuellung); color: var(--a-text); padding: 0.55rem 0.7rem; font: var(--a-body);
+}
