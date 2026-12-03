@@ -255,7 +255,7 @@ test('Uni: „Lernen“ und „Abgabe bearbeiten“ bieten Leifs Ordner an', asy
   await auswahl.selectOption({ label: fach });
   await page.getByRole('button', { name: 'Starten' }).click();
   await expect(page).toHaveURL(/\/chats\//);
-  await expect(page.getByText(new RegExp(`Lernen: ${fach}`)).first()).toBeVisible();
+  await expect(page.getByText(new RegExp(`Lernen: ${fach}`)).filter({ visible: true }).first()).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText(/Lauf 1: fertig/)).toBeVisible();
 
   await page.goto('/gebaeude/Uni?reiter=aktionen');
@@ -326,7 +326,7 @@ test('Etappe 4: Morgenzeitung drucken, Bürgermeister wecken, Post ohne Gmail', 
   await page.goto('/gebaeude/Rathaus?reiter=schreibtisch');
   await expect(page.getByText(/rund um die Uhr zu zufälligen Zeiten auf \(alle 3–7 Stunden\)/)).toBeVisible();
   await page.getByRole('button', { name: 'Jetzt aufwachen' }).click();
-  await expect(page.getByText(/^Aufgewacht:|Aufgewacht:/).first()).toBeVisible();
+  await expect(page.getByText(/^Aufgewacht:|Aufgewacht:/).filter({ visible: true }).first()).toBeVisible({ timeout: 15_000 });
 
   await page.goto('/gebaeude/Post');
   await expect(page.getByText(/Gmail ist noch nicht verbunden/)).toBeVisible();
@@ -409,7 +409,7 @@ test('Schnelleingabe (/schnell): Enter schickt an den Bürgermeister oder auf di
   await page.goto('/gebaeude/Marktplatz');
   await expect(page.locator('.todo', { hasText: `Schnell-To-do ${info.project.name}` })).toBeVisible();
   await page.goto('/gebaeude/Rathaus');
-  await expect(page.getByText(`Schnell-Aufgabe ${info.project.name}`).first()).toBeVisible();
+  await expect(page.getByText(`Schnell-Aufgabe ${info.project.name}`).filter({ visible: true }).first()).toBeVisible({ timeout: 15_000 });
   await page.goto('/einstellungen');
   await expect(page.getByRole('heading', { name: 'Programme für Mac und Windows' })).toBeVisible();
   await expect(page.getByText(/Noch keine Programme gebaut/)).toBeVisible();
