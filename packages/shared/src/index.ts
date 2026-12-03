@@ -96,6 +96,7 @@ export type LiveEreignis =
   | { typ: 'boerse.geaendert' }
   | { typ: 'aussehen.geaendert' }
   | { typ: 'tastenkuerzel.geaendert' }
+  | { typ: 'vorlagen.geaendert' }
   | { typ: 'apps.geaendert' }
   | { typ: 'ablage.geaendert' }
   | { typ: 'kirchturm.geaendert' }
@@ -1137,6 +1138,7 @@ export * from './projekte.js';
 export * from './einsichten.js';
 export * from './etappen.js';
 export * from './boerse.js';
+export * from './eingang.js';
 export * from './aussehen.js';
 export * from './krypto.js';
 

@@ -129,6 +129,9 @@ export function AppleSchale({ pfad, freigaben, konflikte, live, wartet = 0, chil
                 <span className="a-plakette">{konflikte}</span>
               </a>
             )}
+            <button type="button" className="a-glasknopf" aria-label="Eingang öffnen" title="Eingang (E)" onClick={() => window.dispatchEvent(new Event('dorf:eingang'))}>
+              <Symbol name="plus" />
+            </button>
             <LetzteChats variante="apple" kinder={<Symbol name="sprechblase" />} />
             <AblageKnopf klasse="a-glasknopf" kinder={<Symbol name="ablage" />} />
             <TabKnopf klasse="a-glasknopf" />

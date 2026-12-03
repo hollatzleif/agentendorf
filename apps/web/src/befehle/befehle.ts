@@ -79,6 +79,7 @@ export const FESTE: Fest[] = [
     ['palette', 'Befehlspalette', ['Mod+K'], () => window.dispatchEvent(new Event('dorf:palette-umschalten'))],
     ['hilfe', 'Tastenkürzel anzeigen', ['?'], () => window.dispatchEvent(new Event('dorf:tasten-hilfe'))],
     ['todo.neu', 'Neues To-do', ['N'], neuesTodo],
+    ['eingang', 'Eingang: To-do, Termin, Notiz oder Auftrag', ['E'], () => window.dispatchEvent(new Event('dorf:eingang'))],
     ['dunkel', 'Hell/Dunkel umschalten', undefined, () => schnellDunkelUmschalten()],
     ['zurueck', 'Zurück (Verlauf)', undefined, () => history.back()],
     ['vor', 'Vor (Verlauf)', undefined, () => history.forward()],

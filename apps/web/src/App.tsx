@@ -13,6 +13,7 @@ import { Schnelleingabe } from './programm/Schnelleingabe';
 import { ProgrammMeldungen } from './programm/Meldungen';
 import { KirchturmGlocke } from './programm/KirchturmGlocke';
 import { Befehlspalette } from './komponenten/Befehlspalette';
+import { Eingang } from './komponenten/Eingang';
 import { OfflineSchlange } from './komponenten/OfflineSchlange';
 import { SeitenFehler } from './komponenten/SeitenFehler';
 import { Waechter } from './befehle/Waechter';
@@ -73,6 +74,7 @@ export function App() {
       <ProgrammMeldungen />
       <KirchturmGlocke />
       <Befehlspalette />
+      <Eingang />
       <Waechter />
       <Toast />
       <BibliothekarWirt />
@@ -171,6 +173,9 @@ function Rahmen() {
         </nav>
         <div className="status">
           {/* E245: rechts bei den Abzeichen – in der Navigation verdeckte es am Handy die Abzeichen */}
+          <button type="button" className="kopf-eingang" title="Eingang: To-do, Termin, Notiz, Auftrag (E)" aria-label="Eingang öffnen" onClick={() => window.dispatchEvent(new Event('dorf:eingang'))}>
+            ➕
+          </button>
           <LetzteChats variante="dorf" kinder={<><span className="letzte-chats-text">Letzte Chats</span><span className="letzte-chats-symbol" aria-hidden>💬</span></>} />
           <AblageKnopf />
           <TabKnopf />

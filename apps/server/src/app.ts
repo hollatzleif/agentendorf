@@ -1,4 +1,5 @@
 import { wartetAuf } from './wartet.js';
+import { vorlagenRouten } from './vorlagen.js';
 import type { Boerse } from './boerse.js';
 import { aussehenRouten } from './aussehen.js';
 import { tastenkuerzelRouten } from './tastenkuerzel.js';
@@ -784,6 +785,7 @@ export async function appBauen(a: Abhaengigkeiten): Promise<FastifyInstance> {
   schriftprobeRouten(app, { vault }); // E216
   aussehenRouten(app, { db: a.db, hub: a.hub }); // E224
   tastenkuerzelRouten(app, { db: a.db, hub: a.hub }); // E261
+  vorlagenRouten(app, { db: a.db, hub: a.hub, schreibtisch: a.schreibtisch }); // E266
   ablageRouten(app, { db: a.db, hub: a.hub, vault, uhr: a.uhr }); // E258
   readerRouten(app, { vault, uhr: a.uhr, rechenraum: () => a.agenten.rechenraum, rueckgaengig: a.agenten.rueckgaengig }); // E259
   paketwerkRouten(app, { konfig }); // E230

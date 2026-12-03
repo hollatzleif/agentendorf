@@ -75,6 +75,9 @@ export function useLiveVerbindung(qc: QueryClient, aktiv: boolean) {
           case 'apps.geaendert':
             void qc.invalidateQueries({ queryKey: ['apps'] });
             break;
+          case 'vorlagen.geaendert':
+            void qc.invalidateQueries({ queryKey: ['vorlagen'] });
+            break;
           case 'tastenkuerzel.geaendert':
             void qc.invalidateQueries({ queryKey: ['tastenkuerzel'] });
             break;

@@ -591,7 +591,7 @@ input::file-selector-button {
 
 /* Schnelleingabe (Desktop-Programm, Etappe 6) */
 .schnell { max-width: none; margin: 0; padding: 0.6rem; min-height: 100vh; display: flex; }
-.schnell form { flex: 1; display: flex; flex-direction: column; gap: 0.5rem; background: var(--karte); border: 3px solid var(--navy); border-radius: 16px; padding: 0.7rem; box-shadow: var(--schatten); }
+.schnell form:not(.eingang-feld) { flex: 1; display: flex; flex-direction: column; gap: 0.5rem; background: var(--karte); border: 3px solid var(--navy); border-radius: 16px; padding: 0.7rem; box-shadow: var(--schatten); }
 .schnell textarea { flex: 1; resize: none; font-size: 1.05rem; }
 .schnell-ziele { display: flex; gap: 0.4rem; }
 .schnell-ziele button { border-radius: 99px; }
@@ -2346,3 +2346,17 @@ a.ablage-titel:hover { text-decoration: underline; }
 .wartet-ueberfaellig .wartet-titel { color: var(--rot, #b3261e); }
 .wartet-fehler .wartet-titel { color: var(--rot, #b3261e); }
 .wartet-leer { text-align: center; }
+
+/* E266: Eingang */
+.kopf-eingang { padding: 0.2rem 0.55rem; min-height: 0; line-height: 1.2; }
+.eingang { width: min(620px, 100%); }
+.eingang-feld { display: flex; flex-direction: column; gap: 0.5rem; }
+.eingang-feld textarea { resize: vertical; font-size: 1.05rem; width: 100%; box-sizing: border-box; }
+.schnell .eingang-feld { flex: 1; background: var(--karte); border: 3px solid var(--navy); border-radius: 16px; padding: 0.7rem; box-shadow: var(--schatten); }
+.schnell .eingang-feld textarea { flex: 1; resize: none; }
+.schnell-ziele { flex-wrap: wrap; }
+.schnell-ziele button.geraten { opacity: 0.85; outline: 2px dashed color-mix(in srgb, currentColor 35%, transparent); outline-offset: 2px; }
+.eingang-vorlagen { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.vorlagen-liste { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.6rem; }
+.vorlagen-liste li { display: grid; gap: 0.3rem; }
+.vorlagen-liste textarea { width: 100%; box-sizing: border-box; }

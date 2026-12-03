@@ -8,6 +8,7 @@ import { bibliothekUrl, linkKlick, navigieren, useOrt } from '../router';
 import { updateInstallieren, updateSuchen } from '../aktualisierung';
 import { AussehenEinstellungen } from '../komponenten/AussehenEinstellungen';
 import { AppsEinstellungen } from '../komponenten/AppsEinstellungen';
+import { VorlagenEinstellungen } from '../komponenten/VorlagenEinstellungen';
 // E261: Tastenkürzel (zieht die Gebäude-Reiter nach – erst laden, wenn die Einstellungen offen sind)
 const TastenEinstellungen = lazy(() => import('../befehle/TastenEinstellungen').then((m) => ({ default: m.TastenEinstellungen })));
 import { useDesign } from '../apple/design';
@@ -58,6 +59,7 @@ function DorfEinstellungen() {
       </Suspense>
       <Anschluesse />
       <AppsEinstellungen />
+      <VorlagenEinstellungen />
       <Konflikte />
       <Sitzungen />
       <Geraete />
@@ -112,6 +114,7 @@ function AppleEinstellungen() {
       },
       { id: 'anschluesse', titel: 'Anschlüsse', symbol: 'stecker', farbe: 'gruen', inhalt: () => <Anschluesse />, wert: an.data ? (offen ? `${offen} offen` : 'alle') : undefined },
       { id: 'apps', titel: 'Apps (MCP)', symbol: 'stecker', farbe: 'lila', inhalt: () => <AppsEinstellungen /> },
+      { id: 'vorlagen', titel: 'Auftrags-Vorlagen', symbol: 'liste', farbe: 'blau', inhalt: () => <VorlagenEinstellungen /> },
       { id: 'konflikte', titel: 'Konflikte', symbol: 'warnung', farbe: 'orange', inhalt: () => <Konflikte />, wert: ko.data ? String(ko.data.length) : undefined },
     ],
     [
