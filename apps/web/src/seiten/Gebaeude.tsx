@@ -9,6 +9,7 @@ import { Aktionen } from '../komponenten/Aktionen';
 import { ChatListe } from '../komponenten/ChatListe';
 import { Freigaben } from '../komponenten/Freigaben';
 import { Verbrauch } from '../komponenten/Verbrauch';
+import { AppTaten } from '../komponenten/AppsEinstellungen';
 import { AgentenEinstellungen } from '../komponenten/AgentenEinstellungen';
 import { Schreibtisch } from '../komponenten/Schreibtisch';
 import { Plaene } from '../komponenten/Plaene';
@@ -88,6 +89,7 @@ const EINKAUF_VORNE = [
 const RATHAUS_REITER = [
   ['freigaben', 'Freigaben'],
   ['alle-chats', 'Alle Chats'],
+  ['apps', 'Apps'],
   ['verbrauch', 'Verbrauch'],
   ['agenten', 'Agenten-Einstellungen'],
 ] as const;
@@ -199,6 +201,7 @@ export function GebaeudeInhalt({ id, reiter, reiterWaehlen, kompakt }: { id: str
         {reiter === 'plaene' && <Plaene />}
         {reiter === 'freigaben' && <Freigaben />}
         {reiter === 'alle-chats' && <ChatListe />}
+        {reiter === 'apps' && <AppTaten />}
         {reiter === 'verbrauch' && <Verbrauch />}
         {reiter === 'agenten' && <AgentenEinstellungen />}
       </div>

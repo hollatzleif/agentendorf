@@ -5,7 +5,7 @@ import type { Konfig } from './konfig.js';
  * Anschlüsse (E109): was ist verbunden, was fehlt – und mit welchem Befehl auf dem Server man es einrichtet.
  * Nur Ja/Nein und Hinweise, nie Geheimnisse oder Teile davon.
  */
-export function anschluesse(k: Konfig, live: { kalenderVerbunden: boolean; saxo?: { eingerichtet: boolean; verbunden: boolean } }): Anschluss[] {
+export function anschluesse(k: Konfig, live: { kalenderVerbunden: boolean; saxo?: { eingerichtet: boolean; verbunden: boolean }; apps?: { titel: string; symbol: string; verbunden: boolean; an: boolean }[] }): Anschluss[] {
   const a: Anschluss[] = [
     { name: 'KI (API-Schlüssel)', symbol: '🧠', ok: !!k.anthropicApiKey || k.motorAttrappe, wofuer: 'Bürgermeister-Runden, Morgenzeitung, Einordnung von Mails', befehl: 'dorf api-schluessel' },
     { name: 'Werkstatt (Claude-Abo)', symbol: '🛠️', ok: !!k.werkstattGeheimnis || k.motorAttrappe, wofuer: 'Helfer und Skills mit claude-code', befehl: 'dorf claude-anmelden' },
@@ -40,5 +40,16 @@ export function anschluesse(k: Konfig, live: { kalenderVerbunden: boolean; saxo?
       hinweis: live.saxo?.eingerichtet && !live.saxo.verbunden ? 'App-Schlüssel ist da – jetzt in der Börse „Mit Saxo verbinden“ antippen.' : undefined,
     },
   ];
+  // E262: Leifs Apps über MCP – eingerichtet in der App (Einstellungen → Apps), kein Server-Befehl
+  for (const x of live.apps ?? [])
+    a.push({
+      name: x.titel,
+      symbol: x.symbol,
+      ok: x.verbunden && x.an,
+      teilweise: x.verbunden && !x.an,
+      wofuer: 'App für die Agenten (MCP)',
+      befehl: 'Einstellungen → Apps',
+      hinweis: !x.verbunden ? 'Noch nicht angemeldet – Einstellungen → Apps.' : !x.an ? 'Notschalter ist aus.' : undefined,
+    });
   return a;
 }

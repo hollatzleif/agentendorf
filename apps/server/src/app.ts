@@ -59,6 +59,8 @@ import { gebaeudeAendern, gebaeudeAnlegen, gebaeudeListe } from './vault/gebaeud
 import { Suchindex } from './vault/suche.js';
 import { LiveHub } from './live.js';
 import { CODING_OFFEN, codingRouten } from './coding.js';
+import type { AppDienst } from './apps/dienst.js';
+import { APPS_RUECKLEITUNG, appsRouten } from './apps/routen.js';
 import { codingEditorRouten } from './coding-editor.js';
 import { codingErweiterungenRouten } from './coding-erweiterungen.js';
 import { atelierRouten } from './atelier.js';
@@ -78,7 +80,7 @@ import { einstellungenLaden, einstellungenSetzen } from './telegram/einstellunge
 export const COOKIE = 'dorf_sitzung';
 // Saxo-Rückleitung: kommt von einer fremden Seite ohne Cookie (SameSite=Strict) – geschützt über den einmaligen state
 // Codehaus (E191): der Eintritt auf dem Code-Host prüft selbst (Einmal-Karte)
-const OFFEN = new Set<string>(['/api/gesundheit', '/api/anmeldung', '/api/anmeldung/info', '/api/boerse/saxo/rueckruf', ...CODING_OFFEN]);
+const OFFEN = new Set<string>(['/api/gesundheit', '/api/anmeldung', '/api/anmeldung/info', '/api/boerse/saxo/rueckruf', APPS_RUECKLEITUNG, ...CODING_OFFEN]);
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -125,6 +127,7 @@ export interface Abhaengigkeiten {
   noten?: Noten;
   googleKalender?: GoogleKalender;
   hafen?: Hafen;
+  apps?: AppDienst;
 }
 
 /** Für Agenten-HTML: Skripte ja, aber undurchsichtiger Ursprung und kein Netz. Bilder/Schriften nur eingebettet (data:). */
@@ -783,6 +786,7 @@ export async function appBauen(a: Abhaengigkeiten): Promise<FastifyInstance> {
   ablageRouten(app, { db: a.db, hub: a.hub, vault, uhr: a.uhr }); // E258
   readerRouten(app, { vault, uhr: a.uhr, rechenraum: () => a.agenten.rechenraum, rueckgaengig: a.agenten.rueckgaengig }); // E259
   paketwerkRouten(app, { konfig }); // E230
+  if (a.apps) appsRouten(app, a.apps); // E262
   if (a.hafen) hafenRouten(app, a.hafen, { db: a.db, uhr: a.uhr }); // E227/E228
 
   // ---- E65: To-do-Brett (Marktplatz) ----
@@ -1121,7 +1125,9 @@ export async function appBauen(a: Abhaengigkeiten): Promise<FastifyInstance> {
       .catch(() => undefined);
     return b ? { ...st, bluete: b } : st;
   });
-  app.get('/api/anschluesse', async () => anschluesse(a.konfig, { kalenderVerbunden: !!a.googleKalender?.verbunden, saxo: a.saxo?.uebersicht() }));
+  app.get('/api/anschluesse', async () =>
+    anschluesse(a.konfig, { kalenderVerbunden: !!a.googleKalender?.verbunden, saxo: a.saxo?.uebersicht(), apps: a.apps?.liste().map((x) => ({ titel: x.titel, symbol: x.symbol, an: x.an, verbunden: a.apps!.verbunden(x) })) }),
+  );
 
   app.get('/api/live', { websocket: true }, (socket, req) => {
     const abmelden = hub.anmelden({

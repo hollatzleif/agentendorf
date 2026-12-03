@@ -16,6 +16,7 @@
     "@fastify/multipart": "^10.1.9",
     "@fastify/static": "^10.1.11",
     "@fastify/websocket": "^11.3.7",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@node-rs/argon2": "^2.2.2",
     "@solana/web3.js": "^1.99.0",
     "better-sqlite3": "^13.2.0",

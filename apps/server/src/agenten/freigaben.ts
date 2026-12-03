@@ -30,6 +30,8 @@ export const FREIGABE_ARTEN = {
   // E185: Termine mit Gästen ändern/löschen – die einzigen Termin-Freigaben (eigene Termine trägt der Agent direkt ein)
   termin_aendern: z.object({ kalenderId: z.string(), id: z.string(), eingabe: z.object({ kalenderId: z.string(), titel: z.string(), ganztags: z.boolean(), start: z.string(), ende: z.string() }), beschreibung: z.string() }),
   termin_loeschen: z.object({ kalenderId: z.string(), id: z.string(), beschreibung: z.string() }),
+  // E262: schreibender Aufruf in einer fremden App, deren Einstellung „mit Freigabe“ ist
+  app_aufruf: z.object({ app: z.string(), werkzeug: z.string(), eingabe: z.record(z.string(), z.unknown()), beschreibung: z.string(), gebaeude: z.string().optional(), chatId: z.string().optional() }),
 } as const;
 export type FreigabeArt = keyof typeof FREIGABE_ARTEN;
 /**

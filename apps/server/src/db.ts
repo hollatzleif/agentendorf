@@ -415,6 +415,16 @@ const MIGRATIONEN: string[] = [
   `
   ALTER TABLE chats ADD COLUMN fremd_beruehrt INTEGER NOT NULL DEFAULT 0;
   `,
+  // 29: E262 – fremde Apps über MCP: Geheimnisse je App (Token bzw. OAuth-Stand: Client, Tokens, Verifier, State) nur hier,
+  // nie im Vault/Log; jede schreibende Tat eines Agenten in einer App (Rathaus → Apps, Morgenzeitung)
+  `
+  CREATE TABLE app_geheimnisse (name TEXT PRIMARY KEY, token TEXT, oauth_json TEXT NOT NULL DEFAULT '{}');
+  CREATE TABLE app_taten (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, zeit INTEGER NOT NULL, app TEXT NOT NULL, werkzeug TEXT NOT NULL, gebaeude TEXT NOT NULL,
+    chat_id TEXT, lauf_id TEXT, eingabe TEXT NOT NULL, ergebnis TEXT NOT NULL, ok INTEGER NOT NULL, weg TEXT NOT NULL
+  );
+  CREATE INDEX app_taten_zeit ON app_taten (zeit);
+  `,
 ];
 
 export function dbOeffnen(datei: string): DB {

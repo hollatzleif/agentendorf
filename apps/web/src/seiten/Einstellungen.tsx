@@ -7,6 +7,7 @@ import { api, ApiFehler } from '../api';
 import { bibliothekUrl, linkKlick, navigieren, useOrt } from '../router';
 import { updateInstallieren, updateSuchen } from '../aktualisierung';
 import { AussehenEinstellungen } from '../komponenten/AussehenEinstellungen';
+import { AppsEinstellungen } from '../komponenten/AppsEinstellungen';
 // E261: Tastenkürzel (zieht die Gebäude-Reiter nach – erst laden, wenn die Einstellungen offen sind)
 const TastenEinstellungen = lazy(() => import('../befehle/TastenEinstellungen').then((m) => ({ default: m.TastenEinstellungen })));
 import { useDesign } from '../apple/design';
@@ -56,6 +57,7 @@ function DorfEinstellungen() {
         <TastenEinstellungen />
       </Suspense>
       <Anschluesse />
+      <AppsEinstellungen />
       <Konflikte />
       <Sitzungen />
       <Geraete />
@@ -90,7 +92,7 @@ function AppleEinstellungen() {
     const f = () => setBreit(m.matches);
     m?.addEventListener?.('change', f);
     // alte Sprungmarken (#konflikte, #anschluesse, #aussehen …) führen in den Bereich
-    if (location.hash) navigieren(`/einstellungen?bereich=${encodeURIComponent(location.hash.slice(1))}`, true);
+    if (location.hash && !new URLSearchParams(location.search).has('bereich')) navigieren(`/einstellungen?bereich=${encodeURIComponent(location.hash.slice(1))}`, true);
     return () => m?.removeEventListener?.('change', f);
   }, []);
   const offen = an.data?.filter((a) => !a.ok).length ?? 0;
@@ -109,6 +111,7 @@ function AppleEinstellungen() {
         ),
       },
       { id: 'anschluesse', titel: 'Anschlüsse', symbol: 'stecker', farbe: 'gruen', inhalt: () => <Anschluesse />, wert: an.data ? (offen ? `${offen} offen` : 'alle') : undefined },
+      { id: 'apps', titel: 'Apps (MCP)', symbol: 'stecker', farbe: 'lila', inhalt: () => <AppsEinstellungen /> },
       { id: 'konflikte', titel: 'Konflikte', symbol: 'warnung', farbe: 'orange', inhalt: () => <Konflikte />, wert: ko.data ? String(ko.data.length) : undefined },
     ],
     [

@@ -18,6 +18,7 @@ const ARTEN: Record<string, string> = {
   termin_anlegen: 'Termin eintragen (Vorschlag eines Agenten)',
   termin_aendern: 'Termin mit Gästen ändern',
   termin_loeschen: 'Termin mit Gästen löschen',
+  app_aufruf: 'In einer App schreiben (kein Rückgängig)',
 };
 
 export function Freigaben() {
@@ -107,7 +108,7 @@ function FreigabeKarte({ f }: { f: FreigabeInfo }) {
   const [fehler, setFehler] = useState('');
   const [laeuft, setLaeuft] = useState(false);
   const [grund, setGrund] = useState('');
-  const inhalt = f.inhalt as { pfad?: string; inhalt?: string; beschreibung?: string; markdown?: string };
+  const inhalt = f.inhalt as { pfad?: string; inhalt?: string; beschreibung?: string; markdown?: string; app?: string; werkzeug?: string; eingabe?: unknown };
   const entscheiden = async (annehmen: boolean) => {
     setLaeuft(true);
     try {
@@ -151,6 +152,14 @@ function FreigabeKarte({ f }: { f: FreigabeInfo }) {
         <details open>
           <summary>Vorgeschlagener Skill (wird so als Aktion gespeichert)</summary>
           <pre className="rohtext">{inhalt.markdown}</pre>
+        </details>
+      )}
+      {f.art === 'app_aufruf' && (
+        <details open>
+          <summary>
+            <code>{inhalt.app}</code> · <code>{inhalt.werkzeug}</code> – Eingabe
+          </summary>
+          <pre className="rohtext">{JSON.stringify(inhalt.eingabe, null, 2)}</pre>
         </details>
       )}
       {inhalt.inhalt !== undefined && (

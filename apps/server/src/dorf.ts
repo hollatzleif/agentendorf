@@ -1,3 +1,5 @@
+import { AppDienst } from './apps/dienst.js';
+import { APPS_RUECKLEITUNG } from './apps/routen.js';
 import { Kontakte } from './kontakte.js';
 import { Dorfplan } from './dorfplan.js';
 import { Wetter } from './wetter.js';
@@ -455,6 +457,15 @@ export async function dorfStarten(
   });
   agenten.saxo = saxo; // E222: depot_* für die Agenten
   agenten.hafen = hafen; // E231: hafen_* für die Agenten
+  // E262: Leifs Apps über MCP – Werkzeuge für Agenten, schreibende Aufrufe nach der Einstellung der App
+  const apps = new AppDienst({ db, uhr, hub, rueckleitung: `${konfig.origins[0] ?? ''}${APPS_RUECKLEITUNG}` });
+  agenten.apps = apps;
+  agenten.freigaben.registrieren('app_aufruf', async (i: { app: string; werkzeug: string; eingabe: Record<string, unknown>; gebaeude?: string; chatId?: string }) => {
+    const a = apps.einstellung(i.app);
+    const r = await apps.aufrufen(i.app, i.werkzeug, i.eingabe);
+    apps.tatMerken({ app: i.app, werkzeug: i.werkzeug, gebaeude: i.gebaeude ?? 'Rathaus', ...(i.chatId ? { chatId: i.chatId } : {}), eingabe: i.eingabe, ergebnis: r.text, ok: !r.fehler, weg: 'freigabe' });
+    return `${a?.titel ?? i.app} → ${i.werkzeug}: ${r.fehler ? 'Fehler der App – ' : ''}${r.text.slice(0, 400)}`;
+  });
   boerse.saxoSymbole = () => saxo.symbole(); // E223: Kursverläufe auch für Saxo-Positionen
   boerse.saxoWaehrungen = () => saxo.waehrungen(); // E226: EZB-Kurse für Konto- und Positionswährungen
   const depotZeilen = { zeitungsZeilen: async () => [...saxo.zeitungsZeilen(), ...(await boerse.zeitungsZeilen())] };
@@ -570,7 +581,7 @@ export async function dorfStarten(
   const lernzielZeilen = async () =>
     (await lernStand(uhr.jetzt() - 7 * 86_400_000)).map((l) => `${l.istMin >= l.zielMin ? '✓' : '✗'} ${l.fach}: ${minutenText(l.istMin)} von ${minutenText(l.zielMin)}`);
   const wochenrueckblick = new Wochenrueckblick({ db, uhr, vault, hub, ki, todos, uni, kalender, lernziele: lernzielZeilen, fokus: kirchturm, bank, gewohnheiten, wochenziele, bluete: () => blueteBerechnen(), log: (t) => console.warn(t) });
-  const morgenzeitung = new Morgenzeitung({ db, uhr, vault, hub, ki, freigaben: agenten.freigaben, schreibtisch, uni, postbote, kalender, wetter, bank, boerse: depotZeilen, depotGestern: () => saxo.gesternZeilen(), fokus: kirchturm, gewohnheiten, wochenziele, bluete: () => blueteBerechnen(), lernen: async () => (await lernStand(seitMontag())).map((l) => `${l.istMin >= l.zielMin ? '✓ ' : ''}${l.fach}: ${minutenText(l.istMin)} von ${minutenText(l.zielMin)}`), projekte: async () => projekteAus(mitFokus(db, await todos.liste({ alleErledigten: true })), uhr.jetzt()), todosHeute: async () => { const h = tagIn(uhr.jetzt()); return (await todos.liste()).filter((t) => !t.erledigt && t.faellig && t.faellig <= h); }, wichtig: async () => (await todos.liste()).filter((t) => !t.erledigt && t.wichtig).slice(0, 5).map((t) => `**${t.titel}**${t.faellig ? ` (fällig ${t.faellig})` : ''}`), log: (t) => console.warn(t) });
+  const morgenzeitung = new Morgenzeitung({ appsGestern: () => apps.zeitungsZeilen(), db, uhr, vault, hub, ki, freigaben: agenten.freigaben, schreibtisch, uni, postbote, kalender, wetter, bank, boerse: depotZeilen, depotGestern: () => saxo.gesternZeilen(), fokus: kirchturm, gewohnheiten, wochenziele, bluete: () => blueteBerechnen(), lernen: async () => (await lernStand(seitMontag())).map((l) => `${l.istMin >= l.zielMin ? '✓ ' : ''}${l.fach}: ${minutenText(l.istMin)} von ${minutenText(l.zielMin)}`), projekte: async () => projekteAus(mitFokus(db, await todos.liste({ alleErledigten: true })), uhr.jetzt()), todosHeute: async () => { const h = tagIn(uhr.jetzt()); return (await todos.liste()).filter((t) => !t.erledigt && t.faellig && t.faellig <= h); }, wichtig: async () => (await todos.liste()).filter((t) => !t.erledigt && t.wichtig).slice(0, 5).map((t) => `**${t.titel}**${t.faellig ? ` (fällig ${t.faellig})` : ''}`), log: (t) => console.warn(t) });
   let telegram: TelegramBot | undefined;
   if ((konfig.telegramToken || opt.telegram) && konfig.telegramChatId) {
     telegram = new TelegramBot({
@@ -655,7 +666,7 @@ export async function dorfStarten(
   const dorfplan = new Dorfplan({ db, uhr, hub, vault, uni, wetter, todos, kirchturm });
   // E227: Hafen – Kryptowerk (eigener Container) + LLM-Bewertung für Prompt-Bots auf dem internen Port
   kryptoInternRouten(intern, konfig.kryptoGeheimnis, kryptoBewertenBauen({ db, uhr, ...(ki ? { ki } : {}) }));
-  const app = await appBauen({ konfig, ki, lernziele, db, uhr, vault, suche, hub, agenten, schreibtisch, buergermeister, telegram, uni, postbote, morgenzeitung, aufwachen, dorfplan, automatik, listen, bank, corps, boerse, saxo, kirchturm, googleKalender, wochenrueckblick, karten, gewohnheiten, wochenziele, notizen, noten, hafen });
+  const app = await appBauen({ konfig, ki, lernziele, db, uhr, vault, suche, hub, agenten, schreibtisch, buergermeister, telegram, uni, postbote, morgenzeitung, aufwachen, dorfplan, automatik, listen, bank, corps, boerse, saxo, kirchturm, googleKalender, wochenrueckblick, karten, gewohnheiten, wochenziele, notizen, noten, hafen, apps });
   // Abhaken in Obsidian kommt ohne Ereignis an → zusätzlich alle 10 Minuten abgleichen
   const uniTodoTakt = opt.beobachten !== false ? setInterval(() => uniTodosAnstossen(), 600_000) : undefined;
   uniTodoTakt?.unref();
@@ -680,5 +691,5 @@ export async function dorfStarten(
     await agenten.ruhe();
     db.close();
   });
-  return { app, hafen, lernziele, db, vault, suche, hub, angelegt, agenten, intern, register, schreibtisch, buergermeister, telegram, uni, postbote, ki, kalender, morgenzeitung, aufwachen, dorfplan, wetter, automatik, todos, listen, bank, corps, boerse, uniTodos, saxo, kirchturm, googleKalender, wochenrueckblick, karten, gewohnheiten, wochenziele, erinnerungen, notizen, noten };
+  return { app, hafen, lernziele, db, vault, suche, hub, angelegt, agenten, intern, register, schreibtisch, buergermeister, telegram, uni, postbote, ki, kalender, morgenzeitung, aufwachen, dorfplan, wetter, automatik, todos, listen, bank, corps, boerse, uniTodos, saxo, kirchturm, googleKalender, wochenrueckblick, karten, gewohnheiten, wochenziele, erinnerungen, notizen, noten, apps };
 }

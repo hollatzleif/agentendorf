@@ -14,6 +14,7 @@ const KNOPF: Record<string, { symbol: string; farbe: string; titel?: string }> =
   plaene: { symbol: '📋', farbe: 'lila' },
   freigaben: { symbol: '✉️', farbe: 'rot' },
   'alle-chats': { symbol: '🗨️', farbe: 'tuerkis', titel: 'Alle Chats' },
+  apps: { symbol: '🔌', farbe: 'gruen' },
   verbrauch: { symbol: '📊', farbe: 'grau' },
   agenten: { symbol: '⚙️', farbe: 'grau', titel: 'Agenten' },
   studium: { symbol: '🎓', farbe: 'lila' },
@@ -24,7 +25,7 @@ const KNOPF: Record<string, { symbol: string; farbe: string; titel?: string }> =
 const APPLE_KNOPF: Record<string, [string, string]> = {
   uebersicht: ['ℹ️', 'blau'], aktionen: ['⚡', 'gelb'], chats: ['💬', 'tuerkis'], dateien: ['📁', 'blau'], schreibtisch: ['🗂️', 'gruen'],
   morgenzeitung: ['📰', 'grau'], woche: ['📅', 'rot'], statistik: ['📊', 'lila'], notizen: ['📝', 'gelb'], plaene: ['📋', 'lila'],
-  freigaben: ['✉️', 'rot'], 'alle-chats': ['🗨️', 'tuerkis'], verbrauch: ['📈', 'grau'], agenten: ['⚙️', 'grau'],
+  freigaben: ['✉️', 'rot'], 'alle-chats': ['🗨️', 'tuerkis'], apps: ['🔌', 'gruen'], verbrauch: ['📈', 'grau'], agenten: ['⚙️', 'grau'],
   studium: ['🎓', 'lila'], pruefungen: ['⏳', 'rot'], karten: ['⧉', 'orange'], noten: ['⭐', 'gelb'], eingang: ['📬', 'blau'],
   todo: ['✅', 'blau'], wochenplan: ['📆', 'rot'], projekte: ['🗂️', 'orange'], kalender: ['📅', 'rot'], konto: ['🏦', 'gruen'],
   depot: ['📈', 'gruen'], analyse: ['📊', 'lila'], rechner: ['🎛️', 'grau'], berater: ['🧠', 'lila'], uhr: ['⏰', 'orange'],

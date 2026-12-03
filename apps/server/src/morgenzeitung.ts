@@ -50,6 +50,8 @@ export class Morgenzeitung {
 
   constructor(
     private o: {
+      /** E262 */
+      appsGestern?: () => string[];
       db: DB;
       uhr: Uhr;
       vault: VaultDienst;
@@ -283,6 +285,9 @@ export class Morgenzeitung {
     // E260: Bibliothekar hat sortiert (gestern nach der Zeitung + heute früh)
     const bib = await sortierZeilen(this.o.vault, [tagPlus(datum, -1), datum]).catch(() => [] as string[]);
     if (bib.length) abschnitte.push({ titel: 'Bibliothek', zeilen: bib });
+    // E262: was Agenten in Leifs Apps getan haben (lässt sich vom Dorf aus nicht zurücknehmen – darum immer erwähnt)
+    const apps = this.o.appsGestern?.() ?? [];
+    if (apps.length) abschnitte.push({ titel: '🔌 Gestern in deinen Apps', zeilen: apps });
 
     return { datum, einleitung: null, abschnitte };
   }

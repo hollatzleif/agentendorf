@@ -96,6 +96,7 @@ export type LiveEreignis =
   | { typ: 'boerse.geaendert' }
   | { typ: 'aussehen.geaendert' }
   | { typ: 'tastenkuerzel.geaendert' }
+  | { typ: 'apps.geaendert' }
   | { typ: 'ablage.geaendert' }
   | { typ: 'kirchturm.geaendert' }
   | { typ: 'kalender.geaendert' }
@@ -282,7 +283,7 @@ export type Aufwand = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 export type LaufStatus = 'wartet_freigabe' | 'wartend' | 'laeuft' | 'fertig' | 'fehler' | 'abgebrochen';
 /** klick = Leif; zeitplan = Bürgermeister von selbst (api, Budget); buergermeister = seine Helfer; automatik = Aktion nach eigenem Zeitplan (Motor der Aktion) */
 export type Ausloeser = 'klick' | 'zeitplan' | 'buergermeister' | 'automatik';
-export type AktionsWerkzeug = 'vault_lesen' | 'vault_suchen' | 'vault_schreiben' | 'web' | 'rechenraum' | 'post' | 'moodle' | 'kalender' | 'hafen' | 'bibliothekar' | 'sortieren';
+export type AktionsWerkzeug = 'vault_lesen' | 'vault_suchen' | 'vault_schreiben' | 'web' | 'rechenraum' | 'post' | 'moodle' | 'kalender' | 'hafen' | 'bibliothekar' | 'sortieren' | `app:${string}`;
 
 export interface AktionEingabe {
   name: string;
@@ -368,6 +369,11 @@ export interface ChatInfo {
   schreibtischId?: string;
   elternChatId?: string;
   planId?: string;
+  /** E263: letzte Nachricht von Leif oder einem Modell (ohne Arbeitsanweisung, ohne Protokoll) */
+  vorschau?: string;
+  von?: 'nutzer' | 'agent';
+  /** E263: bei einer Suche die passende Stelle aus einer Nachricht (wenn der Titel nicht schon passt) */
+  treffer?: string;
 }
 
 export interface ChatNachricht {
@@ -1155,3 +1161,4 @@ export interface ReaderInfo {
   aenderbar: boolean;
   rechenraum: boolean;
 }
+export * from './apps.js';

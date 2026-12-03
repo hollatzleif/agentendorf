@@ -229,7 +229,7 @@ export function werkzeugprofil(a: { werkzeuge: AktionsWerkzeug[]; fremdinhalte: 
 /** Frühere Werkzeugnamen in gespeicherten Chats (werkzeuge_json) → heutige; Unbekanntes fällt weg. */
 const FRUEHERE_NAMEN: Record<string, DorfWerkzeug> = { termin_vorschlagen: 'termin_anlegen', aktion_vorschlagen: 'aktion_anlegen' };
 export function werkzeugeAktuell(liste: string[], bekannt: (n: string) => boolean): string[] {
-  return [...new Set(liste.map((n) => FRUEHERE_NAMEN[n] ?? n))].filter((n) => n === 'web' || bekannt(n));
+  return [...new Set(liste.map((n) => FRUEHERE_NAMEN[n] ?? n))].filter((n) => n === 'web' || /^app:[a-z][a-z0-9-]{0,23}$/.test(n) || bekannt(n));
 }
 
 /** Namensschema für Dateien, die Agenten anlegen: JJJJ-MM-TT_HHMM_kurztitel.endung */

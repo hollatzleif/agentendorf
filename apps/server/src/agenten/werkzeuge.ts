@@ -35,6 +35,7 @@ import { EXTRA_DEFINITIONEN, extraAufrufen, type ExtraNetz } from './werkzeuge-e
 import { istHafen } from './leine-hafen.js';
 import { HAFEN_DEFINITIONEN, hafenAufrufen } from './werkzeuge-hafen.js';
 import type { Hafen } from '../krypto-dorf.js';
+import type { AppDienst, AppWerkzeug } from '../apps/dienst.js';
 
 /** Beschreibung der Dorf-Werkzeuge – identisch für den api-Motor (Tool-Definition) und den MCP-Server der Werkstatt. */
 export interface WerkzeugDefinition {
@@ -834,6 +835,8 @@ export interface LaufKontext {
   hafen?: Hafen;
   /** E260: Rechenraum für stelle_aendern (PDF/Word) – auch ohne die rechenraum_*-Werkzeuge */
   rechenraumKlient?: RechenraumKlient;
+  /** E262: Werkzeuge aus Leifs Apps (MCP) für diesen Lauf – Liste beim Start geholt */
+  apps?: { dienst: AppDienst; werkzeuge: AppWerkzeug[] };
 }
 
 export interface KalenderEintrag {
@@ -893,8 +896,60 @@ export class WerkzeugKiste {
     await this.k.rueckgaengig?.merken({ art, titel, daten, gebaeude: this.k.gebaeude, chatId: this.k.chatId, laufId: this.k.laufId, leise });
   }
 
-  definitionen() {
-    return this.k.erlaubt.map((n) => WERKZEUG_DEFINITIONEN[n]);
+  definitionen(): { name: string; description: string; input_schema: Record<string, unknown> }[] {
+    return [
+      ...this.k.erlaubt.map((n) => WERKZEUG_DEFINITIONEN[n]),
+      // E262: Werkzeuge aus Leifs Apps – Beschreibung und Schema von der App, geprüft (Größe, Objekt) in apps/dienst.ts
+      ...(this.k.apps?.werkzeuge ?? []).map((w) => ({ name: w.dorfName, description: w.beschreibung, input_schema: w.schema })),
+    ];
+  }
+
+  /**
+   * E262: Aufruf eines App-Werkzeugs. Lesen frei; Schreiben nach der Einstellung der App: direkt (Leifs Standard – mit
+   * Eintrag in app_taten für Rathaus → Apps und Morgenzeitung), mit Freigabe oder gar nicht. Antworten immer in der
+   * Fremdinhalt-Hülle, der Lauf gilt danach als „hat Fremdes gelesen“. Notschalter wird bei JEDEM Aufruf geprüft.
+   */
+  private async appAufruf(w: AppWerkzeug, eingabe: unknown): Promise<WerkzeugAufrufErgebnis> {
+    const d = this.k.apps!.dienst;
+    const a = d.einstellung(w.app);
+    const nein = (t: string) => {
+      this.log(w.dorfName, eingabe, t, false, undefined, 'app');
+      return { ok: false, text: t };
+    };
+    if (!a) return nein('Diese App ist nicht mehr angeschlossen.');
+    if (!a.an) return nein(`${a.titel} ist ausgeschaltet (Notschalter) – nichts ausgeführt.`);
+    if (a.aus.includes(w.name)) return nein(`Leif hat ${a.titel} → ${w.name} abgeschaltet.`);
+    if (!eingabe || typeof eingabe !== 'object' || Array.isArray(eingabe)) return nein('Eingabe muss ein Objekt sein.');
+    const e = eingabe as Record<string, unknown>;
+    if (JSON.stringify(e).length > 100_000) return nein('Eingabe zu groß (höchstens 100 000 Zeichen).');
+    const schreibend = !w.lesend;
+    if (schreibend && a.schreiben === 'nie') return nein(`${a.titel}: Schreiben ist für Agenten abgeschaltet.`);
+    if (schreibend && a.schreiben === 'freigabe') {
+      const kurz = JSON.stringify(e).slice(0, 600);
+      const f = await this.freigaben.beantragen({
+        art: 'app_aufruf',
+        titel: `${a.symbol} ${a.titel}: ${w.name}`,
+        begruendung: 'Schreibender Aufruf in deiner App – lässt sich dort nicht vom Dorf zurücknehmen.',
+        inhalt: { app: a.name, werkzeug: w.name, eingabe: e, beschreibung: `${a.titel} → ${w.name}\n${kurz}`, gebaeude: this.k.gebaeude, chatId: this.k.chatId },
+        gebaeude: this.k.gebaeude,
+        laufId: this.k.laufId,
+        chatId: this.k.chatId,
+      });
+      this.log(w.dorfName, eingabe, `Freigabe ${f.id}`, true, undefined, 'freigabe');
+      return { ok: true, text: `Als Freigabe ${f.id} vorgelegt – Leif entscheidet. Nicht darauf warten.` };
+    }
+    let r: { text: string; fehler: boolean };
+    try {
+      r = await d.aufrufen(a.name, w.name, e);
+    } catch (x) {
+      const t = `${a.titel}: ${(x as Error).message}`.slice(0, 500);
+      if (schreibend) d.tatMerken({ app: a.name, werkzeug: w.name, gebaeude: this.k.gebaeude, chatId: this.k.chatId, laufId: this.k.laufId, eingabe: e, ergebnis: t, ok: false, weg: 'direkt' });
+      return nein(t);
+    }
+    this.fremd = true;
+    if (schreibend) d.tatMerken({ app: a.name, werkzeug: w.name, gebaeude: this.k.gebaeude, chatId: this.k.chatId, laufId: this.k.laufId, eingabe: e, ergebnis: r.text, ok: !r.fehler, weg: 'direkt' });
+    this.log(w.dorfName, eingabe, `${schreibend ? 'geschrieben' : 'gelesen'}${r.fehler ? ' (Fehler der App)' : ''}: ${r.text.slice(0, 200)}`, true, undefined, schreibend ? 'app_schreiben' : 'app_lesen');
+    return { ok: !r.fehler, text: fremdinhaltHuelle(`app:${a.name}`, r.text) };
   }
 
   private log(werkzeug: string, eingabe: unknown, ergebnis: string, erlaubt: boolean, pfad?: string, art?: string) {
@@ -915,6 +970,8 @@ export class WerkzeugKiste {
   }
 
   async aufrufen(name: string, eingabe: unknown): Promise<WerkzeugAufrufErgebnis> {
+    const app = name.startsWith('app_') ? this.k.apps?.werkzeuge.find((w) => w.dorfName === name) : undefined;
+    if (app) return await this.appAufruf(app, eingabe);
     if (!(this.k.erlaubt as string[]).includes(name)) {
       const t = `Werkzeug „${name}“ ist für diese Aktion nicht erlaubt.`;
       this.log(name, eingabe, t, false);

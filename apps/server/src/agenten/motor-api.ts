@@ -148,7 +148,8 @@ export function apiMotor(klientFabrik: () => ModellKlient): Motor {
       // strict nur, wo das Schema es erlaubt (jedes Objekt mit fester Feldliste) und innerhalb der API-Grenzen
       // (E180: sonst 400 „too many optional parameters“). Die Eingaben prüft die WerkzeugKiste ohnehin selbst (Zod).
       const defs = a.werkzeuge.definitionen();
-      const strict = strictAuswahl(defs);
+      // E262: Schemata fremder Apps nie strict (unbekannte Form)
+      const strict = strictAuswahl(defs.filter((d) => !d.name.startsWith('app_')));
       const werkzeuge: BetaToolUnion[] = defs.map((d) => ({ ...d, ...(strict.has(d.name) ? { strict: true } : {}) }) as BetaToolUnion);
       if (a.web) {
         werkzeuge.push({ type: 'web_search_20260209', name: 'web_search', max_uses: 8 } as BetaToolUnion);

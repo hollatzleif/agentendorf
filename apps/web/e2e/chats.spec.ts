@@ -50,7 +50,7 @@ for (const design of ['dorf', 'apple'] as const) {
     else await letzte.getByRole('button', { name: 'Letzte Chats' }).hover();
     const eintraege = page.getByTestId('letzter-chat');
     await expect(eintraege.first()).toBeVisible();
-    expect(await eintraege.count()).toBeLessThanOrEqual(5);
+    expect(await eintraege.count()).toBeLessThanOrEqual(8);
     // keine Arbeitsanweisung in der Vorschau
     await expect(page.locator('.letzte-chats-liste')).not.toContainText('So arbeitest du');
     const ziel = eintraege.filter({ hasText: `Erste Frage ${kennung}` });
@@ -60,3 +60,23 @@ for (const design of ['dorf', 'apple'] as const) {
     await expect(page.locator('.letzte-chats-liste')).toHaveCount(0);
   });
 }
+
+/** E263: alter Chat mit neuer Nachricht rückt nach oben; Suche findet auch Text in Nachrichten (nicht nur im Titel) */
+test('E263: Chats nach Aktivität, Suche in Nachrichten', async ({ page }, info) => {
+  test.setTimeout(90_000);
+  await anmelden(page);
+  const kennung = `e263${info.project.name}${Date.now()}`;
+  const alt = await frageStellen(page, `Alter Chat ${kennung}`);
+  await frageStellen(page, `Neuer Chat ${kennung}`);
+  // neue Nachricht in den alten Chat (läuft noch etwas, kommt sie in die Warteschlange – zählt auch als Aktivität)
+  const r = await page.request.post(`/api/chats/${alt}/nachricht`, { headers: { origin: ORIGIN }, data: { text: `Nachtrag Zauberwort${kennung}` } });
+  expect(r.ok()).toBe(true);
+
+  await page.goto('/gebaeude/Rathaus?reiter=alle-chats');
+  const eintraege = page.getByTestId('chat-eintrag');
+  await expect(eintraege.first()).toContainText(`Alter Chat ${kennung}`, { timeout: 15_000 });
+
+  await page.getByRole('textbox', { name: 'Chats durchsuchen' }).or(page.getByRole('searchbox', { name: 'Chats durchsuchen' })).first().fill(`Zauberwort${kennung}`);
+  await expect(eintraege).toHaveCount(1, { timeout: 10_000 });
+  await expect(eintraege.first().getByTestId('chat-treffer')).toContainText(`Zauberwort${kennung}`);
+});

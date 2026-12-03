@@ -9,6 +9,7 @@ import type { Uhr } from '../uhr.js';
 import type { VaultDienst } from '../vault/dienst.js';
 import type { Suchindex } from '../vault/suche.js';
 import type { LiveHub } from '../live.js';
+import type { AppDienst } from '../apps/dienst.js';
 import { DorfFehler } from '../fehler.js';
 import { aktionLaden, eingabenAnwenden, type QuellenFn } from './aktionen.js';
 import { ablageOrdner, type RechenraumKlient } from './rechenraum.js';
@@ -208,6 +209,8 @@ export class AgentenDienst {
   saxo?: Saxo;
   /** E231: Hafen (hafen_*), wird in dorf.ts gesetzt */
   hafen?: Hafen;
+  /** E262: Leifs Apps über MCP (Einstellungen → Apps) */
+  apps?: AppDienst;
   /** E192: die eigene To-do-Liste des Bürgermeisters (nur seine Läufe bekommen sie) */
   meineTodos?: MeineTodos;
   /** E183: Kirchturm und Tagesnotizen für die Alltags-Werkzeuge (in dorf.ts gesetzt) */
@@ -314,7 +317,7 @@ export class AgentenDienst {
     const bm = a.rolle === 'buergermeister';
     // E190: … und den Rechenraum (Dateien umwandeln, erzeugen und ablegen), sofern er eingerichtet ist
     const werkzeugListe: string[] = [
-      ...new Set([...profil.dorf, ...(bm ? BUERGERMEISTER_WERKZEUGE : []), ...(bm && this.rechenraum ? RECHENRAUM_WERKZEUGE : []), ...(profil.web || bm ? ['web'] : [])]),
+      ...new Set([...profil.dorf, ...(bm ? BUERGERMEISTER_WERKZEUGE : []), ...(bm && this.rechenraum ? RECHENRAUM_WERKZEUGE : []), ...(profil.web || bm ? ['web'] : []), ...a.werkzeuge.filter((x) => x.startsWith('app:'))]),
     ];
     const chatId = await this.chatAnlegen({
       gebaeude: a.gebaeude,
@@ -453,6 +456,7 @@ Erledige genau diesen Auftrag. Lege Ergebnisse als Notiz in ${o.gebaeude}/ ab un
       this.db
         .prepare('INSERT INTO chat_warteschlange (chat_id, text, ausloeser, erstellt, anhaenge_json) VALUES (?, ?, ?, ?, ?)')
         .run(chatId, text, ausloeser, this.uhr.jetzt(), anhaengeJson);
+      this.db.prepare('UPDATE chats SET geaendert = ? WHERE id = ?').run(this.uhr.jetzt(), chatId);
       if (!offen) {
         // kein Lauf mehr offen: gleich alles in der richtigen Reihenfolge übergeben
         this.schlangeUebergeben(chatId);
@@ -564,6 +568,8 @@ Erledige genau diesen Auftrag. Lege Ergebnisse als Notiz in ${o.gebaeude}/ ab un
          VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?)`,
       )
       .run(id, chatId, nummer, c.motor, c.modell, c.stufe, wartetFreigabe ? 'wartet_freigabe' : 'wartend', ausloeser, auftrag, this.uhr.jetzt(), JSON.stringify(anhaenge));
+    // E263: neue Aktivität → der Chat rückt in allen Listen nach oben
+    this.db.prepare('UPDATE chats SET geaendert = ? WHERE id = ?').run(this.uhr.jetzt(), chatId);
     this.statusMelden(id);
     return id;
   }
@@ -655,7 +661,12 @@ Erledige genau diesen Auftrag. Lege Ergebnisse als Notiz in ${o.gebaeude}/ ab un
       this.db.prepare('UPDATE laeufe SET aufwand = ?, modell = ? WHERE id = ?').run(s.aufwand, c.modell, laufId);
       const motor = this.motoren[l.motor] ?? motorFehlt(l.motor, CODING_FEHLT);
       const werkzeugListe = werkzeugeAktuell(JSON.parse(c.werkzeuge_json) as string[], (n) => n in WERKZEUG_DEFINITIONEN);
-      const profil = { dorf: werkzeugListe.filter((w) => w !== 'web') as DorfWerkzeug[], web: werkzeugListe.includes('web') };
+      const profil = { dorf: werkzeugListe.filter((w) => w !== 'web' && !w.startsWith('app:')) as DorfWerkzeug[], web: werkzeugListe.includes('web') };
+      // E262: Apps – die in der Aktion genannten (werkzeuge: [app:notion]) und beim Bürgermeister alle mit Schalter „Bürgermeister“.
+      // Die Werkzeugliste wird beim Start geholt; eine App, die nicht antwortet, fehlt nur in diesem Lauf (Hinweis im Chat).
+      const appNamen = [...werkzeugListe.filter((w) => w.startsWith('app:')).map((w) => w.slice(4)), ...(c.rolle === 'buergermeister' && this.apps ? this.apps.buergermeisterApps() : [])];
+      const appWerkzeuge = this.apps && appNamen.length ? await this.apps.fuerLauf(appNamen) : null;
+      if (appWerkzeuge?.hinweise.length) await this.hinweisSchreiben(c.id, `🔌 Apps in diesem Lauf nicht verfügbar – ${appWerkzeuge.hinweise.join(' · ')}`).catch(() => undefined);
       // Bürgermeister (E61): Gedächtnis und Persönlichkeit einmal lesen – für den Prompt und als bekannte Fassung
       const wissen = c.rolle === 'buergermeister' ? await wissenLaden(this.vault, this.meineTodos) : null;
       const kiste = (kisteOffen = new WerkzeugKiste(
@@ -693,13 +704,18 @@ Erledige genau diesen Auftrag. Lege Ergebnisse als Notiz in ${o.gebaeude}/ ab un
           rueckfrage: (f) => this.rueckfrageStellen(f),
           netz: this.netz,
           rechenraumKlient: profil.dorf.includes('stelle_aendern') ? this.rechenraum : undefined,
+          apps: this.apps && appWerkzeuge?.werkzeuge.length ? { dienst: this.apps, werkzeuge: appWerkzeuge.werkzeuge } : undefined,
         },
         c.rolle === 'buergermeister' ? this.rollenWerkzeuge : undefined,
       ));
       kiste.beiAufruf = (name, erlaubt, kurz) => this.hub.senden({ typ: 'lauf.werkzeug', laufId, chatId: c.id, name, erlaubt, kurz });
 
       const aktionName = c.aktion ? c.aktion.split('/')[1]! : c.eltern_chat_id ? 'Helfer des Bürgermeisters' : 'Chat';
-      const system = await systemPromptBauen(this.vault, { gebaeude: c.gebaeude, aktionName, profil, jetzt: this.uhr.jetzt(), motor: l.motor, stufe: c.stufe, wissen });
+      const appsImLauf = [...new Set(appWerkzeuge?.werkzeuge.map((w) => w.app) ?? [])].flatMap((n) => {
+        const e = this.apps?.einstellung(n);
+        return e ? [{ titel: e.titel, schreiben: e.schreiben }] : [];
+      });
+      const system = await systemPromptBauen(this.vault, { gebaeude: c.gebaeude, aktionName, profil, jetzt: this.uhr.jetzt(), motor: l.motor, stufe: c.stufe, wissen, apps: appsImLauf });
       let anhaenge: Anhang[] = [];
       let nachricht = l.auftrag;
       // Anhänge der Aktion (nur im ersten Lauf) + was Leif diesem Lauf angehängt hat (E190)
@@ -896,14 +912,50 @@ Erledige genau diesen Auftrag. Lege Ergebnisse als Notiz in ${o.gebaeude}/ ab un
     return l;
   }
 
+  /**
+   * E263: Chats nach letzter Aktivität (geaendert wird beim Senden, beim Start eines Laufs und an seinem Ende gesetzt –
+   * ein alter Chat mit neuer Nachricht steht wieder oben). Suche: jedes Wort muss im Titel oder in einer Nachricht von Leif
+   * bzw. einem Modell stehen; `treffer` zeigt die Stelle der jüngsten passenden Nachricht.
+   */
   chatListe(f: { gebaeude?: string; q?: string } = {}): ChatInfo[] {
+    const woerter = (f.q ?? '').trim().split(/\s+/).filter(Boolean).slice(0, 6);
+    const muster = woerter.map((w) => `%${w.replace(/[\\%_]/g, (x) => `\\${x}`)}%`);
+    const wo = muster.map(
+      () => `(c.titel LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM nachrichten n WHERE n.chat_id = c.id AND n.rolle IN ('nutzer', 'agent') AND n.text LIKE ? ESCAPE '\\'))`,
+    );
     const rows = this.db
       .prepare(
-        `SELECT c.*, (SELECT status FROM laeufe WHERE chat_id = c.id ORDER BY nummer DESC LIMIT 1) AS lauf_status
-         FROM chats c WHERE (? IS NULL OR gebaeude = ?) AND (? IS NULL OR titel LIKE ?) ORDER BY geaendert DESC LIMIT 300`,
+        `SELECT c.*, (SELECT status FROM laeufe WHERE chat_id = c.id ORDER BY nummer DESC LIMIT 1) AS lauf_status,
+           (SELECT n.rolle || char(1) || n.text FROM nachrichten n WHERE n.chat_id = c.id AND n.rolle IN ('nutzer', 'agent') AND TRIM(n.text) != ''
+              ORDER BY n.id DESC LIMIT 1) AS letzte,
+           (SELECT MIN(n.id) FROM nachrichten n WHERE n.chat_id = c.id AND n.rolle = 'nutzer') AS erste_id,
+           (SELECT n.id FROM nachrichten n WHERE n.chat_id = c.id AND n.rolle IN ('nutzer', 'agent') AND TRIM(n.text) != '' ORDER BY n.id DESC LIMIT 1) AS letzte_id
+         FROM chats c WHERE (? IS NULL OR c.gebaeude = ?) ${wo.map((x) => `AND ${x}`).join(' ')} ORDER BY c.geaendert DESC, c.erstellt DESC LIMIT 300`,
       )
-      .all(f.gebaeude ?? null, f.gebaeude ?? null, f.q ?? null, `%${f.q ?? ''}%`) as (ChatZeile & { lauf_status: LaufStatus | null })[];
-    return rows.map((c) => this.chatInfo(c, c.lauf_status ?? undefined));
+      .all(f.gebaeude ?? null, f.gebaeude ?? null, ...muster.flatMap((m) => [m, m])) as (ChatZeile & {
+      lauf_status: LaufStatus | null;
+      letzte: string | null;
+      erste_id: number | null;
+      letzte_id: number | null;
+    })[];
+    const trefferHolen = this.db.prepare(
+      `SELECT text FROM nachrichten WHERE chat_id = ? AND rolle IN ('nutzer', 'agent') AND text LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT 1`,
+    );
+    return rows.map((c) => {
+      const info = this.chatInfo(c, c.lauf_status ?? undefined);
+      const [rolle, ...rest] = (c.letzte ?? '').split('\u0001');
+      let text = rest.join('\u0001');
+      if (c.letzte_id != null && c.letzte_id === c.erste_id) text = auftragAnzeige(c) ?? text;
+      const z = /^##\s*Zusammenfassung\s*$/m.exec(text);
+      if (rolle !== 'nutzer' && z && z.index > 0) text = text.slice(0, z.index);
+      const vorschau = text.replace(/\s+/g, ' ').trim().slice(0, 140);
+      if (vorschau) Object.assign(info, { vorschau, von: rolle === 'nutzer' ? 'nutzer' : 'agent' });
+      if (woerter.length && !woerter.every((w) => c.titel.toLowerCase().includes(w.toLowerCase()))) {
+        const t = (trefferHolen.get(c.id, muster[0]) as { text: string } | undefined)?.text;
+        if (t) info.treffer = trefferStelle(t, woerter[0]!);
+      }
+      return info;
+    });
   }
 
   private chatInfo(c: ChatZeile, status?: LaufStatus): ChatInfo {
@@ -997,6 +1049,16 @@ Erledige genau diesen Auftrag. Lege Ergebnisse als Notiz in ${o.gebaeude}/ ab un
   aktiveLaeufe(): LaufInfo[] {
     return (this.db.prepare("SELECT * FROM laeufe WHERE status IN ('wartet_freigabe', 'wartend', 'laeuft') ORDER BY erstellt").all() as LaufZeile[]).map(laufInfo);
   }
+}
+
+/** E263: Ausschnitt um das erste Vorkommen von `wort` (für die Trefferanzeige der Chat-Suche) */
+export function trefferStelle(text: string, wort: string, breite = 60): string {
+  const flach = text.replace(/\s+/g, ' ').trim();
+  const i = flach.toLowerCase().indexOf(wort.toLowerCase());
+  if (i < 0) return flach.slice(0, breite * 2);
+  const a = Math.max(0, i - breite);
+  const e = Math.min(flach.length, i + wort.length + breite);
+  return `${a > 0 ? '…' : ''}${flach.slice(a, e)}${e < flach.length ? '…' : ''}`;
 }
 
 /**

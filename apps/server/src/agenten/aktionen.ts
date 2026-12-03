@@ -35,7 +35,15 @@ export const AktionKopf = z
     stufe: z.enum(['klein', 'mittel', 'gross']).default('mittel'),
     eingaben: z.array(Eingabe).default([]),
     anhaenge: z.array(z.string()).default([]),
-    werkzeuge: z.array(z.enum(['vault_lesen', 'vault_suchen', 'vault_schreiben', 'web', 'rechenraum', 'post', 'moodle', 'kalender', 'hafen', 'bibliothekar', 'sortieren'])).default(['vault_lesen', 'vault_suchen', 'vault_schreiben']),
+    werkzeuge: z
+      .array(
+        z.union([
+          z.enum(['vault_lesen', 'vault_suchen', 'vault_schreiben', 'web', 'rechenraum', 'post', 'moodle', 'kalender', 'hafen', 'bibliothekar', 'sortieren']),
+          // E262: eine von Leifs Apps (Einstellungen → Apps), z. B. app:notion
+          z.custom<`app:${string}`>((v) => typeof v === 'string' && /^app:[a-z][a-z0-9-]{0,23}$/.test(v), 'App-Werkzeug: app:<name> (Kleinbuchstaben)'),
+        ]),
+      )
+      .default(['vault_lesen', 'vault_suchen', 'vault_schreiben']),
     fremdinhalte: JaNein.default(false),
     freigabe_vor_start: JaNein.default(false),
     /** Sonderrolle: buergermeister bekommt aktionen_liste, helfer_starten, plan_vorlegen */

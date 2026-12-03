@@ -110,6 +110,8 @@ html[data-design='apple'] .atelier-stand > li + li::before {
   content: ''; position: absolute; top: 0; left: 16px; right: 0; height: 1px; background: var(--a-trenner); transform: scaleY(0.5); transform-origin: top; pointer-events: none;
 }
 html[data-design='apple'] .chatliste > li > .leise { font: var(--a-footnote); color: var(--a-text2); margin-top: 2px; }
+html[data-design='apple'] .chatliste .chat-vorschau { font: var(--a-subhead, var(--a-footnote)); color: var(--a-text2); }
+html[data-design='apple'] .chatliste .chat-vorschau.treffer { color: var(--a-text); }
 html[data-design='apple'] .chatliste a { color: var(--a-blau); text-decoration: none; }
 html[data-design='apple'] .chatliste strong { font-weight: 600; }
 

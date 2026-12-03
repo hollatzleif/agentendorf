@@ -2995,3 +2995,31 @@ Leifs Entscheidungen: sortiert den **ganzen Vault direkt mit „Rückgängig“*
 - **Ein Wächter** ersetzt die festen Kürzel von E138 und Strg+K der Palette. Standard wie bisher (`G H` …, `N`, `F`, `?`, Strg+K) plus Tabs (Alt+T/W/1–9) und Reader (F, +/−, J/K, M, U, B …). Schutzregeln bleiben: beim Tippen nur Kürzel mit Strg/⌘/Alt, in offenen Fenstern nur Palette/Hilfe. Ein sichtbarer Bereich (Reader, Chat, Atelier) hat Vorrang; im Atelier gelten globale Einzeltasten nicht (dort sind Buchstaben Werkzeuge).
 - **Maustasten:** Zurück/Vor bleiben Browser-Zurück/Vor, solange Leif sie nicht belegt. Belegt er sie, unterdrückt der Wächter das Zurück des Browsers.
 - **Einstellungen → Tastenkürzel:** Suche, Gruppen, „+“ nimmt die nächste Taste/Maustaste/Radbewegung auf, Konflikte im selben Bereich werden rot markiert, Warnung bei Kombinationen, die der Browser für sich behält (Strg+W/T/N …; im Programm gehen sie), „Zurück auf Standard“, Export/Import als JSON.
+
+## E262 – Fremde Apps über MCP (03.12.)
+
+Leif wollte Apps anschließen wie in der Claude-Desktop-App. **Geprüft:** Die Connectors von claude.ai kommen nicht ins Dorf – Claude Code lädt sie nur mit echter claude.ai-Anmeldung, nicht mit `CLAUDE_CODE_OAUTH_TOKEN`. Hinter den meisten Connectors steckt aber ein öffentlicher, entfernter MCP-Server, und den bindet das Dorf selbst an.
+
+- **Das Dorf ist der MCP-Client** (`apps/server/src/apps/`, offizielles SDK `@modelcontextprotocol/sdk`, Streamable HTTP). Fremde MCP-Server stecken nie direkt in claude oder der API – sonst liefen sie an der Leine vorbei. Jede Funktion der App wird zum Dorf-Werkzeug `app_<app>__<werkzeug>` (≤ 64 Zeichen). Beide Motoren bekommen sie: claude-code über den MCP-Server „dorf“ der Werkstatt, api über `definitionen()` (nicht strict).
+- **Geprüfte Grenzen:** höchstens 20 Apps, 80 Werkzeuge je App, Beschreibung ≤ 1200 Zeichen, Schema ≤ 16 kB und nur als Objekt, 30 s je Aufruf, Antwort ≤ 60 000 Zeichen, Eingabe ≤ 100 kB. Werkzeuglisten werden 10 min zwischengespeichert. Adressen nur `https` (`http` nur für localhost), ohne Zugangsdaten in der Adresse.
+- **Anmeldung:** OAuth 2.1 mit PKCE und dynamischer Registrierung (MCP-Standard, über das SDK; Stand in `app_geheimnisse`, Migration 29). Die Rückleitung `/api/apps/rueckleitung` ist ohne Sitzung erreichbar und wird über `state` geprüft – genau einmal, 15 min gültig, als Seite statt Weiterleitung wie E219. Alternativ ein Token als Bearer. Tokens erscheinen nie in Antworten, im Log oder im Vault.
+- **Katalog** (`packages/shared/src/apps.ts`), jede Adresse an der Anbieter-Doku geprüft:
+  - Notion: `mcp.notion.com/mcp`, OAuth.
+  - Todoist: `ai.todoist.net/mcp`, OAuth mit dynamischer Registrierung.
+  - GitHub: `api.githubcopilot.com/mcp/` mit persönlichem Token; OAuth bräuchte eine eigene GitHub-App. Nur lesen über `…/readonly`.
+  - Zapier: `mcp.zapier.com/api/v1/connect` mit Verbindungs-Token.
+  - Alles andere trägt Leif mit eigener Adresse ein.
+- **Schreiben – Leifs Entscheidung: direkt.** Agenten rufen auch schreibende Funktionen ohne Freigabe auf. Je App einstellbar ist „nur mit Freigabe“ (Art `app_aufruf`) oder „nie“. Ein Rückgängig gibt es nicht, und die App sagt das deutlich.
+  - Jeder schreibende Aufruf landet in `app_taten`: Rathaus → Apps, die Morgenzeitung („🔌 Gestern in deinen Apps“) und der Zähler je App.
+  - Als lesend gilt eine Funktion nur, wenn die App sie mit `readOnlyHint` kennzeichnet und Leif dem für diese App traut (Standard an).
+- **Leine:** Werkzeuge gibt es nur mit `werkzeuge: [app:<name>]` in der Aktion oder für den Bürgermeister (Schalter je App, nur verbundene Apps). Weitere Sicherungen:
+  - Notschalter je App, einzelne Werkzeuge abschaltbar.
+  - Jedes Ergebnis kommt in die Fremdinhalt-Hülle, der Lauf gilt danach als fremd.
+  - Jeder Aufruf steht im `werkzeug_log` (`app_lesen`/`app_schreiben`).
+  - Nicht erreichbare Apps melden sich im Chat mit einem Hinweis statt eines Fehlers.
+
+## E263 – Chats nach Aktivität, Suche in Nachrichten (03.12.)
+
+- `chats.geaendert` wird bei jedem neuen Lauf und jeder Nachricht in der Warteschlange gesetzt. Gebäude-Chats, „Alle Chats“ und „Letzte Chats“ sortieren danach. Ein alter Chat mit neuer Nachricht steht wieder oben.
+- **Suche** (`/api/chats?q=`): Jedes Wort (höchstens 6) muss im Titel oder in einer Nachricht von Leif oder einem Modell stehen; die Arbeitsanweisung zählt nicht. Treffer im Text werden mit Umgebung angezeigt (`trefferStelle`), sonst die letzte Nachricht als Vorschau.
+- „Letzte Chats“ in der Kopfleiste zeigt 8 Chats und hat ein Suchfeld (Enter öffnet den ersten Treffer) sowie „Alle Chats →“.

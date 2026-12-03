@@ -231,6 +231,12 @@ label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.92rem;
 .eingabe-zeile input { min-width: 0; flex: 1; }
 .chatliste { list-style: none; padding: 0; margin: 0.6rem 0 0; }
 .chatliste li { padding: 0.45rem 0; border-bottom: 2px dashed var(--rand); }
+.chat-vorschau { font-size: 0.85rem; color: var(--leise); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; margin-top: 0.1rem; }
+.chat-vorschau.treffer { color: var(--text); }
+.letzte-chats-suche { display: flex; gap: 0.3rem; padding: 0.3rem 0.4rem 0.4rem; }
+.letzte-chats-suche input { flex: 1; min-width: 0; }
+.letzte-chats-alle { all: unset; cursor: pointer; display: block; text-align: center; font-size: 0.82rem; font-weight: 700; padding: 0.4rem; border-radius: 8px; }
+.letzte-chats-alle:hover, .letzte-chats-alle:focus-visible { background: color-mix(in srgb, var(--akzent, #3a7) 14%, transparent); }
 .lauf-chip { display: inline-block; font-size: 0.78rem; font-weight: 700; padding: 0.05rem 0.55rem; border-radius: 99px; background: var(--gruen-hell); border: 2px solid rgb(43 58 85 / 0.15); margin: 0.15rem 0.3rem 0 0; }
 .lauf-chip.fehler { background: color-mix(in srgb, var(--rot) 20%, transparent); }
 .lauf-chip.laeuft, .lauf-chip.wartend, .lauf-chip.wartet_freigabe { background: color-mix(in srgb, var(--dach) 25%, transparent); }
@@ -2125,7 +2131,7 @@ details.karte > summary { cursor: pointer; }
   position: absolute; top: calc(100% + 6px); right: 0; z-index: 60; width: min(360px, 92vw);
   display: flex; flex-direction: column; gap: 2px; padding: 6px;
   background: var(--karte, #fff); color: var(--text, #222); border: 2px solid var(--rand, rgb(0 0 0 / 0.15)); border-radius: 12px;
-  box-shadow: 0 10px 28px rgb(0 0 0 / 0.25);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 0.25); max-height: 78vh; overflow-y: auto;
 }
 /* rechts in der Kopfleiste – nach links aufklappen */
 .letzte-chats-liste > p { margin: 0.4rem 0.6rem; }
@@ -2286,3 +2292,25 @@ a.ablage-titel:hover { text-decoration: underline; }
 }
 /* E258: die Eingabe (mit „Aus Ablage“, das nach oben aufklappt) liegt über den Nachrichten – sonst fängt am Handy der Chat den Tipp ab */
 .chat-eingabe { z-index: 20; }
+
+/* E262: Apps (MCP) */
+.apps-warnung { margin: 0.4rem 0; padding: 0.5rem 0.7rem; border-radius: 10px; background: var(--gelb-hell); border: 1px solid var(--rand); font-size: 0.9rem; }
+.apps-liste { list-style: none; margin: 0.5rem 0; padding: 0; display: grid; gap: 0.45rem; }
+.app-zeile { padding: 0.5rem 0.6rem; border: 2px solid var(--rand); border-radius: 12px; background: var(--flaeche); }
+.app-zeile.ok { border-color: color-mix(in srgb, #b9dcb0 var(--rand-anteil), var(--flaeche)); }
+.app-zeile.fehlt, .app-zeile.aus { border-color: color-mix(in srgb, #f0c4bf var(--rand-anteil), var(--flaeche)); }
+.app-kopf { display: flex; align-items: center; gap: 0.5rem; }
+.app-titel { all: unset; cursor: pointer; flex: 1; min-width: 0; }
+.app-titel:focus-visible { outline: 2px solid var(--navy); border-radius: 6px; }
+.app-details { display: grid; gap: 0.4rem; margin-top: 0.5rem; }
+.app-details code { word-break: break-all; }
+.app-werkzeuge ul { list-style: none; margin: 0.3rem 0; padding: 0; display: grid; gap: 0.3rem; max-height: 22rem; overflow-y: auto; }
+.app-werkzeug-text { font-size: 0.8rem; margin-left: 1.6rem; }
+.apps-neu { display: grid; gap: 0.45rem; margin-top: 0.5rem; }
+.apps-neu label { display: grid; gap: 0.15rem; }
+.apps-katalog { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.apps-katalog button.aktiv { outline: 2px solid var(--navy); }
+.app-taten { list-style: none; margin: 0.5rem 0; padding: 0; display: grid; gap: 0.35rem; }
+.app-taten li { padding: 0.4rem 0.6rem; border-radius: 10px; border: 1px solid var(--rand); background: var(--flaeche); }
+.app-taten li.fehlgeschlagen { border-color: var(--rot); }
+.app-tat-text { white-space: pre-wrap; word-break: break-word; max-height: 14rem; overflow: auto; font-size: 0.78rem; }

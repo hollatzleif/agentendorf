@@ -2,10 +2,13 @@
 // geschrieben oder ein Modell geantwortet hat, über alle Gebäude (auch Bürgermeister); ein Klick springt in den Chat.
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import type { LetzterChat } from '@dorf/shared';
+import type { ChatInfo, LetzterChat } from '@dorf/shared';
 import { api } from '../api';
 import { navigieren } from '../router';
 import { laufStatusText } from '../texte';
+import { useVerzoegert } from './ChatListe';
+
+const offenUndSuche = (s: string) => s.length >= 2;
 
 function vor(iso: string) {
   const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
@@ -20,7 +23,15 @@ export function LetzteChats({ variante, kinder }: { variante: 'dorf' | 'apple'; 
   const zu = useRef<ReturnType<typeof setTimeout> | null>(null);
   const box = useRef<HTMLDivElement>(null);
   // „chats“ im Schlüssel: Live-Ereignisse (chat.geaendert, lauf.status) laden die Liste neu
-  const q = useQuery({ queryKey: ['chats', 'letzte'], queryFn: () => api<LetzterChat[]>('/api/chats/letzte?anzahl=5'), staleTime: 15_000 });
+  const q = useQuery({ queryKey: ['chats', 'letzte'], queryFn: () => api<LetzterChat[]>('/api/chats/letzte?anzahl=8'), staleTime: 15_000 });
+  // E263: Suche direkt in der Liste (Titel + Nachrichten)
+  const [eingabe, setEingabe] = useState('');
+  const such = useVerzoegert(eingabe.trim());
+  const treffer = useQuery({
+    queryKey: ['chats', 'suche', such],
+    queryFn: () => api<ChatInfo[]>(`/api/chats?q=${encodeURIComponent(such)}`),
+    enabled: offenUndSuche(such),
+  });
   // Überfahren öffnet nur mit echter Maus – auf Touch-Geräten löst ein Tippen irgendwo sonst „mouseenter“ aus und die Liste
   // legte sich über die Seite; dort öffnet nur das Antippen des Knopfs
   const hover = typeof window !== 'undefined' && window.matchMedia?.('(hover: hover) and (pointer: fine)').matches;
@@ -30,7 +41,8 @@ export function LetzteChats({ variante, kinder }: { variante: 'dorf' | 'apple'; 
   };
   const spaeterZu = () => {
     if (zu.current) clearTimeout(zu.current);
-    zu.current = setTimeout(() => setOffen(false), 180);
+    // beim Tippen in die Suche nicht zuklappen, nur weil die Maus kurz hinausrutscht
+    zu.current = setTimeout(() => !box.current?.contains(document.activeElement) && setOffen(false), 180);
   };
   useEffect(() => {
     if (!offen) return;
@@ -45,7 +57,18 @@ export function LetzteChats({ variante, kinder }: { variante: 'dorf' | 'apple'; 
       document.removeEventListener('keydown', taste);
     };
   }, [offen]);
-  const liste = q.data ?? [];
+  const liste: LetzterChat[] = offenUndSuche(such)
+    ? (treffer.data ?? []).slice(0, 12).map((c) => ({
+        id: c.id,
+        gebaeude: c.gebaeude,
+        titel: c.titel,
+        zuletzt: c.geaendert,
+        von: c.treffer ? 'agent' : (c.von ?? 'agent'),
+        vorschau: c.treffer ? `🔎 ${c.treffer}` : (c.vorschau ?? ''),
+        ...(c.status ? { status: c.status } : {}),
+      }))
+    : (q.data ?? []);
+  const laedt = offenUndSuche(such) ? treffer.isLoading : q.isLoading;
   return (
     <div className={`letzte-chats letzte-chats-${variante}`} ref={box} onMouseEnter={hover ? oeffnen : undefined} onMouseLeave={hover ? spaeterZu : undefined} data-testid="letzte-chats">
       <button
@@ -62,10 +85,25 @@ export function LetzteChats({ variante, kinder }: { variante: 'dorf' | 'apple'; 
       </button>
       {offen && (
         <div className="letzte-chats-liste" role="menu" aria-label="Letzte Chats" onMouseEnter={oeffnen}>
-          {q.isLoading ? (
+          <div className="letzte-chats-suche">
+            <input
+              type="search"
+              placeholder="Chats durchsuchen …"
+              aria-label="Chats durchsuchen"
+              value={eingabe}
+              onChange={(e) => setEingabe(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && liste[0]) {
+                  setOffen(false);
+                  navigieren(`/chats/${encodeURIComponent(liste[0].id)}`);
+                }
+              }}
+            />
+          </div>
+          {laedt ? (
             <p className="leise">Lade …</p>
           ) : !liste.length ? (
-            <p className="leise">Noch keine Chats.</p>
+            <p className="leise">{offenUndSuche(such) ? 'Nichts gefunden.' : 'Noch keine Chats.'}</p>
           ) : (
             liste.map((c) => (
               <button
@@ -94,6 +132,16 @@ export function LetzteChats({ variante, kinder }: { variante: 'dorf' | 'apple'; 
               </button>
             ))
           )}
+          <button
+            type="button"
+            className="letzte-chats-alle"
+            onClick={() => {
+              setOffen(false);
+              navigieren('/gebaeude/Rathaus?reiter=alle-chats');
+            }}
+          >
+            Alle Chats →
+          </button>
         </div>
       )}
     </div>
