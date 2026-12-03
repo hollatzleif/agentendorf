@@ -70,4 +70,7 @@ test('E264: Chat anheften und archivieren', async ({ page }, info) => {
   await expect(page.getByTestId('chat-eintrag').filter({ hasText: kennung })).toHaveCount(1);
   await page.getByTestId('chat-eintrag').filter({ hasText: kennung }).getByRole('button', { name: `${titel} aus dem Archiv holen` }).click();
   await expect(page.getByTestId('chat-eintrag').filter({ hasText: kennung })).toHaveCount(0);
+  // aufräumen: ein angehefteter Chat stünde sonst in allen späteren Tests oben im Rathaus
+  const r = await page.request.patch(`/api/chats/${id}`, { headers: { origin: ORIGIN }, data: { angeheftet: false } });
+  expect(r.ok()).toBe(true);
 });
