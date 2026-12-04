@@ -790,3 +790,8 @@ html[data-design='apple'] .letzte-chats-eintrag:hover { background: color-mix(in
 html[data-design='apple'] .letzte-chats-kopf, html[data-design='apple'] .letzte-chats-vorschau { font: var(--a-footnote); color: var(--a-text2); }
 html[data-design='apple'] .letzte-chats-titel { font: var(--a-subheadline); font-weight: 600; }
 html[data-design='apple'] .arbeitsanweisung > summary { font: var(--a-footnote); color: var(--a-text2); }
+
+/* E270: Dorf-Stil wählen (🎭) */
+html[data-design='apple'] .dorf-stilliste button { background: var(--a-fuellung); border: 0; border-radius: var(--a-r-m); font: var(--a-subhead); font-weight: 600; padding: 0.5rem 0.7rem; }
+html[data-design='apple'] .dorf-stilliste button[aria-pressed='true'] { background: var(--a-akzent); color: #fff; }
+html[data-design='apple'] .dorf-stilchips { margin-top: 0.4rem; }

@@ -1400,6 +1400,8 @@ public:
 // ------------------------------------------------------------------ Mikrofon-Test (1.3.3)
 // Nimmt auf, ohne zu speichern oder zu senden, und zeigt live: kommen ueberhaupt Puffer an (je 256 ms), wie laut ist es.
 // Enter schaltet die Verstaerkung im Codec an/aus (startet den Test neu) – so laesst sich am Geraet klaeren, was geht.
+// 1.4: dazu Messwerte zum Vergleichen der beiden Wege – lauteste Stelle (Sprache), leiseste (Ruhe = Rauschen) und der
+// Abstand dazwischen in dB (groesser = besser fuer die Erkennung), Warnung bei Uebersteuerung, Rueckmeldung des Codecs.
 class MikroTestView : public View {
 public:
     bool animated() const override { return true; }
@@ -1410,15 +1412,24 @@ public:
             gestartet_ = true;
             seit_ = now;
             spitze_ = 0;
+            lautDb_ = ruheDb_ = -99;
+            anschlag_ = false;
             ok_ = app.platform.mikroTestStart();
         }
         stand_ = app.platform.mikroTestStand();
         spitze_ = std::max(spitze_, stand_.pegel);
+        // die ersten Puffer nach dem Einschalten des Codecs nicht werten (Einschwingen)
+        if (stand_.puffer >= 3 && stand_.rmsRoh > 0) {
+            const int db = dbfs(stand_.rmsRoh);
+            lautDb_ = std::max(lautDb_, db);
+            ruheDb_ = ruheDb_ <= -99 ? db : std::min(ruheDb_, db);
+            if (stand_.anschlag >= 8) anschlag_ = true;      // einzelne Knackser zaehlen nicht
+        }
     }
     void draw(Gfx& g, App& app, uint32_t now) override {
         app.header(g, "Mikrofon-Test", now);
         const int sek = std::max<int>(1, static_cast<int>((now - seit_) / 1000));
-        g.text(FONT_SMALL, 10, 42, std::string("Verst\xC3\xA4rkung: ") + (app.dorf.mikroRegister ? "im Codec (Register)" : "Software (wie 1.2)"), col::GREY);
+        g.text(FONT_SMALL, 10, 40, std::string(app.dorf.mikroRegister ? "Codec +21 dB" : "Software") + (stand_.codec.empty() ? "" : std::string(DOT) + stand_.codec), col::GREY);
         if (!ok_ && !stand_.laeuft) {
             g.text(FONT_BODY, 10, 66, "Startet nicht", col::RED);
             const auto z = wrapText(FONT_SMALL, stand_.grund.empty() ? app.platform.aufnahmeGrund() : stand_.grund, 222, 2);
@@ -1429,15 +1440,17 @@ public:
             const int zehntel = static_cast<int>(stand_.puffer * 10000u / ms);
             const std::string puffer = std::to_string(stand_.puffer) + " Puffer in " + std::to_string(sek) + " s (" + std::to_string(zehntel / 10) + "," +
                                        std::to_string(zehntel % 10) + "/s, soll 3,9)";
-            g.text(FONT_BODY, 10, 64, puffer, stand_.puffer == 0 && sek >= 2 ? col::RED : col::WHITE);
-            g.rrect(10, 72, 220, 8, 4, col::LINE);
-            if (stand_.pegel > 0) g.rrect(10, 72, std::max(6, 220 * stand_.pegel / 100), 8, 4, stand_.pegel > 90 ? col::RED : col::GREEN);
-            g.text(FONT_SMALL, 10, 96, "Pegel " + std::to_string(stand_.pegel) + " % \xC2\xB7 Spitze " + std::to_string(spitze_) + " %", col::TEXT2);
+            g.text(FONT_SMALL, 10, 55, puffer, stand_.puffer == 0 && sek >= 2 ? col::RED : col::WHITE);
+            g.rrect(10, 61, 220, 8, 4, col::LINE);
+            if (stand_.pegel > 0) g.rrect(10, 61, std::max(6, 220 * stand_.pegel / 100), 8, 4, anschlag_ || stand_.pegel > 97 ? col::RED : col::GREEN);
+            g.text(FONT_SMALL, 10, 84, "Pegel " + std::to_string(stand_.pegel) + " % \xC2\xB7 Spitze " + std::to_string(spitze_) + " %", col::TEXT2);
+            if (lautDb_ > -99)
+                g.text(FONT_SMALL, 10, 98, "Sprache " + std::to_string(lautDb_) + " dB \xC2\xB7 Ruhe " + std::to_string(ruheDb_) + " dB \xC2\xB7 Abstand " +
+                                               std::to_string(lautDb_ - ruheDb_) + " dB", col::TEXT2);
             const char* deutung = stand_.puffer == 0 && sek >= 2   ? "Kein Ton vom Mikrofon."
                                   : sek >= 3 && zehntel < 30         ? "Ton kommt zu langsam (Takt) \xE2\x80\x93 bitte Zahl melden."
-                                  : spitze_ < 25                     ? "Ton kommt an, aber leise \xE2\x80\x93 lauter/n\xC3\xA4her sprechen."
-                                                                     : "Ton kommt an \xE2\x9C\x93";
-            g.text(FONT_SMALL, 10, 110, deutung, stand_.puffer == 0 && sek >= 2 ? col::RED : col::AMBER);
+                                                                     : mikroUrteil(lautDb_, anschlag_);
+            g.text(FONT_SMALL, 10, 112, deutung, (stand_.puffer == 0 && sek >= 2) || anschlag_ ? col::RED : col::AMBER);
         }
         app.footer(g, "Enter: Codec-Verst\xC3\xA4rkung an/aus \xC2\xB7 Esc zur\xC3\xBC" "ck", col::AMBER);
     }
@@ -1459,6 +1472,8 @@ private:
     bool gestartet_ = false, ok_ = false;
     uint32_t seit_ = 0;
     int spitze_ = 0;
+    int lautDb_ = -99, ruheDb_ = -99;      // lautester/leisester Effektivwert seit dem Start (dBFS)
+    bool anschlag_ = false;
     Platform::MikroStand stand_;
 };
 

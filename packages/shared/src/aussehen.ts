@@ -64,8 +64,48 @@ export const DIAGRAMM_FARBEN: Record<(typeof DIAGRAMME)[number], string[]> = {
 export const DESIGNS = ['dorf', 'apple'] as const;
 export type Design = (typeof DESIGNS)[number];
 
+/**
+ * E270: Stile des 3D-Dorfs – nur Aussehen (Gebäude, Figuren, Fahrzeuge, Umland, Himmel), die Funktion bleibt gleich.
+ * Modelle: apps/web/src/dorf/stil/<id>.ts
+ */
+export const DORF_STILE = [
+  'klassisch',
+  'mittelalter',
+  'neonstadt',
+  'raumstation',
+  'planeten',
+  'western',
+  'piraten',
+  'rom',
+  'japan',
+  'aegypten',
+  'atlantis',
+  'maerchen',
+  'wikinger',
+  'steampunk',
+] as const;
+export type DorfStilId = (typeof DORF_STILE)[number];
+export const DORF_STIL_NAMEN: Record<DorfStilId, { name: string; symbol: string; kurz: string }> = {
+  klassisch: { name: 'Klassisch', symbol: '🏡', kurz: 'Das gewohnte Dorf' },
+  mittelalter: { name: 'Mittelalter', symbol: '🏰', kurz: 'Burg, König, Ritter, Stadtmauer und Galgenhügel' },
+  neonstadt: { name: 'Neonstadt', symbol: '🌃', kurz: 'Hochhäuser, Leuchtreklamen, Roboter und Schwebe-Autos' },
+  raumstation: { name: 'Raumstation', symbol: '🛰️', kurz: 'Module, Kuppeln, Astronauten und Rover' },
+  planeten: { name: 'Planeten', symbol: '🪐', kurz: 'Kolonie mit vielen Planeten am Himmel – jedes Grundstück eine andere Welt' },
+  western: { name: 'Wilder Westen', symbol: '🤠', kurz: 'Saloon, Sheriff, Kutschen und Kakteen' },
+  piraten: { name: 'Piratenbucht', symbol: '🏴‍☠️', kurz: 'Kapitän, Fässer, Palmen und ein Schiffswrack' },
+  rom: { name: 'Antikes Rom', symbol: '🏛️', kurz: 'Tempel, Kaiser, Legionäre und Streitwagen' },
+  japan: { name: 'Japan (Edo)', symbol: '⛩️', kurz: 'Pagoden, Shogun, Samurai und Kirschblüten' },
+  aegypten: { name: 'Altes Ägypten', symbol: '🐫', kurz: 'Pyramiden, Pharao, Kamele und Obelisken' },
+  atlantis: { name: 'Atlantis', symbol: '🐠', kurz: 'Unter Wasser: Muschelhäuser, Taucher und U-Boote' },
+  maerchen: { name: 'Märchenwald', symbol: '🍄', kurz: 'Pilzhäuser, Zauberer, Wichtel und Kürbiskutschen' },
+  wikinger: { name: 'Wikinger', symbol: '🛡️', kurz: 'Langhäuser, Jarl, Krieger und ein Drachenboot' },
+  steampunk: { name: 'Steampunk', symbol: '⚙️', kurz: 'Zahnräder, Dampf, Luftschiff und ein Erfinder' },
+};
+
 export interface AussehenT {
   version: 1;
+  /** E270: Stil des 3D-Dorfs (gilt in beiden Oberflächen) */
+  dorfStil?: DorfStilId;
   /** E240: ganze Oberfläche (außer der 3D-Szene) im Apple-Stil; die übrigen Optionen gelten dann nicht (außer hell/dunkel) */
   design?: Design;
   vorlage: Vorlage;
@@ -107,6 +147,7 @@ export interface AussehenT {
 export const AUSSEHEN_STANDARD: AussehenT = {
   version: 1,
   design: 'dorf',
+  dorfStil: 'klassisch',
   vorlage: 'spiel',
   farben: {},
   schrift: 'system',

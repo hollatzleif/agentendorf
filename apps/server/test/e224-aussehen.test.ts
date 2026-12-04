@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AUSSEHEN_STANDARD } from '@dorf/shared';
+import { AUSSEHEN_STANDARD, DORF_STILE, DORF_STIL_NAMEN } from '@dorf/shared';
 import { testDorf } from './hilfen.js';
 import { kopf } from './etappe7.test.js';
 
@@ -34,6 +34,27 @@ describe('Aussehen (E224)', () => {
     // ohne Sitzung nichts
     expect((await d.app.inject({ url: '/api/aussehen' })).statusCode).toBe(401);
   });
+  it('E270: Dorf-Stil – jeder bekannte Stil angenommen, Unbekanntes abgelehnt, fehlt = klassisch, bleibt gespeichert', async () => {
+    const d = await testDorf();
+    const h = await kopf(d);
+    expect((await d.app.inject({ url: '/api/aussehen', headers: h })).json()).toMatchObject({ dorfStil: 'klassisch' });
+    expect(DORF_STILE).toHaveLength(14);
+    for (const id of DORF_STILE) {
+      const r = await d.app.inject({ method: 'PUT', url: '/api/aussehen', headers: h, payload: { dorfStil: id } });
+      expect(r.statusCode, id).toBe(200);
+      expect(r.json()).toMatchObject({ dorfStil: id });
+      expect(DORF_STIL_NAMEN[id].name.length, id).toBeGreaterThan(2);
+    }
+    expect((await d.app.inject({ url: '/api/aussehen', headers: h })).json()).toMatchObject({ dorfStil: DORF_STILE[DORF_STILE.length - 1] });
+    for (const schlecht of [{ dorfStil: 'lego' }, { dorfStil: 3 }, { dorfStil: '' }]) {
+      const x = await d.app.inject({ method: 'PUT', url: '/api/aussehen', headers: h, payload: schlecht });
+      expect(x.statusCode, JSON.stringify(schlecht)).toBe(400);
+    }
+    // älterer Client ohne das Feld → klassisch
+    const alt = await d.app.inject({ method: 'PUT', url: '/api/aussehen', headers: h, payload: { vorlage: 'spiel' } });
+    expect(alt.json()).toMatchObject({ dorfStil: 'klassisch' });
+  });
+
   it('E240: Oberfläche „design“ – dorf/apple angenommen, Unbekanntes abgelehnt, fehlt = dorf', async () => {
     const d = await testDorf();
     const h = await kopf(d);

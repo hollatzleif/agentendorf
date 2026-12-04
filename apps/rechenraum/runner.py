@@ -1409,7 +1409,13 @@ def _medien_meta(erg, info):
     return dauer
 
 
-def transkribieren(pfad, erg, dauer):
+def sprach_wunsch(name):
+    """E271: Sprache aus dem Dateinamen – „sprache.de.wav“ → "de". Ohne solche Angabe rät whisper ("auto")."""
+    m = re.search(r"\.(de|en|fr|it|es)\.[a-z0-9]{2,5}$", (name or "").lower())
+    return m.group(1) if m else "auto"
+
+
+def transkribieren(pfad, erg, dauer, sprache="auto"):
     if not (_hat(WHISPER_CLI) and os.path.isfile(WHISPER_MODELL)):
         erg.hinweise.append("Transkription ist im Rechenraum nicht eingerichtet (whisper-cli/Modell fehlt) – nur Metadaten.")
         return
@@ -1426,7 +1432,7 @@ def transkribieren(pfad, erg, dauer):
     aus = os.path.join(os.getcwd(), "transkript")
     zeit = max(10, int(_uebrig()) - 10)
     try:
-        r = _werkzeug([WHISPER_CLI, "-m", WHISPER_MODELL, "-f", wav, "-l", "auto", "-t", str(cpu_kontingent()), "-np", "-otxt", "-of", aus], zeit)
+        r = _werkzeug([WHISPER_CLI, "-m", WHISPER_MODELL, "-f", wav, "-l", sprache, "-t", str(cpu_kontingent()), "-np", "-otxt", "-of", aus], zeit)
     except subprocess.TimeoutExpired:
         erg.hinweise.append("Transkription dauerte zu lange und wurde abgebrochen.")
         return
@@ -1442,12 +1448,12 @@ def transkribieren(pfad, erg, dauer):
     erg.text("## Transkript (automatisch, kann Hörfehler enthalten)\n" + (t or "(keine Sprache erkannt)"))
 
 
-def audio_lesen(pfad, erg):
+def audio_lesen(pfad, erg, sprache="auto"):
     info = _ffprobe(pfad)
     if info is None:
         erg.hinweise.append("ffprobe fehlt im Rechenraum – keine Audio-Infos.")
     dauer = _medien_meta(erg, info)
-    transkribieren(pfad, erg, dauer)
+    transkribieren(pfad, erg, dauer, sprache)
 
 
 def video_lesen(pfad, erg):
@@ -1532,7 +1538,7 @@ def verstehen(pfad, name, erg, tiefe=0):
     if e in (".gz", ".bz2", ".xz"):
         return einzeln_entpacken(pfad, name, erg, tiefe, e)
     if e in AUDIO_ENDUNGEN:
-        return audio_lesen(pfad, erg)
+        return audio_lesen(pfad, erg, sprach_wunsch(name))
     if e in VIDEO_ENDUNGEN:
         return video_lesen(pfad, erg)
     if e in (".7z", ".rar"):

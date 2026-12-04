@@ -25,9 +25,12 @@ export class Niederschlag {
   readonly obj: THREE.LineSegments | THREE.Points;
   private pos: Float32Array;
   private regen: boolean;
+  /** E270: aufsteigende Luftblasen (unter Wasser) statt fallender Flocken */
+  private blasen: boolean;
 
-  constructor(art: 'regen' | 'niesel' | 'schnee' | 'gewitter', anzahl: number) {
-    this.regen = art !== 'schnee';
+  constructor(art: 'regen' | 'niesel' | 'schnee' | 'gewitter' | 'blasen', anzahl: number) {
+    this.blasen = art === 'blasen';
+    this.regen = art !== 'schnee' && !this.blasen;
     const rnd = zufallAus(`niederschlag-${art}`);
     const n = art === 'niesel' ? Math.round(anzahl * 0.5) : anzahl;
     const geo = new THREE.BufferGeometry();
@@ -46,7 +49,7 @@ export class Niederschlag {
       this.pos = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) this.pos.set([(rnd() - 0.5) * BREITE, rnd() * HOEHE, (rnd() - 0.5) * BREITE], i * 3);
       geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
-      this.obj = new THREE.Points(geo, new THREE.PointsMaterial({ color: '#ffffff', size: 0.24, transparent: true, opacity: 0.92, depthWrite: false }));
+      this.obj = new THREE.Points(geo, new THREE.PointsMaterial(this.blasen ? { color: '#d9f6ff', size: 0.2, transparent: true, opacity: 0.55, depthWrite: false } : { color: '#ffffff', size: 0.24, transparent: true, opacity: 0.92, depthWrite: false }));
     }
     this.obj.frustumCulled = false;
     this.obj.renderOrder = 5;
@@ -64,6 +67,12 @@ export class Niederschlag {
           p[i + 1]! += HOEHE;
           p[i + 4]! += HOEHE;
         }
+      }
+    } else if (this.blasen) {
+      for (let i = 0, k = 0; i < p.length; i += 3, k++) {
+        p[i + 1]! += (0.7 + (k % 5) * 0.15) * dt;
+        p[i]! += Math.sin(t * 1.3 + k) * 0.2 * dt;
+        if (p[i + 1]! > HOEHE) p[i + 1]! -= HOEHE;
       }
     } else {
       for (let i = 0, k = 0; i < p.length; i += 3, k++) {

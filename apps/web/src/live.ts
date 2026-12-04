@@ -131,6 +131,8 @@ export function useLiveVerbindung(qc: QueryClient, aktiv: boolean) {
             void qc.invalidateQueries({ queryKey: ['chat', e.chatId] });
             void qc.invalidateQueries({ queryKey: ['chats'] });
             void qc.invalidateQueries({ queryKey: ['wartet'] });
+            // E269: der Schreibtisch ist nach letzter Nachricht sortiert
+            void qc.invalidateQueries({ queryKey: ['schreibtisch'] });
             break;
           case 'freigaben.geaendert':
             void qc.invalidateQueries({ queryKey: ['dorf-status'] });

@@ -1,7 +1,7 @@
 import { NeuesGebaeude } from '../komponenten/NeuesGebaeude';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { DEKO_ARTEN, DEKO_NAMEN, WETTER_TEXT, type DorfAntwort, type DorfFigur, type DorfLayout, type DorfStatus, type Gebaeude, type MorgenzeitungUebersicht, type SchreibtischAufgabe } from '@dorf/shared';
+import { DEKO_ARTEN, DEKO_NAMEN, DORF_STILE, DORF_STIL_NAMEN, WETTER_TEXT, type DorfStilId, type DorfAntwort, type DorfFigur, type DorfLayout, type DorfStatus, type Gebaeude, type MorgenzeitungUebersicht, type SchreibtischAufgabe } from '@dorf/shared';
 import { api, ApiFehler } from '../api';
 import { linkKlick, navigieren, useOrt } from '../router';
 import { GebaeudeInhalt, standardReiter } from '../seiten/Gebaeude';
@@ -13,6 +13,8 @@ import { useLiveEreignis, useLiveText } from '../live';
 import { DorfTicker } from './Ticker';
 import { Neuigkeiten } from './Neuigkeiten';
 import { Zeichen } from '../apple/werkzeug-symbole';
+import { dorfStilSpeichern, useDorfStil } from '../aussehen';
+import { stilAktivieren, stilVorgabe } from './stil';
 
 const KAMERA_SCHLUESSEL = 'dorf-kamera';
 const ZEITUNG_GELESEN = 'dorf-zeitung-gelesen';
@@ -70,6 +72,13 @@ export default function DorfAnsicht({ zurListe }: { zurListe: () => void }) {
   const [blueteOffen, setBlueteOffen] = useState(false);
   const bluete = useMemo(() => blueteVon(status.data?.bluete), [status.data?.bluete]);
   const [agentenOffen, setAgentenOffen] = useState(false);
+  // E270: Dorf-Stil – ?stil= (Ausprobieren/Tests) geht vor, sonst die Einstellung (Gerät vor Server)
+  const [stilOffen, setStilOffen] = useState(false);
+  const eingestellterStil = useDorfStil();
+  const gewuenschterStil: DorfStilId = stilVorgabe() ?? eingestellterStil;
+  /** der Stil, mit dem die Szene gerade gebaut ist (null = lädt noch) */
+  const [stilBereit, setStilBereit] = useState<DorfStilId | null>(null);
+  const [stilFehler, setStilFehler] = useState('');
   const buehne = useRef<HTMLDivElement>(null);
   const szene = useRef<DorfSzene | null>(null);
   const [figur, setFigur] = useState<string | null>(null); // laufId oder 'buergermeister'
@@ -101,9 +110,21 @@ export default function DorfAnsicht({ zurListe }: { zurListe: () => void }) {
     if (dorf.data && !entwurfRef.current) versionRef.current = dorf.data.version;
   }, [dorf.data]);
 
-  // Szene anlegen (einmal)
+  // E270: Stil laden (eigener Programmteil je Stil), dann erst die Szene bauen. Im Bau-Modus bleibt der Stil stehen.
   useEffect(() => {
-    if (!buehne.current) return;
+    if (bauen && stilBereit) return;
+    let ab = false;
+    void stilAktivieren(gewuenschterStil).then((s) => {
+      if (!ab) setStilBereit(s.id);
+    });
+    return () => {
+      ab = true;
+    };
+  }, [gewuenschterStil, bauen, stilBereit]);
+
+  // Szene anlegen (einmal je Stil – beim Wechsel wird sie mit gemerkter Kamera neu gebaut)
+  useEffect(() => {
+    if (!buehne.current || !stilBereit) return;
     let kamera: KameraStand | null = null;
     try {
       kamera = JSON.parse(sessionStorage.getItem(KAMERA_SCHLUESSEL) ?? 'null');
@@ -123,7 +144,7 @@ export default function DorfAnsicht({ zurListe }: { zurListe: () => void }) {
       s.entsorgen();
       szene.current = null;
     };
-  }, []);
+  }, [stilBereit]);
 
   // Angetipptes Gebäude (Spiel-Auswahl mit runden Knöpfen); ein offenes Menü (?g=) zählt auch als Auswahl
   const [angetippt, setAngetippt] = useState<string | null>(gewaehlt);
@@ -132,7 +153,7 @@ export default function DorfAnsicht({ zurListe }: { zurListe: () => void }) {
   }, [gewaehlt]);
   useEffect(() => {
     szene.current?.waehlen(bauen ? null : angetippt);
-  }, [angetippt, bauen, layout]);
+  }, [angetippt, bauen, layout, stilBereit]);
 
   const klickRef = useRef<(t: SzeneTreffer) => void>(() => undefined);
   klickRef.current = (t) => {
@@ -154,7 +175,7 @@ export default function DorfAnsicht({ zurListe }: { zurListe: () => void }) {
   // Daten → Szene
   useEffect(() => {
     if (szene.current && layout && gebaeude.data) szene.current.setzen({ gebaeude: gebaeude.data, layout, status: status.data });
-  }, [layout, gebaeude.data, status.data]);
+  }, [layout, gebaeude.data, status.data, stilBereit]);
 
   // Laufzeit in der Figurenkarte mitzählen
   useEffect(() => {
@@ -294,7 +315,7 @@ export default function DorfAnsicht({ zurListe }: { zurListe: () => void }) {
 
   const panelOffen = !!gewaehlt && !bauen;
   const feiern = useCallback((id: string) => szene.current?.feiern(id), []);
-  useEffect(() => szene.current?.drosseln(panelOffen), [panelOffen]);
+  useEffect(() => szene.current?.drosseln(panelOffen), [panelOffen, stilBereit]);
   const knopf = useMemo(
     () => (titel: string, inhalt: React.ReactNode, f: () => void, extra = '') => (
       <button className={`dorf-knopf ${extra}`} onClick={f} title={titel} aria-label={titel}>
@@ -327,6 +348,22 @@ export default function DorfAnsicht({ zurListe }: { zurListe: () => void }) {
         />
       )}
       <div className="dorf-werkzeuge oben-rechts">
+        {!bauen && (
+          <button
+            className="dorf-wetter dorf-stilknopf"
+            onClick={() => {
+              setStilOffen((x) => !x);
+              setWetterOffen(false);
+              setAgentenOffen(false);
+              setBlueteOffen(false);
+            }}
+            aria-expanded={stilOffen}
+            aria-label={`Dorf-Stil: ${DORF_STIL_NAMEN[stilBereit ?? gewuenschterStil].name}`}
+            title="Dorf-Stil wählen"
+          >
+            <Zeichen e="🎭" />
+          </button>
+        )}
         {!bauen && status.data?.wetter && (
           <button
             className="dorf-wetter"
@@ -334,6 +371,7 @@ export default function DorfAnsicht({ zurListe }: { zurListe: () => void }) {
               setWetterOffen((x) => !x);
               setAgentenOffen(false);
               setBlueteOffen(false);
+              setStilOffen(false);
             }} aria-expanded={wetterOffen} aria-label={`Wetter in ${status.data.wetter.ort ?? 'Konstanz'}: ${WETTER_TEXT[status.data.wetter.art].text}, ${Math.round(status.data.wetter.temperatur)} Grad`}>
             <Zeichen e={WETTER_TEXT[status.data.wetter.art].symbol} /> {Math.round(status.data.wetter.temperatur)}°
           </button>
@@ -442,6 +480,41 @@ export default function DorfAnsicht({ zurListe }: { zurListe: () => void }) {
             {status.data.wetter.tag.regen != null && status.data.wetter.tag.regen >= 60 ? ' – Schirm mitnehmen!' : ''}
           </span>
         </div>
+      )}
+      {stilOffen && !bauen && (
+        <div className="dorf-wetterkarte dorf-stilkarte" role="dialog" aria-label="Dorf-Stil">
+          <strong>🎭 Dorf-Stil</strong>
+          <span className="leise">Nur das Aussehen – alles funktioniert wie gewohnt.</span>
+          <ul className="dorf-stilliste">
+            {DORF_STILE.map((id) => (
+              <li key={id}>
+                <button
+                  type="button"
+                  aria-pressed={gewuenschterStil === id}
+                  title={DORF_STIL_NAMEN[id].kurz}
+                  onClick={() => {
+                    setStilFehler('');
+                    // ?stil= würde die Wahl übersteuern – beim Wählen aus der Adresse nehmen
+                    if (stilVorgabe()) {
+                      const u = new URL(location.href);
+                      u.searchParams.delete('stil');
+                      history.replaceState(history.state, '', u);
+                    }
+                    void dorfStilSpeichern(qc, id).catch((e: unknown) => setStilFehler(e instanceof ApiFehler ? e.message : String(e)));
+                    setStilOffen(false);
+                  }}
+                >
+                  <span aria-hidden="true">{DORF_STIL_NAMEN[id].symbol}</span> {DORF_STIL_NAMEN[id].name}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {stilFehler && (
+        <p className="dorf-hinweis" role="alert">
+          ⚠️ Stil nicht gespeichert: {stilFehler}
+        </p>
       )}
       {blueteOffen && bluete && !bauen && (
         <div className="dorf-wetterkarte dorf-bluetekarte" role="dialog" aria-label="Blüte des Dorfs">

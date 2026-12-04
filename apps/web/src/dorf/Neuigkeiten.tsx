@@ -3,10 +3,12 @@ import { navigieren } from '../router';
 import { Zeichen } from '../apple/werkzeug-symbole';
 
 /** Bei jeder neuen Ausgabe den Schlüssel ändern – dann erscheint die Karte einmal pro Gerät */
-const AUSGABE = '2026-11-19w';
+const AUSGABE = '2026-12-04a';
 const SCHLUESSEL = 'dorf-neuigkeiten-gesehen';
 
 const PUNKTE: [string, string][] = [
+  ['🎭', 'Neu: Dorf-Stile – 14 Welten für dein Dorf (Mittelalter, Neonstadt, Raumstation, Planeten, Western, Piraten, Rom, Japan, Ägypten, Atlantis, Märchen, Wikinger, Steampunk und das überarbeitete Original). Knopf 🎭 oben im Dorf oder Einstellungen → Aussehen. Nur das Aussehen ändert sich.'],
+  ['🚶', 'Das Dorf lebt: Bewohner spazieren durch die Straßen, Fahnen wehen, Räder drehen sich, Tiere picken und dösen – und die Agenten lesen, sortieren und hämmern sichtbar vor ihren Gebäuden.'],
   ['🎓', 'Uni: Lernziel je Fach pro Woche (🎯 auf der Fach-Karte, /lernen in Telegram) und das Prüfungs-Cockpit (Uni → Prüfungen). Am PC: Tastenkürzel – drück „?“.'],
   ['🪧', 'Im Dorf: Kreidetafel am Marktplatz („Heute ☑ 2/5“) und warmes Licht am Kirchturm, solange du im Fokus bist. Uni-Abgaben kommen jetzt mit Teilschritten.'],
   ['🗓️', '„Woche planen“: das Sonntags-Ritual in vier Schritten auf einer Seite (Rückblick, Ziele, verteilen, Gewohnheiten). „… jeden Montag 30 min“ geht jetzt überall, /verteilen auch in Telegram.'],

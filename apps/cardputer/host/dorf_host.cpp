@@ -104,23 +104,30 @@ public:
         if (quelle.empty()) return false;
         if (!fehlerStart.empty()) { grund = fehlerStart; return false; }
         nimmtAuf = true;
+        anschlagPuffer = gemessen = 0;
         aufnahmeSeit = jetzt;
         aufnahmeName = name;
         std::cout << "AUFNAHME start\n";
         return true;
     }
-    int aufnahmePegel() override {
-        if (!nimmtAuf) return 0;
+    // die naechsten 100 ms der Quelle, gemessen wie auf dem Geraet (pufferMessen aus dem Kern)
+    PufferMass messen() {
+        if (!nimmtAuf) return {};
         const size_t n = quelle.size() / 2;
         size_t pos = (static_cast<size_t>(jetzt - aufnahmeSeit) * 16) % n;
-        int peak = 0;
-        for (size_t i = 0; i < 1600; ++i) {
+        std::vector<int16_t> w(1600);
+        for (size_t i = 0; i < w.size(); ++i) {
             const size_t k = ((pos + i) % n) * 2;
-            const int v = static_cast<int16_t>(static_cast<uint8_t>(quelle[k]) | (static_cast<uint8_t>(quelle[k + 1]) << 8));
-            peak = std::max(peak, v < 0 ? -v : v);
+            w[i] = static_cast<int16_t>(static_cast<uint8_t>(quelle[k]) | (static_cast<uint8_t>(quelle[k + 1]) << 8));
         }
-        return pegelProzent(peak);      // wie auf dem Geraet: in dB
+        const PufferMass m = pufferMessen(w.data(), w.size());
+        if (m.anschlag >= 8) ++anschlagPuffer;
+        ++gemessen;
+        return m;
     }
+    int anschlagPuffer = 0, gemessen = 0;
+    int aufnahmePegel() override { return pegelProzent(messen().spitze); }      // wie auf dem Geraet: in dB
+    int aufnahmeAnschlagProzent() override { return gemessen > 0 ? anschlagPuffer * 100 / gemessen : 0; }
     bool aufnahmeStopp(bool behalten) override {
         if (!nimmtAuf) return false;
         nimmtAuf = false;
@@ -155,7 +162,13 @@ public:
         MikroStand m;
         m.laeuft = testLaeuft;
         m.puffer = testLaeuft && !stumm ? static_cast<int>((jetzt - testSeit) / 256) : 0;
-        m.pegel = testLaeuft && !stumm ? aufnahmePegel() : 0;
+        if (testLaeuft && !stumm) {
+            const PufferMass p = messen();
+            m.pegel = pegelProzent(p.spitze);
+            m.rmsRoh = p.rms;
+            m.anschlag = p.anschlag;
+        }
+        m.codec = registerAn ? "REG14=17 REG17=CB" : "REG14=10 REG17=BF";
         return m;
     }
     void mikroTestStopp() override { testLaeuft = nimmtAuf = false; }

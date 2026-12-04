@@ -1093,7 +1093,9 @@ Erledige genau diesen Auftrag. Lege Ergebnisse als Notiz in ${o.gebaeude}/ ab un
     const erste = nachrichten.find((n) => n.rolle === 'nutzer');
     const anzeige = erste ? auftragAnzeige(c) : null;
     if (erste && anzeige !== null) (erste as ChatNachricht).anzeige = anzeige;
-    return { ...this.chatInfo(c, laeufe.at(-1)?.status), nachrichten, laeufe, wartend: this.wartend(id) };
+    // E269: ohne dieses Feld meldete die Chat-Seite nie „gelesen“ (useGelesen wartet darauf) – die Plakette blieb stehen
+    const ungelesen = !!(this.db.prepare(`SELECT ${UNGELESEN_SQL} AS u FROM chats c WHERE c.id = ?`).get(id) as { u: number }).u;
+    return { ...this.chatInfo(c, laeufe.at(-1)?.status), ...(ungelesen ? { ungelesen: true } : {}), nachrichten, laeufe, wartend: this.wartend(id) };
   }
 
   /** E245: die letzten Chats, in denen Leif geschrieben oder ein Modell geantwortet hat (ohne System-Chats wie Post-Einordnung) */

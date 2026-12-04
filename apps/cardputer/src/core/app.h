@@ -5,6 +5,7 @@
 // Die Ansichten liegen auf einem Stapel (push/pop). Gemeinsame Bausteine (Listen, Texteingabe,
 // Rueckfrage, Datumswahl): core/ui.h. Die Agentendorf-Ansichten: core/dorf_ansichten.cpp.
 #pragma once
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -18,7 +19,7 @@
 
 namespace haloos {
 
-constexpr const char* FIRMWARE_VERSION = "1.3.4";
+constexpr const char* FIRMWARE_VERSION = "1.4.0";
 
 enum class Sound { FocusStart, ShortBreak, LongBreak, BreakEnd, AllDone, Test };
 
@@ -57,7 +58,13 @@ public:
         int puffer = 0;          // fertige Puffer (je 256 ms) seit dem Start
         int pegel = 0;           // aktueller Pegel 0..100 (dB-Skala)
         std::string grund;       // warum der Test nicht laeuft / abbrach
+        // 1.4: Messwerte des letzten Puffers – damit laesst sich am Geraet vergleichen, welche Verstaerkung besser ist
+        int rmsRoh = 0;          // mittlere Lautstaerke (Effektivwert) 0..32767
+        int anschlag = 0;        // Werte am Anschlag (uebersteuert) im letzten Puffer
+        std::string codec;       // was der Codec auf Nachfrage meldet, z. B. "REG14=10 REG17=BF" (leer = unbekannt)
     };
+    // 1.4: Anteil der Puffer der laufenden/letzten Aufnahme, die uebersteuert waren (0..100)
+    virtual int aufnahmeAnschlagProzent() { return 0; }
     virtual bool mikroTestStart() { return false; }
     virtual MikroStand mikroTestStand() { return {}; }
     virtual void mikroTestStopp() {}
@@ -66,6 +73,21 @@ public:
 // Pegel als Balken: in dB, damit normale Sprache (-30..-10 dBFS) sichtbar ausschlaegt. roh = Spitzenwert 0..32767;
 // -54 dBFS = 0 %, 0 dBFS = 100 %
 int pegelProzent(int roh);
+
+// 1.4: Messwerte eines Puffers (16 Bit). anschlag zaehlt Werte, die am Rand des Zahlenbereichs kleben – die Bibliothek
+// begrenzt auf ±32751 (Mic_Class.inl: INT16_MAX-16), alles ab 32700 gilt darum als uebersteuert.
+struct PufferMass {
+    int spitze = 0;      // groesster Betrag 0..32767
+    int rms = 0;         // Effektivwert 0..32767
+    int anschlag = 0;    // Zahl der Werte am Anschlag
+};
+PufferMass pufferMessen(const int16_t* werte, size_t n);
+// Rohwert (Betrag 1..32767) in dBFS, gerundet; 0 → -99
+int dbfs(int roh);
+// Urteil des Mikrofon-Tests (reiner Text, am PC pruefbar): lautDb = lautester Effektivwert in dBFS (-99 = noch keiner),
+// anschlag = uebersteuerte Puffer gesehen. Den Abstand zur Ruhe zeigt der Test nur als Zahl - ob eine Pause dabei war,
+// weiss er nicht.
+const char* mikroUrteil(int lautDb, bool anschlag);
 
 enum class K { Char, Enter, Del, Esc, Up, Down, Left, Right, Tab };   // Tab = in Textfeldern: Spracheingabe
 struct Input {

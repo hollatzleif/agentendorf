@@ -30,11 +30,14 @@ import {
   type Design,
   type FarbRolle,
   type Vorlage,
+  DORF_STILE,
+  DORF_STIL_NAMEN,
+  type DorfStilId,
 } from '@dorf/shared';
 import { api, ApiFehler } from '../api';
 import { useDesign } from '../apple/design';
 import { Ikon } from '../apple/Ikon';
-import { aussehenAnwenden, aussehenMerken, farbenVon, geraetAussehen, geraetAussehenSetzen, SCHRIFT_STAPEL, schnellDunkelZuruecksetzen, wirksam } from '../aussehen';
+import { aussehenAnwenden, aussehenMerken, dorfStilSpeichern, farbenVon, geraetAussehen, geraetAussehenSetzen, SCHRIFT_STAPEL, schnellDunkelZuruecksetzen, wirksam } from '../aussehen';
 
 const VORLAGE_TEXT: Record<Vorlage, string> = {
   spiel: 'Spiel (wie bisher)',
@@ -83,6 +86,25 @@ function Wahl<T extends string>({ text, werte, wert, setzen, hilfe }: { text: st
     </div>
   );
 }
+/** E270: Dorf-Stil – nur das Aussehen des 3D-Dorfs; gilt sofort (wie die Oberfläche) */
+function DorfStilWahl({ wert, setzen }: { wert: DorfStilId; setzen: (d: DorfStilId) => void }) {
+  const apple = useDesign() === 'apple';
+  return (
+    <div className={apple ? 'a-design-wahl' : 'aussehen-feld'} role="group" aria-label="Dorf-Stil">
+      <span>Dorf-Stil</span>
+      <span className="ba-chips dorf-stilchips">
+        {DORF_STILE.map((d) => (
+          <button key={d} type="button" className={`klein${wert === d ? ' an' : ''}`} aria-pressed={wert === d} title={DORF_STIL_NAMEN[d].kurz} onClick={() => setzen(d)}>
+            <span aria-hidden="true">{DORF_STIL_NAMEN[d].symbol}</span> {DORF_STIL_NAMEN[d].name}
+          </button>
+        ))}
+      </span>
+      <span className="leise" style={{ fontWeight: 500 }}>
+        Das 3D-Dorf in einer anderen Welt – {DORF_STIL_NAMEN[wert].kurz}. Nur das Aussehen ändert sich; auch im Dorf über 🎭 wählbar.
+      </span>
+    </div>
+  );
+}
 /** E240: Oberfläche – Dorf oder Apple (im Dorf-Design als Knopfreihe wie die anderen Optionen, in Apple als Segmented Control) */
 const DESIGN_TEXT: Record<Design, string> = { dorf: 'Dorf', apple: 'Apple' };
 function OberflaecheWahl({ wert, setzen }: { wert: Design; setzen: (d: Design) => void }) {
@@ -123,6 +145,7 @@ export function AussehenEinstellungen() {
   const [meldung, setMeldung] = useState('');
   const [teilen, setTeilen] = useState('');
   const [nurGeraet, setNurGeraet] = useState(() => !!geraetAussehen());
+  const [, neuZeichnen] = useState(0);
   const looks = useQuery({ queryKey: ['aussehen', 'looks'], queryFn: () => api<{ name: string; aussehen: AussehenT }[]>('/api/aussehen/looks') });
   const [lookName, setLookName] = useState('');
   const looksSpeichern = async (liste: { name: string; aussehen: AussehenT }[]) => {
@@ -228,6 +251,17 @@ export function AussehenEinstellungen() {
       setMeldung(`⚠️ ${e instanceof ApiFehler ? e.message : String(e)}`);
     }
   };
+  /** E270: der Dorf-Stil gilt sofort und wird gleich gespeichert */
+  const dorfStilSetzen = async (d: DorfStilId) => {
+    setMeldung('');
+    if (entwurf) setEntwurf({ ...entwurf, dorfStil: d });
+    try {
+      await dorfStilSpeichern(qc, d);
+      neuZeichnen((n) => n + 1);
+    } catch (e) {
+      setMeldung(`⚠️ ${e instanceof ApiFehler ? e.message : String(e)}`);
+    }
+  };
   /** E240: Erscheinungsbild in Apple: Hell, Dunkel oder automatisch (setzt Vorlage/automatisch dunkel – gilt auch im Dorf-Design) */
   const vorlageDunkel = !!VORLAGE_FARBEN[a.vorlage].dunkel;
   const erscheinung = a.dunkelAuto !== 'aus' ? 'auto' : vorlageDunkel ? 'dunkel' : 'hell';
@@ -246,6 +280,7 @@ export function AussehenEinstellungen() {
           <Ikon e="🎨" /> Aussehen
         </h2>
         <OberflaecheWahl wert={a.design ?? 'dorf'} setzen={(d) => void designSetzen(d)} />
+        <DorfStilWahl wert={a.dorfStil ?? 'klassisch'} setzen={(d) => void dorfStilSetzen(d)} />
         <label className="ba-schalter">
           <input type="checkbox" role="switch" checked={nurGeraet} onChange={(e) => geraetUmschalten(e.target.checked)} /> Nur auf diesem Gerät anders einstellen
         </label>
@@ -306,6 +341,7 @@ export function AussehenEinstellungen() {
       <h2>🎨 Aussehen</h2>
       <p className="leise">Alles wirkt sofort als Vorschau. Gespeichert gilt es auf allen deinen Geräten (Handy, PC, Programm) – außer du stellst ein Gerät extra ein.</p>
       <OberflaecheWahl wert={a.design ?? 'dorf'} setzen={(d) => void designSetzen(d)} />
+      <DorfStilWahl wert={a.dorfStil ?? 'klassisch'} setzen={(d) => void dorfStilSetzen(d)} />
       <label className="ba-schalter">
         <input type="checkbox" checked={nurGeraet} onChange={(e) => geraetUmschalten(e.target.checked)} /> Nur auf diesem Gerät anders einstellen (z. B. das Handy dunkel, den PC hell)
       </label>

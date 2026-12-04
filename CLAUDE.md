@@ -182,6 +182,11 @@ apps/web        React + Vite, eigener Mini-Router (src/router.ts), TanStack Quer
     wetter.ts       Regen/Schnee/Trübung/Blitze nach dem Server-Wetter (?wetter=regen); jahreszeit.ts Laub/Schnee (?jahreszeit=winter)
     tag.ts          E131: Tafel am Marktplatz (To-dos heute, CanvasTexture) + Fokus-Licht am Kirchturm (?tafel=2/5, ?fokus=1)
     bluete.ts       E112: Blüte sichtbar – Blumen (instanziert), Wiesentönung, Fensterlicht, Fahne am Rathaus, Feuerwerk (?bluete=praechtig, ?fahne, ?feuerwerk)
+    stil/           E270 Dorf-Stile (nur Aussehen): typ.ts (DorfStil: Gebäude, Deko, Figuren, Fahrzeuge, Gelände, Himmel, Umland + Anker),
+                    teile.ts (Bausteine inkl. Leben: flamme, wehend, drehend, pendelnd, wippend, kreisend, pendler, kleintier),
+                    index.ts (stil(), stilAktivieren – je Stil eine Datei, nachgeladen; ?stil=<id>), klassisch.ts + 13 weitere.
+                    Pflicht je Stil: Mesh-Namen dach/dach2, Fenster über glas(), Kirchturm mit turmUhr + anker.turm, anker.fahne/tafel.
+                    Bausatz.lebendig() = bewegliches Teil (Szene tickt es; ohne Animation Ruhelage); Bewohner = Kulisse in figuren.ts
     bauen.ts        Bau-Modus: Gesten → Layout (Prüfung wie Server: layoutPruefen aus packages/shared)
     DorfAnsicht.tsx Seite: Szene, Knöpfe, Gebäude-Menü (GebaeudeInhalt), Figurenkarte, Bau-Leiste, Speichern mit basisVersion
   src/codeeditor/ E197: Editor im Codehaus (/codehaus/editor, nur dort geladen; Build nach assets/editor/, nicht im PWA-Vorrat)
@@ -355,6 +360,9 @@ Lokal: `COOKIE_SICHER=false` setzen, wenn ohne HTTPS getestet wird (Dev-Server �
 - [x] E213 (22.11.): Handschrift kann Mathe – Formeln ($…$ oder schlicht), Rechenwege am „=“ ausgerichtet, Brüche/Wurzeln/∑∫, Markdown-Tabellen mit Handgitter (handformel.py + Hershey); „=“ wird nicht mehr zu „-“
 - [x] E214 (22.11.): Handschrift realistischer – gerade Linien wie GoodNotes (Tabellen, Bruchstriche), ruhigere Formeln, gleichmäßiger Stift, Logik-Zeichen (∧ ∨ ¬ ↔ ⊢ ⊨ ⊤ ⊥ □), Wahrheitstafeln mittig
 - [x] E215 (22.11.): Handschrift `stil: einheitlich` (Standard) – EINE Hand für Text, Formeln und Tabellen (Schreiber-Profil je Dokument, jedes Zeichen einmalig verformt, Wortgrundlinien, Unterschneiden); `stil: ki` = KI-Modell für freien Fließtext
+- [x] E271 (04.12.): Cardputer 1.4.0 – Mikrofon-Test mit Messwerten (Sprache/Ruhe/Abstand in dB, Übersteuerung, Codec-Rückmeldung); Server gibt whisper Deutsch vor (`GERAET_SPRACHE`), Knacks-fester Pegel, erfundene Sätze verworfen; FluidVoice geprüft (nur das Modell Parakeet v3 käme für den Server in Frage, eigene Etappe) – nie am Gerät gelaufen
+- [x] E270 (04.12.): Dorf-Stile – 13 neue Welten (Mittelalter, Neonstadt, Raumstation, Planeten, Western, Piraten, Rom, Japan, Ägypten, Atlantis, Märchen, Wikinger, Steampunk) + Klassisch überarbeitet; alles detailreicher und lebendig (bewegte Teile, Figuren mit Kopf-Gelenk, Bewohner); Umschalter in Einstellungen und 🎭 im Dorf – Abnahme an Leifs Geräten (Leistung am Handy) steht aus
+- [x] E269 (04.12.): Plakette „Letzte Chats“ verschwindet beim Öffnen (chatDetail liefert ungelesen), Schreibtisch nach letzter Nachricht sortiert
 - [x] E268 (03.12.): Apple-Look nachgebessert – „Aus Ablage“ als Symbol-Knopf neben „+“, Saxo-Kopf in einer Zeile, Reader-Farbpunkte rund + Segment-Werkzeuge, rote Plakette an „Letzte Chats“
 - [x] E264–E267 (03.12.): Effektiver arbeiten – Ungelesen + Chats anheften/umbenennen/archivieren, „Wartet auf dich“ (Startseite wählbar), ein Eingang für alles (Taste E, rät ohne KI) + Auftrags-Vorlagen mit Vorschlägen, geführte Wochenreview mit Aufräum-Schritt (Stand auf dem Server), Nutzung zählen + Gebäude/Reiter ausblenden – Nutzungszahlen erst nach Wochen aussagekräftig
 - [x] E262 (03.12.): Apps über MCP – Notion, Todoist (OAuth), GitHub, Zapier (Token) oder eigene Adresse; Werkzeuge für Bürgermeister/Aktionen mit Hülle und Log, Schreiben direkt (Leifs Entscheidung, kein Rückgängig; je App Freigabe/nie), Rathaus → Apps + Morgenzeitung – echte Anmeldungen auf dem Server abzunehmen

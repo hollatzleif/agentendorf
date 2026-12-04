@@ -181,7 +181,7 @@ export function Schreibtisch() {
               </a>
             )}
             <div className="leise">
-              {zeitKurz(a.erstellt)} · <span className={`lauf-chip sd-${a.status}`}>{SCHREIBTISCH_STATUS[a.status]}</span>
+              {zeitKurz(a.zuletzt ?? a.erstellt)} · <span className={`lauf-chip sd-${a.status}`}>{SCHREIBTISCH_STATUS[a.status]}</span>
               {a.planId && (
                 <>
                   {' · '}

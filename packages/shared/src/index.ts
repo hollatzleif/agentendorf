@@ -614,6 +614,8 @@ export interface SchreibtischAufgabe {
   chatId?: string;
   planId?: string;
   erstellt: string;
+  /** E269: letzte Nachricht im Chat der Aufgabe (sonst erstellt) – danach ist die Liste sortiert */
+  zuletzt?: string;
 }
 
 /** E192: Eintrag auf der eigenen To-do-Liste des Bürgermeisters (Rathaus/buergermeister-todos/) */

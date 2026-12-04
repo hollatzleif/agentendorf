@@ -141,8 +141,15 @@ export class Schreibtisch {
     };
   }
 
+  /** E269: nach letzter Aktivität – eine alte Aufgabe mit neuer Nachricht im Chat steht wieder oben */
   liste(): SchreibtischAufgabe[] {
-    return (this.db.prepare('SELECT * FROM schreibtisch ORDER BY erstellt DESC LIMIT 200').all() as Zeile[]).map((z) => this.info(z));
+    const z = this.db
+      .prepare(
+        `SELECT s.*, MAX(s.erstellt, COALESCE((SELECT MAX(n.erstellt) FROM nachrichten n WHERE n.chat_id = s.chat_id AND n.rolle IN ('nutzer', 'agent') AND TRIM(n.text) != ''), 0)) AS zuletzt
+         FROM schreibtisch s ORDER BY zuletzt DESC, s.erstellt DESC LIMIT 200`,
+      )
+      .all() as (Zeile & { zuletzt: number })[];
+    return z.map((x) => ({ ...this.info(x), zuletzt: new Date(x.zuletzt).toISOString() }));
   }
 
   /** Inhalt der Notiz ohne Frontmatter; fremd = weitergeleitete/fremde Inhalte */

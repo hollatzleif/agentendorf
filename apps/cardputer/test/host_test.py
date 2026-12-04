@@ -180,7 +180,7 @@ def main() -> int:
     print("Startmenü")
     g.lauf(250)
     pruefe(g.sieht("Fernbedienung") and g.sieht("Agentendorf") and g.sieht("HaloOS"), "Startmenü zeigt 1 Fernbedienung / 2 Agentendorf")
-    pruefe(g.sieht("Agentendorf 1.3.4"), "Startmenü zeigt die Version", g.text())
+    pruefe(g.sieht("Agentendorf 1.4.0"), "Startmenü zeigt die Version", g.text())
     pruefe(g.sieht("To-dos, Bürgermeister, Kirchturm"), "Untertitel von Agentendorf")
     g.foto("01-startmenue")
     g.cmd("REMOTESHOT " + str(ROOT / "build" / "fb.ppm") + " 0")
@@ -879,7 +879,24 @@ def main() -> int:
     g.taste("enter")
     g.lauf(2000)
     pruefe(g.sieht("Puffer in 2 s") and g.sieht("soll 3,9") and g.sieht("Ton kommt an") and "AUFNAHME" not in "".join(g.ausgaben[-3:]), "Mikrofon-Test: Puffer zählen, Ton kommt an (nichts gespeichert)", g.text())
+    # 1.4: Messwerte zum Vergleichen (Sprache/Ruhe/Abstand in dB) und was der Codec zurückmeldet
+    pruefe(g.sieht("Sprache -") and g.sieht("Ruhe -") and g.sieht("Abstand ") and g.sieht("Software") and g.sieht("REG14=10 REG17=BF"),
+           "Mikrofon-Test zeigt Sprache/Ruhe/Abstand in dB und die Codec-Register", g.text())
     g.foto("17f-mikrofon-test")
+    # übersteuert: Rechteck am Anschlag → klare Ansage statt „Ton kommt an“
+    hart = ROOT / "build" / "mikro-hart.wav"
+    hw = b"".join(struct.pack("<h", 32751 if (i // 40) % 2 else -32751) for i in range(32000))
+    hart.write_bytes(b"RIFF" + struct.pack("<I", 36 + len(hw)) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, 16000, 32000, 2, 16)
+                     + b"data" + struct.pack("<I", len(hw)) + hw)
+    g.cmd(f"MIKRO {hart}")
+    g.taste("enter", "enter")      # zweimal umschalten = Test neu starten, Einstellung wie vorher
+    g.lauf(2000)
+    pruefe(g.sieht("bersteuert") and g.sieht("leiser stellen") and not g.sieht("Ton kommt an") and g.cmd("MIKROREG")[0] == "MIKROREG 0",
+           "Mikrofon-Test: übersteuert wird gemeldet", g.text())
+    g.foto("17g-mikrofon-test-uebersteuert")
+    g.cmd(f"MIKRO {quelle}")
+    g.taste("enter", "enter")
+    g.lauf(1000)
     g.cmd("MIKROSTUMM an")
     g.taste("enter")      # Codec-Verstärkung an → Test startet neu
     g.lauf(2500)
@@ -925,7 +942,7 @@ def main() -> int:
     pruefe(g.sieht("WLAN-Netze") and g.sieht("Neu koppeln") and g.sieht("Gerät entkoppeln"), "Einstellungen", g.text())
     g.foto("15-einstellungen")
     g.waehle("Zum Startmenü")
-    pruefe(g.sieht("Firmware 1.3.4 · Dorf abc1234") and g.sieht("187 KB RAM frei"), "Einstellungen zeigen Version und freien Speicher", g.text())
+    pruefe(g.sieht("Firmware 1.4.0 · Dorf abc1234") and g.sieht("187 KB RAM frei"), "Einstellungen zeigen Version und freien Speicher", g.text())
     g.waehle("WLAN-Netze")
     g.taste("enter")
     pruefe(g.sieht("Gespeichert") and g.sieht("verbunden"), "WLAN-Netze verwalten: gespeicherte Netze, eines verbunden", g.text())

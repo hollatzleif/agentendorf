@@ -1,21 +1,21 @@
-# Agentendorf auf dem Cardputer Adv – Firmware 1.3.4
+# Agentendorf auf dem Cardputer Adv – Firmware 1.4.0
 
-## Update auf 1.3.4 (Einstellungen bleiben)
+## Update auf 1.4.0 (Einstellungen bleiben)
 
-Du hast schon eine frühere Agentendorf-Firmware (1.1 bis 1.3.3) auf dem Cardputer? Dann nur diese vier Blöcke – **WLAN-Netze, Kopplung mit dem Dorf und alle
+Du hast schon eine frühere Agentendorf-Firmware (1.1 bis 1.3.4) auf dem Cardputer? Dann nur diese vier Blöcke – **WLAN-Netze, Kopplung mit dem Dorf und alle
 anderen Einstellungen bleiben erhalten**, weil nur das Programm ersetzt wird. Cardputer per USB-C an den PC,
 einschalten, PowerShell öffnen. Jeden Block einzeln kopieren, einfügen, Enter.
 
-**1. Neue ZIP auspacken** (in denselben Ordner wie beim letzten Mal; `agentendorf-cardputer-1.3.4.zip` liegt in „Downloads“)
+**1. Neue ZIP auspacken** (in denselben Ordner wie beim letzten Mal; `agentendorf-cardputer-1.4.0.zip` liegt in „Downloads“)
 
 ```powershell
-$zip = Get-ChildItem "$HOME\Downloads\agentendorf-cardputer-1.3.4*.zip" | Sort-Object LastWriteTime | Select-Object -Last 1; Unblock-File $zip.FullName; Expand-Archive -Force $zip.FullName "$HOME\Agentendorf-Cardputer"; cd "$HOME\Agentendorf-Cardputer"; dir
+$zip = Get-ChildItem "$HOME\Downloads\agentendorf-cardputer-1.4.0*.zip" | Sort-Object LastWriteTime | Select-Object -Last 1; Unblock-File $zip.FullName; Expand-Archive -Force $zip.FullName "$HOME\Agentendorf-Cardputer"; cd "$HOME\Agentendorf-Cardputer"; dir
 ```
 
 **2. Prüfsumme der Update-Datei** – erwartet: `True`
 
 ```powershell
-cd "$HOME\Agentendorf-Cardputer"; (Get-FileHash agentendorf-cardputer-1.3.4-nur-programm.bin -Algorithm SHA256).Hash.ToLower() -eq ((Get-Content SHA256.txt)[1] -split ' ')[0]
+cd "$HOME\Agentendorf-Cardputer"; (Get-FileHash agentendorf-cardputer-1.4.0-nur-programm.bin -Algorithm SHA256).Hash.ToLower() -eq ((Get-Content SHA256.txt)[1] -split ' ')[0]
 ```
 
 **3. Verbindung prüfen** (das Flash-Werkzeug ist vom letzten Mal noch da; fehlt der Ordner `.venv`, zuerst
@@ -31,14 +31,14 @@ einschalten, loslassen) und den Befehl wiederholen.
 **4. Nur das Programm aufspielen** – an die Adresse `0x10000`, **nicht** `0x0`:
 
 ```powershell
-cd "$HOME\Agentendorf-Cardputer"; .\.venv\Scripts\python.exe -m esptool --chip esp32s3 write_flash 0x10000 agentendorf-cardputer-1.3.4-nur-programm.bin
+cd "$HOME\Agentendorf-Cardputer"; .\.venv\Scripts\python.exe -m esptool --chip esp32s3 write_flash 0x10000 agentendorf-cardputer-1.4.0-nur-programm.bin
 ```
 
 Erwartet: `Hash of data verified.` und `Hard resetting`. Der Cardputer startet neu, oben steht
-„HaloOS · Agentendorf 1.3.4“. `2` drücken – er verbindet sich mit deinem WLAN und ist weiter gekoppelt.
+„HaloOS · Agentendorf 1.4.0“. `2` drücken – er verbindet sich mit deinem WLAN und ist weiter gekoppelt.
 (Deine Sicherung vom ersten Mal, `cardputer-sicherung-vor-agentendorf.bin`, gilt weiter.)
 
-**Nicht** für das Update verwenden: `agentendorf-cardputer-1.3.4.bin` an `0x0` – das ist das volle Abbild für
+**Nicht** für das Update verwenden: `agentendorf-cardputer-1.4.0.bin` an `0x0` – das ist das volle Abbild für
 die Erstinstallation (Teil 1) und löscht WLAN-Netze und Kopplung.
 
 ---
@@ -52,7 +52,24 @@ Beim Einschalten zeigt der Cardputer ein Startmenü:
    **Kirchturm** (Pomodoro, Timer, Wecker), **Kalender**, **Freigaben**, **Fristen**, **Gewohnheiten**,
    **Notiz**, **Post**. Alles als Listen – das 3D-Dorf gibt es hier nicht.
 
-**Neu in 1.3.4 – Sprechen geht wieder:** Das Mikrofon lieferte die ganze Zeit Ton (deine „33 Puffer“ sind gut 8 Sekunden).
+**Neu in 1.4.0 – Mikrofon messen statt raten, Deutsch vorgegeben:**
+
+- **Mikrofon-Test mit Messwerten** (Einstellungen → **Mikrofon-Test**): Neben Puffern und Pegel stehen jetzt
+  „Sprache … dB · Ruhe … dB · **Abstand** … dB“. So misst du: Test öffnen, **zwei Sekunden still sein**, dann
+  ein paar Sätze normal sprechen. „Abstand“ ist, wie weit deine Stimme über dem Rauschen liegt – je größer, desto
+  besser versteht dich das Dorf (unter etwa 15 dB wird es schwierig). Dann `Enter` (Verstärkung im Audio-Chip an),
+  dasselbe noch einmal – **die Einstellung mit dem größeren Abstand behalten**. Oben steht, was der Chip
+  zurückmeldet (`REG14=10` = Chip verstärkt nicht, `REG14=17` = Chip verstärkt +21 dB).
+- **Übersteuert?** Klebt der Ton am Anschlag, sagt der Test „Übersteuert – Mikrofon leiser stellen“; nach einer
+  Aufnahme steht es auch bei „Nichts verstanden“ und unter „Letzte Sprache“. Dann Einstellungen → **Mikrofon** → „leise“.
+- **Im Dorf** (kommt mit dem nächsten Deploy, gilt auch für ältere Firmware): Die Spracherkennung bekommt
+  **Deutsch** vorgegeben, statt die Sprache zu raten – kurze Sätze werden so zuverlässiger erkannt und sind
+  schneller fertig. Der Knacks vom Tastendruck bremst das Anheben leiser Aufnahmen nicht mehr, und erfundene
+  Sätze aus Stille („Untertitel der …“, „Musik“) werden verworfen, statt beim Bürgermeister als Auftrag zu landen.
+- Am Mikrofon-Weg selbst (Aufnehmen, Speichern, Senden) ist **nichts geändert** – was mit 1.3.4 ging, geht weiter.
+  Neu ist nur das Messen nebenher; den Chip befragt allein der Mikrofon-Test.
+
+**Seit 1.3.4 – Sprechen geht wieder:** Das Mikrofon lieferte die ganze Zeit Ton (deine „33 Puffer“ sind gut 8 Sekunden).
 Gehakt hat das Speichern am Ende: Der Cardputer schrieb den Kopf der Tondatei nachträglich an den Anfang, und dafür
 schreibt sein interner Speicher die ganze Datei neu – das dauerte länger, als er wartete. Jetzt kommt der Kopf erst
 beim Senden davor. Hängt es trotzdem, steht jetzt dabei, woran: „liefert keinen Ton“ (Mikrofon) oder „wird nicht fertig“ (Speichern).
@@ -60,7 +77,9 @@ beim Senden davor. Hängt es trotzdem, steht jetzt dabei, woran: „liefert kein
 **Seit 1.3.3 – Mikrofon-Test:** Einstellungen → **Mikrofon-Test** nimmt auf, ohne etwas zu speichern oder zu senden,
 und zeigt live: wie viele Tonstücke („Puffer“) ankommen (richtig sind etwa 3,9 pro Sekunde), Pegel und Spitze.
 `Enter` schaltet die Verstärkung im Audio-Chip an/aus (Vorgabe: aus – wie 1.2, da kam Ton an; 1.3 bis 1.3.2 hatten
-sie immer an, und bei dir kam dann gar nichts mehr). Kommt bei „aus“ kein Ton, bitte die angezeigte Zeile melden.
+sie immer an, und bei dir kam dann gar nichts mehr – wie sich mit 1.3.4 zeigte, lag das Hängen aber am Speichern,
+nicht am Chip; die Chip-Verstärkung ist also einen neuen Versuch wert, siehe 1.4.0). Kommt bei „aus“ kein Ton,
+bitte die angezeigte Zeile melden.
 
 **Seit 1.3.2 – Sprechen geht gleich an den Bürgermeister:** Beim Bürgermeister (auch „Sprechen → Bürgermeister“
 auf der Startseite) wird der erkannte Text **sofort abgeschickt** – kein Enter mehr. Kommt nichts heraus, bleibt die
@@ -98,23 +117,23 @@ Punkt ist beim nächsten Einschalten vorgewählt.
 
 Nur für einen Cardputer, auf dem noch **keine** Agentendorf-Firmware ist. Von 1.1 oder 1.2 kommend: siehe ganz oben.
 
-Du brauchst: den Cardputer, ein USB-C-**Daten**kabel und `agentendorf-cardputer-1.3.4.zip` im Ordner
+Du brauchst: den Cardputer, ein USB-C-**Daten**kabel und `agentendorf-cardputer-1.4.0.zip` im Ordner
 „Downloads“. Python ist auf dem PC schon da. PowerShell öffnen (Windows-Taste, „PowerShell“ tippen, Enter).
 **Jeden Block einzeln kopieren, einfügen, Enter.**
 
 **1. Auspacken** – nach `Agentendorf-Cardputer` in deinem Benutzerordner:
 
 ```powershell
-$zip = Get-ChildItem "$HOME\Downloads\agentendorf-cardputer-1.3.4*.zip" | Sort-Object LastWriteTime | Select-Object -Last 1; Unblock-File $zip.FullName; Expand-Archive -Force $zip.FullName "$HOME\Agentendorf-Cardputer"; cd "$HOME\Agentendorf-Cardputer"; dir
+$zip = Get-ChildItem "$HOME\Downloads\agentendorf-cardputer-1.4.0*.zip" | Sort-Object LastWriteTime | Select-Object -Last 1; Unblock-File $zip.FullName; Expand-Archive -Force $zip.FullName "$HOME\Agentendorf-Cardputer"; cd "$HOME\Agentendorf-Cardputer"; dir
 ```
 
-Du siehst: `ANLEITUNG.md`, `agentendorf-cardputer-1.3.4.bin`, `agentendorf-cardputer-1.3.4-nur-programm.bin`,
+Du siehst: `ANLEITUNG.md`, `agentendorf-cardputer-1.4.0.bin`, `agentendorf-cardputer-1.4.0-nur-programm.bin`,
 `SHA256.txt` und den Ordner `bilder`.
 
 **2. Prüfsumme** – ist die Datei heil angekommen? Erwartet: `True`
 
 ```powershell
-cd "$HOME\Agentendorf-Cardputer"; (Get-FileHash agentendorf-cardputer-1.3.4.bin -Algorithm SHA256).Hash.ToLower() -eq ((Get-Content SHA256.txt)[0] -split ' ')[0]
+cd "$HOME\Agentendorf-Cardputer"; (Get-FileHash agentendorf-cardputer-1.4.0.bin -Algorithm SHA256).Hash.ToLower() -eq ((Get-Content SHA256.txt)[0] -split ' ')[0]
 ```
 
 **3. Flash-Werkzeug einrichten** (einmalig, ca. 1 Minute; landet nur in diesem Ordner)
@@ -150,13 +169,13 @@ Prüfen – es muss genau `8388608` herauskommen:
 **6. Agentendorf aufspielen**
 
 ```powershell
-cd "$HOME\Agentendorf-Cardputer"; .\.venv\Scripts\python.exe -m esptool --chip esp32s3 write_flash 0x0 agentendorf-cardputer-1.3.4.bin
+cd "$HOME\Agentendorf-Cardputer"; .\.venv\Scripts\python.exe -m esptool --chip esp32s3 write_flash 0x0 agentendorf-cardputer-1.4.0.bin
 ```
 
 Erwartet am Ende: `Hash of data verified.` und `Hard resetting`.
 
 **7. Neustart.** Der Cardputer startet von selbst neu und zeigt das Startmenü, oben steht
-„HaloOS · Agentendorf 1.3.4“. Bleibt der Bildschirm dunkel (nach Download-Modus von Hand): einmal aus- und
+„HaloOS · Agentendorf 1.4.0“. Bleibt der Bildschirm dunkel (nach Download-Modus von Hand): einmal aus- und
 einschalten.
 
 Was beim Aufspielen verloren geht: die im Cardputer gespeicherten **Einstellungen der Fernbedienung** (der Hub
@@ -327,12 +346,12 @@ cd "$HOME\Agentendorf-Cardputer"; .\.venv\Scripts\python.exe -m esptool --chip e
 
 ### Spätere Versionen aufspielen, ohne neu einzurichten
 
-Immer wie ganz oben („Update auf 1.3.4“): neue ZIP auspacken und die **Nur-Programm-Datei** an `0x10000`
+Immer wie ganz oben („Update auf 1.4.0“): neue ZIP auspacken und die **Nur-Programm-Datei** an `0x10000`
 schreiben – WLAN, Kopplung und Warteschlange bleiben. Das volle Abbild (Teil 1, Schritt 6) löscht sie.
 Versionsnummer der neuen Datei einsetzen:
 
 ```powershell
-cd "$HOME\Agentendorf-Cardputer"; .\.venv\Scripts\python.exe -m esptool --chip esp32s3 write_flash 0x10000 agentendorf-cardputer-1.3.4-nur-programm.bin
+cd "$HOME\Agentendorf-Cardputer"; .\.venv\Scripts\python.exe -m esptool --chip esp32s3 write_flash 0x10000 agentendorf-cardputer-1.4.0-nur-programm.bin
 ```
 
 Nur verwenden, wenn schon eine Agentendorf-Firmware drauf ist – sonst Schritt 6.
@@ -348,7 +367,7 @@ Nur verwenden, wenn schon eine Agentendorf-Firmware drauf ist – sonst Schritt 
   schwaches Netz wird übergangen, Wechsel ins Heimnetz, keine Dauerschleife ohne Netz. Neu in 1.2: Sprache in
   To-do, Bürgermeister und Notiz, Text landet im Feld und wird nicht abgeschickt, Abbruch, 60-Sekunden-Grenze,
   Fehler vom Dorf, ohne Netz. Neu in 1.3: Pegel in dB, Fortschritt beim Senden, Gründe statt Hängen, Aufgeben
-  nach 4½ Minuten ohne Antwort. 184 Prüfungen gegen einen nachgebauten Server, ein **nachgestelltes** WLAN und
+  nach 4½ Minuten ohne Antwort. Neu in 1.4: Messwerte im Mikrofon-Test, Übersteuerung. 191 Prüfungen gegen einen nachgebauten Server, ein **nachgestelltes** WLAN und
   ein **nachgestelltes** Mikrofon (eine Tondatei). Die Bilder stammen aus diesem Test.
 - **Übersetzt** mit der offiziellen ESP32-S3-Werkzeugkette (Arduino-Core 2.0.17), eigener Code ohne Warnungen;
   das Programm belegt 47 % des Platzes.
@@ -358,7 +377,8 @@ Nur verwenden, wenn schon eine Agentendorf-Firmware drauf ist – sonst Schritt 
 - **Noch nie auf einem echten Cardputer gelaufen.** Am PC nicht prüfbar und deshalb zuerst ansehen:
   - **Mikrofon:** Der Weg ist aus dem Quelltext der M5Stack-Bibliothek abgelesen (Codec ES8311, Lautsprecher
     aus → Mikrofon an → zurück), und die Verstärkung ist seit 1.3 die, die M5Stack für andere Geräte mit
-    demselben Chip einstellt – am Cardputer selbst aber nie gehört. Zuerst eine kurze Aufnahme probieren: Schlägt der
+    demselben Chip einstellt – am Cardputer selbst aber nie gehört. Die Chip-Verstärkung (Mikrofon-Test → `Enter`)
+    ist **nie am Gerät geprüft**; der Test zeigt seit 1.4, ob sie etwas bringt (Abstand in dB). Zuerst eine kurze Aufnahme probieren: Schlägt der
     Pegel aus? Kommt sinnvoller Text? Geht danach der Ton wieder (Einstellungen → Lautstärke piept)? Wenn
     der Text Lücken hat, kommt der interne Speicher beim Mitschreiben nicht nach – dann hilft eine SD-Karte.
   - **WLAN am echten Funkchip:** Verbindet er sich mit Heimnetz und Hotspot? Findet er den iPhone-Hotspot

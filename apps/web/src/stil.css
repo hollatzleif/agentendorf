@@ -436,6 +436,13 @@ button.schliessen:active { box-shadow: 0 1px 0 #8f1f1b; }
   border: 2px solid rgb(255 255 255 / 0.3); box-shadow: 0 6px 14px rgb(20 40 70 / 0.25);
 }
 .dorf-wetterkarte .leise { color: rgb(255 255 255 / 0.75); }
+/* E270: Dorf-Stil wählen (🎭) */
+.dorf-stilkarte { max-height: min(70vh, 30rem); overflow-y: auto; min-width: 13.5rem; }
+.dorf-stilliste { list-style: none; margin: 0.35rem 0 0; padding: 0; display: grid; gap: 0.2rem; }
+.dorf-stilliste button { width: 100%; text-align: left; padding: 0.35rem 0.55rem; border-radius: 10px; border: 2px solid transparent; background: rgb(255 255 255 / 0.1); color: inherit; font-weight: 800; font-size: 0.9rem; cursor: pointer; }
+.dorf-stilliste button:hover { background: rgb(255 255 255 / 0.2); }
+.dorf-stilliste button[aria-pressed='true'] { background: var(--gruen); border-color: rgb(255 255 255 / 0.55); }
+.dorf-stilchips button.klein { white-space: nowrap; }
 /* Blüte des Dorfs (E112): Schild neben dem Wetter, Karte mit den Gründen */
 .dorf-bluete[data-stufe='bluehend'], .dorf-bluete[data-stufe='praechtig'] { background: rgb(38 96 62 / 0.86); }
 .dorf-bluete { gap: 0.3rem; }

@@ -1,6 +1,6 @@
-import { useEffect } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { AUSSEHEN_STANDARD, FARB_ROLLEN, VORLAGE_FARBEN, VORLAGE_STIL, type AussehenT, type FarbRolle } from '@dorf/shared';
+import { useEffect, useState } from 'react';
+import { useQuery, type QueryClient } from '@tanstack/react-query';
+import { AUSSEHEN_STANDARD, DORF_STILE, FARB_ROLLEN, VORLAGE_FARBEN, VORLAGE_STIL, type AussehenT, type DorfStilId, type FarbRolle } from '@dorf/shared';
 import { api } from './api';
 
 /**
@@ -209,6 +209,43 @@ export function geraetAussehen(): AussehenT | null {
 export function geraetAussehenSetzen(a: AussehenT | null) {
   if (a) localStorage.setItem(GERAET, JSON.stringify(a));
   else localStorage.removeItem(GERAET);
+  window.dispatchEvent(new Event(GERAET_EREIGNIS));
+}
+const GERAET_EREIGNIS = 'dorf:aussehen-geraet';
+
+/**
+ * E270: der Dorf-Stil (nur das 3D-Dorf). Gelesen wird der ROHE Wert – das Gerät geht vor, sonst der Server; die
+ * Apple-Oberfläche setzt vieles zurück, den Dorf-Stil nicht. ?stil=… (Tests, Ausprobieren) prüft die Dorf-Ansicht selbst.
+ */
+export function useDorfStil(): DorfStilId {
+  const q = useQuery({ queryKey: ['aussehen'], queryFn: () => api<AussehenT>('/api/aussehen'), staleTime: 60_000 });
+  const [, neu] = useState(0);
+  useEffect(() => {
+    const f = () => neu((n) => n + 1);
+    window.addEventListener(GERAET_EREIGNIS, f);
+    return () => window.removeEventListener(GERAET_EREIGNIS, f);
+  }, []);
+  const v = geraetAussehen()?.dorfStil ?? q.data?.dorfStil ?? gemerktesAussehen()?.dorfStil;
+  return v && (DORF_STILE as readonly string[]).includes(v) ? v : 'klassisch';
+}
+function gemerktesAussehen(): Partial<AussehenT> | null {
+  try {
+    return JSON.parse(localStorage.getItem(SPEICHER) ?? 'null') as Partial<AussehenT> | null;
+  } catch {
+    return null;
+  }
+}
+/** E270: Dorf-Stil sofort speichern (Knopf im Dorf, Einstellungen) – auf dem Gerät, wenn es eigen eingestellt ist, sonst für alle */
+export async function dorfStilSpeichern(qc: QueryClient, id: DorfStilId) {
+  const g = geraetAussehen();
+  if (g) {
+    geraetAussehenSetzen({ ...g, dorfStil: id });
+    return;
+  }
+  const basis = qc.getQueryData<AussehenT>(['aussehen']) ?? (await api<AussehenT>('/api/aussehen'));
+  const r = await api<AussehenT>('/api/aussehen', { methode: 'PUT', body: { ...basis, dorfStil: id } });
+  aussehenMerken(r);
+  qc.setQueryData(['aussehen'], r);
 }
 
 export function aussehenMerken(a: AussehenT) {

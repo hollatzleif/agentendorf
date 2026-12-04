@@ -327,6 +327,40 @@ class UmwandelnTest(RunnerTest):
         self.assertEqual(r["meta"].get("seiten"), 1)
 
 
+def _whisper_attrappe():
+    """Stellt whisper-cli nach: schreibt die eigenen Argumente als „Transkript“ (so sieht der Test die gewählte Sprache)."""
+    d = tempfile.mkdtemp()
+    pfad = os.path.join(d, "whisper-attrappe")
+    with open(pfad, "w", encoding="utf-8") as f:
+        f.write("#!" + sys.executable + "\nimport sys\na = sys.argv[1:]\nopen(a[a.index('-of') + 1] + '.txt', 'w').write('ARGUMENTE ' + ' '.join(a))\n")
+    os.chmod(pfad, 0o755)
+    return pfad
+
+
+@unittest.skipUnless(hat("ffmpeg") and hat("ffprobe"), "ffmpeg fehlt")
+class SpracheTest(RunnerTest):
+    """E271: Die Sprache für whisper kommt aus dem Dateinamen (sprache.de.wav vom Cardputer), sonst rät whisper."""
+    _attrappe = _whisper_attrappe()
+    ENV_EXTRA = {"WHISPER_CLI": _attrappe, "WHISPER_MODELL": _attrappe}
+
+    test_geheimnis_noetig = test_schreiben_befehl_lesen = test_zeitlimit_greift = test_pfade_bleiben_im_raum = None
+    test_aufraeumen = test_seite_als_bild = None
+
+    def _transkript(self, name):
+        with open(os.path.join(BEISPIELE, "ton.wav"), "rb") as f:
+            daten = f.read()
+        s, r = self.post("/umwandeln", {"name": name, "inhalt_b64": base64.b64encode(daten).decode()})
+        self.assertEqual(s, 200, r)
+        self.assertIn("## Transkript", r["text"], r)
+        return r["text"]
+
+    def test_sprache_aus_dem_namen(self):
+        self.assertIn(" -l de ", self._transkript("sprache.de.wav"))
+        self.assertIn(" -l en ", self._transkript("Memo.EN.wav"))
+        self.assertIn(" -l auto ", self._transkript("sprache.wav"))
+        self.assertIn(" -l auto ", self._transkript("vortrag.xx.wav"))      # unbekanntes Kürzel: raten
+
+
 def _modell(name, standard):
     return os.environ.get(name, standard)
 

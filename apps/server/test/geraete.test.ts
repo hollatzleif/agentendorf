@@ -422,7 +422,7 @@ describe('Spracheingabe am Gerät (E194)', () => {
     const r = await post(wav(1));
     expect(r.statusCode, r.body).toBe(200);
     expect(r.json()).toEqual({ text: 'Milch kaufen morgen' });
-    expect(gesehen).toEqual([{ name: 'sprache.wav', groesse: 44 + 32_000 }]);
+    expect(gesehen).toEqual([{ name: 'sprache.de.wav', groesse: 44 + 32_000 }]); // E271: Deutsch vorgegeben
     expect((await post(Buffer.from('kein wav, nur Text, lang genug für den Kopf …………………'))).statusCode).toBe(400);
     // E195: nicht transkribiert (whisper fehlt / abgestürzt / Zeitlimit) → 503 statt 200 mit leerem Text
     const mit = (antwort: () => Promise<unknown>) => (d.agenten.rechenraum = { umwandeln: antwort } as unknown as NonNullable<typeof d.agenten.rechenraum>);
@@ -494,8 +494,45 @@ describe('Spracheingabe am Gerät (E194)', () => {
     expect(bekommen!.length).toBe(w.length);
   });
 
+  it('E271: Sprache für whisper steckt im Dateinamen (Vorgabe Deutsch, auto = raten, Unsinn = Deutsch)', async () => {
+    const { spracheDateiname } = await import('../src/geraete.js');
+    expect(spracheDateiname(undefined)).toBe('sprache.de.wav');
+    expect(spracheDateiname('EN')).toBe('sprache.en.wav');
+    expect(spracheDateiname('auto')).toBe('sprache.wav');
+    expect(spracheDateiname('../x')).toBe('sprache.de.wav');
+  });
+
+  it('E271: ein Knacks (Tastendruck) hält die Verstärkung nicht mehr auf; echte Spitzen bleiben der Bezug', async () => {
+    const { lautAngleichen } = await import('../src/geraete.js');
+    const w = wav(1); // 16 000 Werte
+    for (let i = 0; i < 16_000; i++) w.writeInt16LE(Math.round(800 * Math.sin(i * 0.2)), 44 + i * 2);
+    for (let i = 0; i < 20; i++) w.writeInt16LE(i % 2 ? 30_000 : -30_000, 44 + (100 + i) * 2); // 1,25 ms Knacks
+    const aus = lautAngleichen(w);
+    // Bezug 2 × 800 = 1600 → ×14,3; ohne E271 wäre es 0,7 × 32767 / 30000 ≈ ×0,76 → unverändert
+    expect(aus).not.toBe(w);
+    expect(Math.abs(aus.readInt16LE(44 + 8000 * 2) / (w.readInt16LE(44 + 8000 * 2) || 1))).toBeGreaterThan(10);
+    expect(aus.readInt16LE(44 + 101 * 2)).toBe(32767); // der Knacks ist gekappt
+    // gleichmäßig laute Sprache: Bezug bleibt die Spitze, nichts wird gekappt
+    const s = wav(1);
+    for (let i = 0; i < 16_000; i++) s.writeInt16LE(Math.round(4000 * Math.sin(i * 0.2)), 44 + i * 2);
+    const laut = lautAngleichen(s);
+    let max = 0;
+    for (let i = 0; i < 16_000; i++) max = Math.max(max, Math.abs(laut.readInt16LE(44 + i * 2)));
+    expect(max).toBeGreaterThan(22_000);
+    expect(max).toBeLessThanOrEqual(Math.round(0.7 * 32767) + 1);
+  });
+
   it('transkriptAus: ohne Transkript leer, Geräusch-Marken raus', async () => {
     const { transkriptAus } = await import('../src/geraete.js');
+    // E271: erfundene Abspänne aus Stille/Rauschen
+    expect(transkriptAus('## Transkript (x)\n * Musik *')).toBe('');
+    expect(transkriptAus('## Transkript (x)\n [MUSIK] [MUSIK]')).toBe('');
+    expect(transkriptAus('## Transkript (x)\nUntertitel der Amara.org-Community')).toBe('');
+    expect(transkriptAus('## Transkript (x)\nMilch kaufen. Untertitel im Auftrag des ZDF für funk, 2017')).toBe('Milch kaufen.');
+    expect(transkriptAus('## Transkript (x)\nVielen Dank fürs Zuschauen!')).toBe('');
+    expect(transkriptAus('## Transkript (x)\nVielen Dank fürs Zuschauen, sag das dem Team')).toBe('Vielen Dank fürs Zuschauen, sag das dem Team');
+    expect(transkriptAus('## Transkript (x)\nUntertitel für den Film bestellen')).toBe('Untertitel für den Film bestellen');
+    expect(transkriptAus('## Transkript (x)\nUntertitel der Sendung morgen schicken')).toBe('Untertitel der Sendung morgen schicken');
     expect(transkriptAus('## Datei\n- Dauer: 2 s')).toBe('');
     expect(transkriptAus('## Transkript (x)\n(keine Sprache erkannt)')).toBe('');
     expect(transkriptAus('## Transkript (x)\n(Musik) Hallo\nWelt\n\n## Hinweise\n- y')).toBe('Hallo Welt');

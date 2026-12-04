@@ -1,4 +1,4 @@
-// Agentendorf-Firmware fuer den M5Stack Cardputer Adv - Version 1.3.4 (auf Basis von HaloOS 0.3).
+// Agentendorf-Firmware fuer den M5Stack Cardputer Adv - Version 1.4.0 (auf Basis von HaloOS 0.3).
 //
 // Beim Einschalten erscheint ein Startmenue:
 //   1 Fernbedienung  - wie HaloOS 0.3: meldet Tasten, Akku und Bewegung per Bluetooth an den Hub der Brille
@@ -177,6 +177,8 @@ struct Aufnahme {
     volatile bool nurMessen = false;      // 1.3.3 Mikrofon-Test: nichts in eine Datei schreiben
     volatile int gefuellt = 0;            // fertige Puffer seit dem Start (zeigt, ob ueberhaupt Ton ankommt)
     volatile int pegel = 0;
+    volatile int rms = 0, anschlag = 0;   // 1.4: Effektivwert und Werte am Anschlag im letzten Puffer
+    volatile int anschlagPuffer = 0;      // 1.4: Puffer dieser Aufnahme, die uebersteuert waren
     volatile uint32_t bytes = 0;
     int16_t* puffer[3] = {nullptr, nullptr, nullptr};
     File datei;
@@ -187,6 +189,7 @@ Aufnahme g_aufn;
 uint8_t g_mikro_adc = 0xCB;       // ES8311 REG17 (ADC-Lautstaerke): 0xBF = 0 dB, je Schritt 0,5 dB
 uint8_t g_mikro_faktor = 32;      // Software-Verstaerkung der Bibliothek (mic_config_t::magnification), wenn ohne Register
 bool g_mikro_register = false;    // 1.3.3: Codec-Register schreiben? Vorgabe aus – mit 1.2 (ohne) kam Ton an, mit 1.3 nicht
+std::string g_codec_stand;        // 1.4: zurueckgelesene Codec-Register der letzten Aufnahme (fuer den Mikrofon-Test)
 std::string g_aufn_grund;         // warum die letzte Aufnahme scheiterte (fuer die Meldung)
 bool g_codec_mikro = false;       // Codec gehoert gerade dem Mikrofon (Lautsprecher aus)
 volatile int g_hoch_prozent = -1; // Fortschritt beim Hochladen der Aufnahme (-1 = nicht dabei)
@@ -213,12 +216,11 @@ void wavKopf(uint8_t (&k)[44], uint32_t datenBytes) {
 }
 
 void aufnahmeSchreiben(const int16_t* p) {
-    int peak = 0;
-    for (size_t i = 0; i < AUFN_WERTE; ++i) {
-        const int v = p[i] < 0 ? -p[i] : p[i];
-        if (v > peak) peak = v;
-    }
-    g_aufn.pegel = peak;            // Rohwert 0..32767; die Anzeige rechnet in dB um
+    const PufferMass m = pufferMessen(p, AUFN_WERTE);
+    g_aufn.pegel = m.spitze;        // Rohwert 0..32767; die Anzeige rechnet in dB um
+    g_aufn.rms = m.rms;
+    g_aufn.anschlag = m.anschlag;
+    if (m.anschlag >= 8) g_aufn.anschlagPuffer = g_aufn.anschlagPuffer + 1;      // einzelne Knackser zaehlen nicht
     g_aufn.gefuellt = g_aufn.gefuellt + 1;
     if (g_aufn.nurMessen) return;   // Mikrofon-Test: nur zaehlen und messen
     const size_t n = AUFN_WERTE * sizeof(int16_t);
@@ -321,11 +323,20 @@ bool aufnahmeStart(const std::string& pfad) {
         M5Cardputer.In_I2C.writeRegister8(ES8311_ADR, 0x17, g_mikro_adc, 100000);
         M5Cardputer.In_I2C.writeRegister8(ES8311_ADR, 0x1C, 0x64, 100000);   // Hochpass gegen Brummen, EQ aus
     }
+    // 1.4, nur im Mikrofon-Test (der normale Aufnahme-Weg bleibt wie 1.3.4): nachfragen, was der Codec wirklich
+    // eingestellt hat (nur lesen). Ohne Register stehen hier die Werte der Bibliothek (REG14 = 10, REG17 = BF).
+    if (pfad.empty()) {
+        char t[24];
+        snprintf(t, sizeof t, "REG14=%02X REG17=%02X", M5Cardputer.In_I2C.readRegister8(ES8311_ADR, 0x14, 100000),
+                 M5Cardputer.In_I2C.readRegister8(ES8311_ADR, 0x17, 100000));
+        g_codec_stand = t;
+    }
     g_aufn.gefuellt = 0;
     g_aufn.pfad = pfad;
     g_aufn.stoppen = g_aufn.fertig = g_aufn.fehler = false;
     g_aufn.bytes = 0;
     g_aufn.pegel = 0;
+    g_aufn.rms = g_aufn.anschlag = g_aufn.anschlagPuffer = 0;
     g_aufn.laeuft = true;
     TaskHandle_t h = nullptr;
     if (xTaskCreatePinnedToCore(aufnahmeAufgabe, "aufnahme", 8192, nullptr, 2, &h, 1) != pdPASS) {
@@ -774,6 +785,10 @@ public:
     }
     bool aufnahmeStart(const std::string& name) override { return ::aufnahmeStart(std::string(DIR) + "/" + name); }
     int aufnahmePegel() override { return g_aufn.laeuft ? pegelProzent(g_aufn.pegel) : 0; }
+    int aufnahmeAnschlagProzent() override {
+        const int n = g_aufn.gefuellt;
+        return n > 0 ? g_aufn.anschlagPuffer * 100 / n : 0;
+    }
     bool aufnahmeStopp(bool behalten) override { return ::aufnahmeStopp(behalten); }
     std::string aufnahmeGrund() override { return g_aufn_grund; }
     int hochladenProzent() override { return g_hoch_prozent; }
@@ -790,6 +805,9 @@ public:
         m.laeuft = g_aufn.laeuft && g_aufn.nurMessen && !g_aufn.fehler;
         m.puffer = g_aufn.gefuellt;
         m.pegel = g_aufn.laeuft ? pegelProzent(g_aufn.pegel) : 0;
+        m.rmsRoh = g_aufn.laeuft ? g_aufn.rms : 0;
+        m.anschlag = g_aufn.laeuft ? g_aufn.anschlag : 0;
+        m.codec = g_codec_stand;
         m.grund = g_aufn.mikroHaengt ? "Mikrofon liefert keinen Ton" : g_aufn_grund;
         return m;
     }

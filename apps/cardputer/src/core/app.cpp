@@ -14,6 +14,34 @@ int pegelProzent(int roh) {
     return std::max(0, std::min(100, static_cast<int>((db + 54.0) * 100.0 / 54.0)));
 }
 
+PufferMass pufferMessen(const int16_t* werte, size_t n) {
+    PufferMass m;
+    if (!werte || n == 0) return m;
+    uint64_t quadrate = 0;      // ganzzahlig: der ESP32-S3 rechnet double nur in Software
+    for (size_t i = 0; i < n; ++i) {
+        const int v = werte[i] < 0 ? -static_cast<int>(werte[i]) : werte[i];
+        if (v > m.spitze) m.spitze = v;
+        if (v >= 32700) ++m.anschlag;
+        quadrate += static_cast<uint64_t>(v) * static_cast<uint64_t>(v);
+    }
+    m.rms = static_cast<int>(std::sqrt(static_cast<double>(quadrate / n)) + 0.5);
+    return m;
+}
+
+int dbfs(int roh) {
+    if (roh <= 0) return -99;
+    return static_cast<int>(std::lround(20.0 * std::log10(static_cast<double>(roh) / 32767.0)));
+}
+
+// Schwellen: Sprache aus der Naehe liegt beim Effektivwert um -30…-12 dBFS; unter -40 ist sie fuer die Erkennung zu nah
+// am Rauschen.
+const char* mikroUrteil(int lautDb, bool anschlag) {
+    if (anschlag) return "\xC3\x9C" "bersteuert \xE2\x80\x93 Mikrofon leiser stellen.";
+    if (lautDb <= -99) return "Bitte sprechen \xE2\x80\xA6";
+    if (lautDb < -40) return "Ton kommt an, aber leise \xE2\x80\x93 lauter/n\xC3\xA4her sprechen.";
+    return "Ton kommt an \xE2\x9C\x93";
+}
+
 namespace ui {
 
 void battery(Gfx& g, int x, int y, int pct) {
@@ -288,7 +316,9 @@ void TextInputView::netz(App& app, const Ergebnis& e, uint32_t now) {
     for (char c : t) leer = leer && (c == ' ' || c == '\n');
     if (leer) {
         // bleibt stehen; der hoechste Pegel verraet, ob ueberhaupt etwas ankam
-        meldung_ = "Nichts verstanden (Pegel h\xC3\xB6" "chstens " + std::to_string(pegelMax_) + " %) \xE2\x80\x93 n\xC3\xA4her ran oder Mikrofon \xE2\x80\x9Elaut\xE2\x80\x9C";
+        meldung_ = app.platform.aufnahmeAnschlagProzent() >= 5
+                       ? "Nichts verstanden \xE2\x80\x93 \xC3\xBC" "bersteuert: Mikrofon in den Einstellungen leiser stellen"
+                       : "Nichts verstanden (Pegel h\xC3\xB6" "chstens " + std::to_string(pegelMax_) + " %) \xE2\x80\x93 n\xC3\xA4her ran oder Mikrofon \xE2\x80\x9Elaut\xE2\x80\x9C";
         app.toast("Nichts verstanden", now);
         sprachLog(app, now, "nichts verstanden");
         return;
@@ -311,7 +341,9 @@ void TextInputView::netz(App& app, const Ergebnis& e, uint32_t now) {
 void TextInputView::sprachLog(App& app, uint32_t now, const std::string& ergebnis) {
     (void)now;
     const int sek = static_cast<int>((aufnahmeMs_ + 500) / 1000);
-    app.platform.setSetting("sprachlog", std::to_string(sek) + " s" + DOT + "Pegel max " + std::to_string(pegelMax_) + " %" + DOT + ergebnis);
+    // 1.4: uebersteuert? (dann hilft „Mikrofon leiser“ mehr als lauter sprechen)
+    const std::string anschlag = app.platform.aufnahmeAnschlagProzent() >= 5 ? std::string(DOT) + "\xC3\xBC" "bersteuert" : "";
+    app.platform.setSetting("sprachlog", std::to_string(sek) + " s" + DOT + "Pegel max " + std::to_string(pegelMax_) + " %" + anschlag + DOT + ergebnis);
 }
 
 void TextInputView::key(const Input& in, App& app, uint32_t now) {

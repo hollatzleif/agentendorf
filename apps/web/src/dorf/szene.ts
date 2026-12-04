@@ -1,14 +1,15 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { DEKO_GROESSE, GRUNDSTUECK, belegungBerechnen, feldSchluessel, type DorfBluete, type DorfLayout, type DorfStatus, type DorfWetter, type Gebaeude, type WetterArt } from '@dorf/shared';
-import { Bausatz, entsorgen, glasMaterialien, ikosaeder, leuchtMaterialien, material, zufallAus } from './bausatz';
-import { BODEN, FELD, GLAS_FARBE, KIRCHTURM_MASSE, PLATZ, RASEN_FARBEN, auto, dekoBauen, gebaeudeModell, modellArt, type Modell } from './modelle';
+import { Bausatz, entsorgen, lebenStand, type Leben, glas, glasMaterialien, ikosaeder, leuchtMaterialien, material, zufallAus } from './bausatz';
+import { BODEN, FELD, KIRCHTURM_MASSE, PLATZ, RASEN_FARBEN, modellArt, type Modell } from './modelle';
 import { Gelaende, feldMitte, strassenUndWasser, wasserFreigeben, wasserTick, type Grenzen } from './gelaende';
 import { Figuren } from './figuren';
 import { blase, namensschild, type BlasenArt } from './blasen';
 import { wegFinden } from './wege';
 import { Niederschlag, TRUEBUNG, wetterArtVon } from './wetter';
-import { jahreszeit } from './jahreszeit';
+import { stil, stilJahreszeit, stilModell } from './stil';
+import type { Anker, Fahrzeug, Umland } from './stil/typ';
 import { BLUETE_BILD, Blumen, Fahne, Feuerwerk, blueteVon, wiesenToenung, type BlueteStufe } from './bluete';
 import { FokusLicht, Tafel, tagVon } from './tag';
 
@@ -44,7 +45,7 @@ export interface SzeneDaten {
 
 interface GebaeudeEintrag {
   schluessel: string;
-  modell: Modell;
+  modell: Modell & { anker?: Anker };
   huelle: THREE.Group;
   pick: THREE.Mesh;
   schild: THREE.Sprite;
@@ -66,7 +67,7 @@ class Rauch {
   constructor(pos: THREE.Vector3, statisch: boolean) {
     this.gruppe.position.copy(pos);
     for (let i = 0; i < 6; i++) {
-      const m = new THREE.Mesh(ikosaeder(0.2, 1), new THREE.MeshStandardMaterial({ color: '#f4f4f4', roughness: 1, transparent: true, depthWrite: false }));
+      const m = new THREE.Mesh(ikosaeder(0.2, 1), new THREE.MeshStandardMaterial({ color: stil().himmel.rauch ?? '#f4f4f4', roughness: 1, transparent: true, depthWrite: false }));
       this.gruppe.add(m);
       this.puffs.push({ m, t: i / 6 });
     }
@@ -108,9 +109,13 @@ class Himmel {
   private wolken: { obj: THREE.Group; v: number }[] = [];
   private voegel: { obj: THREE.Group; r: number; v: number; phase: number; hoehe: number; fluegel: THREE.Mesh[] }[] = [];
   private wolkenMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, flatShading: true, transparent: true, opacity: 0.92 });
+  private wolkenFarbe = stil().himmel.wolken;
+  private fische = stil().himmel.voegel === 'fische';
+  private eigene: THREE.Material[] = [];
   constructor(private mitte: THREE.Vector3) {
     const rnd = zufallAus('himmel');
-    for (let i = 0; i < 7; i++) {
+    const tiere = stil().himmel.voegel;
+    for (let i = 0; i < (this.wolkenFarbe ? 7 : 0); i++) {
       const g = new THREE.Group();
       const n = 4 + Math.floor(rnd() * 4);
       for (let k = 0; k < n; k++) {
@@ -126,8 +131,28 @@ class Himmel {
       this.gruppe.add(g);
       this.wolken.push({ obj: g, v: 0.5 + rnd() * 0.6 });
     }
-    const vogelMat = new THREE.MeshBasicMaterial({ color: '#4a5a78', side: THREE.DoubleSide });
-    for (let i = 0; i < 4; i++) {
+    const vogelMat = new THREE.MeshBasicMaterial({ color: tiere && tiere !== 'fische' ? tiere : '#4a5a78', side: THREE.DoubleSide });
+    this.eigene.push(vogelMat);
+    // E270 (unter Wasser): bunte Fische, die tiefer und enger kreisen – Körper + Schwanzflosse, die schlägt
+    const fischFarben = ['#ff8c42', '#ffd23d', '#5ad1e6', '#ff5a8a', '#b07cff', '#7be07b'];
+    for (let i = 0; i < (this.fische ? 9 : 0); i++) {
+      const mat = new THREE.MeshStandardMaterial({ color: fischFarben[i % fischFarben.length]!, roughness: 0.5, flatShading: true });
+      this.eigene.push(mat);
+      const g = new THREE.Group();
+      const leib = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), mat);
+      leib.scale.set(1.7, 0.9, 0.5);
+      // Blick in Flugrichtung: die Gruppe zeigt mit +z nach außen, geschwommen wird quer dazu
+      leib.rotation.y = Math.PI / 2;
+      const flosse = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.22), new THREE.MeshBasicMaterial({ color: fischFarben[i % fischFarben.length]!, side: THREE.DoubleSide }));
+      this.eigene.push(flosse.material as THREE.Material);
+      flosse.geometry.translate(0.1, 0, 0);
+      flosse.position.z = 0.24;
+      flosse.rotation.y = -Math.PI / 2;
+      g.add(leib, flosse);
+      this.gruppe.add(g);
+      this.voegel.push({ obj: g, r: 5 + rnd() * 16, v: (0.12 + rnd() * 0.1) * (i % 2 ? 1 : -1), phase: rnd() * 6, hoehe: 2.6 + rnd() * 5, fluegel: [flosse] });
+    }
+    for (let i = 0; i < (tiere && !this.fische ? 4 : 0); i++) {
       const g = new THREE.Group();
       const fluegel: THREE.Mesh[] = [];
       for (const s of [-1, 1]) {
@@ -154,7 +179,11 @@ class Himmel {
     for (const v of this.voegel) {
       v.phase += v.v * dt;
       v.obj.position.set(this.mitte.x + Math.cos(v.phase) * v.r, v.hoehe + Math.sin(v.phase * 3) * 0.4, this.mitte.z + Math.sin(v.phase) * v.r);
-      v.obj.rotation.y = -v.phase;
+      v.obj.rotation.y = -v.phase + (v.v < 0 ? Math.PI : 0);
+      if (this.fische) {
+        v.fluegel[0]!.rotation.y = -Math.PI / 2 + Math.sin(t * 7 + v.r) * 0.5;
+        continue;
+      }
       const schlag = Math.sin(t * 9 + v.r) * 0.6;
       v.fluegel[0]!.rotation.z = schlag;
       v.fluegel[1]!.rotation.z = -schlag;
@@ -163,32 +192,33 @@ class Himmel {
   entsorgen() {
     this.gruppe.traverse((x) => {
       // Wolken nutzen die zwischengespeicherte Grundform (nicht entsorgen), die Vogel-Flügel eigene Flächen
-      if (x instanceof THREE.Mesh && x.geometry.type === 'PlaneGeometry') x.geometry.dispose();
+      if (x instanceof THREE.Mesh && (x.geometry.type === 'PlaneGeometry' || x.geometry.type === 'SphereGeometry')) x.geometry.dispose();
     });
     this.wolkenMat.dispose();
-    (this.voegel[0]?.fluegel[0]?.material as THREE.Material | undefined)?.dispose();
+    for (const m of this.eigene) m.dispose();
   }
   nacht(dunkel: number, truebung = 0) {
-    this.wolkenMat.color.set('#ffffff').lerp(new THREE.Color('#8b95a3'), truebung).lerp(new THREE.Color('#3a4560'), dunkel * 0.8);
-    for (const v of this.voegel) v.obj.visible = dunkel < 0.5;
+    this.wolkenMat.color.set(this.wolkenFarbe ?? '#ffffff').lerp(new THREE.Color('#8b95a3'), truebung).lerp(new THREE.Color('#3a4560'), dunkel * 0.8);
+    for (const v of this.voegel) v.obj.visible = this.fische || dunkel < 0.5;
   }
 }
 
 class Autos {
   readonly gruppe = new THREE.Group();
-  private liste: { obj: THREE.Group; von: [number, number]; nach: [number, number]; vor: [number, number] | null; t: number; v: number }[] = [];
+  private liste: { obj: THREE.Group; fz: Fahrzeug; von: [number, number]; nach: [number, number]; vor: [number, number] | null; t: number; v: number }[] = [];
   private s = new Set<string>();
   constructor(strassen: [number, number][]) {
     this.s = new Set(strassen.map(([x, z]) => feldSchluessel(x, z)));
     const rnd = zufallAus(`autos${strassen.length}`);
     const n = Math.min(8, Math.floor(strassen.length / 10));
-    const farben = ['#e8413c', '#3b6fd8', '#ffc23d', '#f7f7f7', '#2fa36b', '#8a5adf', '#f28c28', '#2b3a55'];
+    const farben = stil().fahrzeugFarben;
     for (let i = 0; i < n; i++) {
       const start = strassen[Math.floor(rnd() * strassen.length)]!;
       const nach = this.nachbar(start, null, rnd) ?? start;
-      const obj = auto(farben[i % farben.length]!);
+      const fz = stil().fahrzeug(farben[i % farben.length]!, i);
+      const obj = fz.obj;
       this.gruppe.add(obj);
-      this.liste.push({ obj, von: start, nach, vor: null, t: rnd(), v: 1.8 + rnd() * 0.8 });
+      this.liste.push({ obj, fz, von: start, nach, vor: null, t: rnd(), v: 1.8 + rnd() * 0.8 });
     }
   }
   private nachbar(f: [number, number], vor: [number, number] | null, rnd = Math.random): [number, number] | null {
@@ -199,8 +229,9 @@ class Autos {
     const w = ohneRueck.length ? ohneRueck : n;
     return w.length ? w[Math.floor(rnd() * w.length)]! : null;
   }
-  tick(dt: number) {
+  tick(dt: number, zeit = 0) {
     for (const a of this.liste) {
+      a.fz.tick?.(zeit, dt);
       a.t += (dt * a.v) / FELD;
       while (a.t >= 1) {
         a.t -= 1;
@@ -255,6 +286,10 @@ export class DorfSzene {
   private freiAn = false;
   private autos: Autos | null = null;
   private himmelsGruppe: Himmel | null = null;
+  /** E270: Wahrzeichen des Stils außerhalb des Dorfs (Stadtmauer, Planeten …) */
+  private umland: { schluessel: string; u: Umland } | null = null;
+  private leben: Leben[] = [];
+  private lebenGesehen = -1;
   /** Lichtschein der Laternen (nachts sichtbar) */
   private lichter = new THREE.Group();
   private lichtMat: THREE.SpriteMaterial | null = null;
@@ -454,12 +489,12 @@ export class DorfSzene {
       for (const k of d.layout.deko) {
         // Mitte der belegten Fläche (Häuschen: 2 × 2 Felder)
         const n = DEKO_GROESSE[k.art] ?? 1;
-        dekoBauen(b, k.art, (k.x + n / 2) * FELD, (k.z + n / 2) * FELD, k.dreh, rnd);
+        stil().deko[k.art](b, (k.x + n / 2) * FELD, (k.z + n / 2) * FELD, DREH(k.dreh), rnd);
       }
       const lichterDerDeko = [...b.lichter];
       const gruppe = b.fertig();
       // Winter: Schnee auch auf den Dächern der Häuschen
-      if (jahreszeit() === 'winter')
+      if (stilJahreszeit() === 'winter')
         gruppe.traverse((m) => {
           if (m instanceof THREE.Mesh && (m.name === 'dach' || m.name === 'dach2')) m.material = schneeDach(m.material as THREE.MeshStandardMaterial);
         });
@@ -478,10 +513,12 @@ export class DorfSzene {
         this.autos = new Autos(d.layout.strassen);
         this.scene.add(this.autos.gruppe);
       }
+      this.figuren.bewohnerSetzen(this.o.reduziert || this.sparsam ? 0 : this.o.handy ? 5 : 10);
       this.figuren.neuPlatzieren();
       // Blumen stehen nur auf freien Feldern → mit dem Layout neu verteilen
       this.blumenWeg();
     }
+    this.umlandSetzen(d.layout, gk);
 
     this.blueteSetzen(d.status?.bluete);
     this.tagSetzen(d.status);
@@ -490,6 +527,56 @@ export class DorfSzene {
     this.uhrStellen();
     if (erstes && !this.o.kamera) this.zentrieren(false);
     this.schmutzig = true;
+  }
+
+  /** E270: Wahrzeichen des Stils rund ums Dorf – neu, wenn sich Gelände oder die Straßen am Dorfrand ändern (Tore) */
+  private umlandSetzen(l: DorfLayout, gk: string) {
+    const bauen = stil().umland;
+    if (!bauen || !this.gelaende) return;
+    const { minX, maxX, minZ, maxZ } = this.grenzen;
+    // je Dorfseite EIN Ausgang: die Straße, die dieser Seite am nächsten kommt (bei mehreren die mittigste)
+    const ausgaenge: { x: number; z: number; dx: number; dz: number }[] = [];
+    if (l.strassen.length) {
+      const mx = (minX + maxX) / 2;
+      const mz = (minZ + maxZ) / 2;
+      for (const [dx, dz] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
+        const wert = ([x, z]: [number, number]) => (dx ? dx * x : dz * z);
+        const aussen = Math.max(...l.strassen.map(wert));
+        const kandidaten = l.strassen.filter((f) => wert(f) === aussen).map(([x, z]) => feldMitte(x, z));
+        const best = kandidaten.sort((a, b) => (dx ? Math.abs(a.z - mz) - Math.abs(b.z - mz) : Math.abs(a.x - mx) - Math.abs(b.x - mx)))[0]!;
+        ausgaenge.push({ x: best.x, z: best.z, dx, dz });
+      }
+    }
+    const schluessel = `${gk}|${minX},${maxX},${minZ},${maxZ}|${ausgaenge.map((a) => `${a.x},${a.z},${a.dx},${a.dz}`).join(';')}`;
+    if (this.umland?.schluessel === schluessel) return;
+    this.umlandWeg();
+    const gel = this.gelaende.g;
+    try {
+      const u = bauen({
+        grenzen: { ...this.grenzen },
+        mitte: new THREE.Vector3((minX + maxX) / 2, 0, (minZ + maxZ) / 2),
+        hoehe: (x, z) => gel.hoehe(x, z),
+        seen: gel.seen.map((s) => ({ ...s })),
+        ausgaenge,
+        rnd: zufallAus('umland'),
+        sparsam: (this.sparsam && !this.voll) || this.o.handy,
+      });
+      u.gruppe.traverse((o) => {
+        o.raycast = () => undefined; // Wahrzeichen sind Kulisse – nie anklickbar
+      });
+      this.scene.add(u.gruppe);
+      u.nacht?.(this.dunkel);
+      this.umland = { schluessel, u };
+    } catch (e) {
+      console.error('Umland des Dorf-Stils ließ sich nicht bauen', e);
+    }
+  }
+
+  private umlandWeg() {
+    if (!this.umland) return;
+    this.scene.remove(this.umland.u.gruppe);
+    this.umland.u.entsorgen?.();
+    this.umland = null;
   }
 
   private grenzenBerechnen(l: DorfLayout) {
@@ -519,9 +606,9 @@ export class DorfSzene {
   }
 
   private gebaeudeAnlegen(g: Gebaeude, schluessel: string): GebaeudeEintrag {
-    const modell = gebaeudeModell(g);
+    const modell = stilModell(g);
     // Winter: Schnee auf den Dächern (aufgehellte Dachfarbe; das rote Frist-Dach geht weiterhin vor)
-    if (jahreszeit() === 'winter')
+    if (stilJahreszeit() === 'winter')
       modell.gruppe.traverse((m) => {
         if (m instanceof THREE.Mesh && (m.name === 'dach' || m.name === 'dach2')) m.material = schneeDach(m.material as THREE.MeshStandardMaterial);
       });
@@ -729,7 +816,20 @@ export class DorfSzene {
 
   /** Wetter vom Server (Wohnort, Standard Konstanz): Licht, Wolken, Nebel, Regen/Schnee, Blitze */
   wetterSetzen(w: DorfWetter | undefined) {
-    const art = wetterArtVon(w);
+    // E270: Stile ohne Wetter (Weltraum) bleiben klar; unter Wasser steigen statt Regen immer Blasen auf
+    const ws = stil().wetter;
+    const art = ws === 'normal' ? wetterArtVon(w) : 'klar';
+    if (ws === 'blasen') {
+      this.wetterArt = art;
+      if (!this.niederschlag) {
+        this.niederschlag = new Niederschlag('blasen', this.o.handy || this.sparsam ? 250 : 600);
+        this.niederschlag.tick(0, 0, this.steuerung.target);
+        this.scene.add(this.niederschlag.obj);
+        this.zielBegrenzen();
+        this.tageszeitSetzen();
+      }
+      return;
+    }
     if (art === this.wetterArt && (this.niederschlag || !['regen', 'niesel', 'schnee', 'gewitter'].includes(art))) return;
     this.wetterArt = art;
     if (this.niederschlag) {
@@ -760,11 +860,12 @@ export class DorfSzene {
     const b = blueteVon(vomServer);
     this.bluete = b;
     const bild = BLUETE_BILD[b?.stufe ?? 'gruen'];
-    const jz = jahreszeit();
+    const jz = stilJahreszeit();
+    const blumenFarben = stil().gelaende.blumen;
     const animiert = !this.o.reduziert && !this.sparsam;
 
     // Blumen auf freien Feldern im Dorf und auf den Wiesen ringsum
-    if (!this.blumen && this.daten && this.gelaende) {
+    if (!this.blumen && this.daten && this.gelaende && blumenFarben !== false) {
       const { belegung } = belegungBerechnen(this.daten.layout);
       const gel = this.gelaende.g;
       const feld = (x: number, z: number) => belegung.get(feldSchluessel(Math.floor(x / FELD), Math.floor(z / FELD)));
@@ -780,6 +881,7 @@ export class DorfSzene {
         },
         this.sparsam && !this.voll ? 450 : this.o.handy ? 900 : 1600,
         jz,
+        blumenFarben,
       );
       this.scene.add(this.blumen.mesh);
     }
@@ -790,18 +892,19 @@ export class DorfSzene {
     const ton = wiesenToenung(jz === 'winter' ? 0 : bild.satt);
     for (const f of RASEN_FARBEN) material(f).color.set(f).multiply(ton);
     const boden = this.gelaende?.g.gruppe.getObjectByName('boden');
-    if (boden instanceof THREE.Mesh) (boden.material as THREE.MeshStandardMaterial).color.copy(ton);
+    // (nur Wiesen: Wüste, Mond oder Meeresgrund werden nicht grüner)
+    if (boden instanceof THREE.Mesh && blumenFarben !== false) (boden.material as THREE.MeshStandardMaterial).color.copy(ton);
 
     // Fenster: je höher die Stufe, desto mehr Häuser sind nachts hell erleuchtet (ohne Angabe: alle)
     const anteil = b ? bild.fenster : 1;
     for (const [id, e] of this.gebaeude) {
       const hell = e.schluessel.startsWith('rathaus|') || zufallAus(`fenster-${id}`)() < anteil;
       if (hell === e.hell) continue;
-      const glas = material(GLAS_FARBE, { glanz: true });
-      if (!this.glasMatt) this.glasMatt = glas.clone();
+      const glasHell = glas();
+      if (!this.glasMatt) this.glasMatt = glasHell.clone();
       const matt = this.glasMatt;
       e.modell.gruppe.traverse((m) => {
-        if (m instanceof THREE.Mesh && (m.material === glas || m.material === matt)) m.material = hell ? glas : matt;
+        if (m instanceof THREE.Mesh && (m.material === glasHell || m.material === matt)) m.material = hell ? glasHell : matt;
       });
       e.hell = hell;
     }
@@ -811,7 +914,7 @@ export class DorfSzene {
     if (b?.fahne && rathaus) {
       if (!this.fahne) this.fahne = new Fahne();
       if (this.fahne.gruppe.parent !== rathaus.modell.gruppe) {
-        this.fahne.gruppe.position.set(1.82, BODEN, 0.75);
+        this.fahne.gruppe.position.set(...(rathaus.modell.anker?.fahne ?? ([1.82, BODEN, 0.75] as [number, number, number])));
         rathaus.modell.gruppe.add(this.fahne.gruppe);
       }
     } else if (this.fahne) {
@@ -863,8 +966,9 @@ export class DorfSzene {
       if (!this.tafel) this.tafel = new Tafel();
       if (this.tafel.gruppe.parent !== markt.modell.gruppe) {
         // vorn rechts am Rand des Platzes, leicht zur Mitte gedreht
-        this.tafel.gruppe.position.set(1.05, BODEN, 2.2);
-        this.tafel.gruppe.rotation.y = -0.12;
+        const at = markt.modell.anker?.tafel;
+        this.tafel.gruppe.position.set(...(at?.pos ?? ([1.05, BODEN, 2.2] as [number, number, number])));
+        this.tafel.gruppe.rotation.y = at?.ry ?? -0.12;
         markt.modell.gruppe.add(this.tafel.gruppe);
         this.schmutzig = true;
       }
@@ -876,7 +980,7 @@ export class DorfSzene {
 
     const turm = mit('kirchturm');
     if (t.fokus && turm) {
-      if (!this.fokusLicht) this.fokusLicht = new FokusLicht(KIRCHTURM_MASSE);
+      if (!this.fokusLicht) this.fokusLicht = new FokusLicht(turm.modell.anker?.turm ?? KIRCHTURM_MASSE);
       if (this.fokusLicht.gruppe.parent !== turm.modell.gruppe) {
         turm.modell.gruppe.add(this.fokusLicht.gruppe);
         this.fokusLicht.nacht(this.dunkel);
@@ -992,9 +1096,10 @@ export class DorfSzene {
     const tag = glatt(auf - 0.6, auf + 0.8, h) * (1 - glatt(unter - 0.8, unter + 0.6, h));
     const daemmerung = Math.max(0, 1 - Math.min(Math.abs(h - auf), Math.abs(h - unter)) / 1.2) * 0.85;
     this.tag = tag;
-    const nachtFarbe = new THREE.Color('#0d1730');
-    const tagFarbe = new THREE.Color('#bfe2f3');
-    const abend = new THREE.Color('#f0a97c');
+    const hs = stil().himmel;
+    const nachtFarbe = new THREE.Color(hs.nacht);
+    const tagFarbe = new THREE.Color(hs.tag);
+    const abend = new THREE.Color(hs.abend);
     const trueb = TRUEBUNG[this.wetterArt];
     // nachts wirkt die Trübung aufs Licht nur schwach – das Dorf muss lesbar bleiben (Spiel vor Realismus)
     const truebLicht = trueb * (0.25 + 0.75 * tag);
@@ -1002,31 +1107,33 @@ export class DorfSzene {
     (this.scene.background as THREE.Color).copy(himmel);
     (this.scene.fog as THREE.Fog).color.copy(himmel).lerp(new THREE.Color('#ffffff'), tag * 0.12);
     this.himmel.intensity = (0.62 + 0.73 * tag) * (1 + trueb * 0.45);
-    this.himmel.color.set('#5065a0').lerp(new THREE.Color('#d8f0ff'), tag).lerp(new THREE.Color('#c3cad3'), truebLicht * tag);
-    this.himmel.groundColor.set('#1c2a1a').lerp(new THREE.Color('#5d8a3a'), tag);
+    this.himmel.color.set(hs.licht.obenNacht).lerp(new THREE.Color(hs.licht.obenTag), tag).lerp(new THREE.Color('#c3cad3'), truebLicht * tag);
+    this.himmel.groundColor.set(hs.licht.bodenNacht).lerp(new THREE.Color(hs.licht.bodenTag), tag);
     // Sonne zieht über den Himmel; nachts ein bläulicher Mond aus fester Richtung
     const fortschritt = THREE.MathUtils.clamp((h - auf) / (unter - auf), 0, 1);
     const winkel = Math.PI * (0.15 + 0.7 * fortschritt);
     this.sonnenRichtung.set(-Math.cos(winkel), 0.35 + Math.sin(winkel) * 0.75, 0.42 + Math.sin(winkel) * 0.1);
     if (tag < 0.05) this.sonnenRichtung.set(0.5, 1, 0.3);
-    this.sonne.color.set(tag < 0.05 ? '#9fb4ff' : '#fff0d0').lerp(new THREE.Color('#ffb070'), daemmerung * 0.6);
+    this.sonne.color.set(tag < 0.05 ? hs.licht.mond : hs.licht.sonne).lerp(new THREE.Color('#ffb070'), daemmerung * 0.6);
     // bei bedecktem Himmel: kaum Sonne, weiche Schatten
     this.sonne.intensity = (tag < 0.05 ? 0.65 : 0.65 + 1.95 * tag) * Math.max(0.1, 1 - truebLicht * 1.65);
     this.renderer.toneMappingExposure = (0.92 + 0.13 * tag) * (1 - truebLicht * 0.22);
-    (this.sterne.material as THREE.PointsMaterial).opacity = THREE.MathUtils.clamp(1 - tag * 2.2, 0, 1) * 0.9 * (1 - trueb);
+    (this.sterne.material as THREE.PointsMaterial).opacity = hs.sterne === 'immer' ? 0.9 : THREE.MathUtils.clamp(1 - tag * 2.2, 0, 1) * 0.9 * (1 - trueb);
     // Fenster und Laternen leuchten, wenn es dunkel wird
     const dunkel = 1 - tag;
     const fensterLicht = BLUETE_BILD[this.bluete?.stufe ?? 'gruen'].fensterLicht;
+    const fensterFarbe = hs.fensterLicht ?? '#ffcc66';
     for (const m of glasMaterialien()) {
-      m.emissive.set('#ffcc66');
+      m.emissive.set(fensterFarbe);
       m.emissiveIntensity = dunkel * fensterLicht;
     }
     if (this.glasMatt) {
-      this.glasMatt.emissive.set('#ffcc66');
+      this.glasMatt.emissive.set(fensterFarbe);
       this.glasMatt.emissiveIntensity = dunkel * 0.22;
     }
     for (const m of leuchtMaterialien()) m.emissiveIntensity = 0.75 + dunkel * 1.6;
     this.himmelsGruppe?.nacht(dunkel, trueb);
+    this.umland?.u.nacht?.(dunkel);
     this.figuren.nachtSetzen(dunkel > 0.6);
     this.dunkel = dunkel;
     this.fokusLicht?.nacht(dunkel);
@@ -1060,6 +1167,18 @@ export class DorfSzene {
   private istSommerzeit(ms: number) {
     const z = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Vienna', timeZoneName: 'short' }).format(new Date(ms));
     return /CEST|GMT\+2/.test(z);
+  }
+
+  /** E270 (Tests): aktiver Stil und was das letzte Bild gekostet hat */
+  stilStand(): { id: string; aufrufe: number; dreiecke: number; fahrzeuge: number; umland: boolean; glas: number; leben: number; bewohner: number } {
+    this.renderer.render(this.scene, this.kamera);
+    const r = this.renderer.info.render;
+    let glasMeshes = 0;
+    const g = glas();
+    for (const e of this.gebaeude.values()) e.modell.gruppe.traverse((m) => void (m instanceof THREE.Mesh && (m.material === g || m.material === this.glasMatt) && glasMeshes++));
+    let leben = 0;
+    this.scene.traverse((o) => void (leben += ((o.userData.leben as Leben[] | undefined) ?? []).length));
+    return { id: stil().id, aufrufe: r.calls, dreiecke: r.triangles, fahrzeuge: this.autos?.gruppe.children.length ?? 0, umland: !!this.umland, glas: glasMeshes, leben, bewohner: this.figuren.bewohnerZahl() };
   }
 
   /** für Tests: wie hell es gerade ist */
@@ -1146,8 +1265,9 @@ export class DorfSzene {
     const dist = this.kamera.position.distanceTo(t);
     const nebel = this.scene.fog as THREE.Fog;
     const dicht = this.wetterArt === 'nebel' ? 0.35 : this.wetterArt === 'regen' || this.wetterArt === 'gewitter' || this.wetterArt === 'schnee' ? 0.75 : 1;
-    nebel.near = (dist * 1.6 + 10) * dicht;
-    nebel.far = (dist * 3.4 + 40) * dicht;
+    const sicht = stil().himmel.sicht ?? 1;
+    nebel.near = (dist * 1.6 + 10) * dicht * sicht;
+    nebel.far = (dist * 3.4 + 40) * dicht * sicht;
   }
 
   private schattenAnpassen() {
@@ -1346,6 +1466,64 @@ export class DorfSzene {
     this.schmutzig = true;
   }
 
+  /** Kamera frei setzen (Tests/Bilder): Feld in der Mitte, Abstand, Kipp-Winkel von oben (0 = senkrecht, 1,5 = fast waagrecht), Drehung um y */
+  blickWinkel(x: number, z: number, abstand: number, kipp: number, dreh: number) {
+    this.freieSicht(true);
+    const ziel = feldMitte(x, z);
+    this.steuerung.target.copy(ziel);
+    this.kamera.position.copy(ziel).add(new THREE.Vector3().setFromSphericalCoords(abstand, kipp, dreh));
+    this.steuerung.update();
+    this.schmutzig = true;
+  }
+
+  /** Nahaufnahme einer Figur möglichst von vorn (Tests/Bilder): sucht eine Richtung mit freier Sicht; Schilder und Blasen werden ausgeblendet */
+  figurNah(laufId: string | 'buergermeister', abstand = 3) {
+    const p = this.figuren.position(laufId);
+    const obj = this.figuren.objekt(laufId);
+    if (!p || !obj) return false;
+    this.freieSicht(true);
+    this.blasenEbene.visible = false;
+    const eigen = new Set<THREE.Object3D>();
+    obj.traverse((o) => eigen.add(o));
+    const strahl = new THREE.Raycaster();
+    strahl.camera = this.kamera;
+    const sperrt = (t: THREE.Intersection) => {
+      const o = t.object as THREE.Mesh;
+      if (eigen.has(o) || !o.isMesh) return false;
+      for (let e: THREE.Object3D | null = o; e; e = e.parent) if (!e.visible) return false;
+      const m = (Array.isArray(o.material) ? o.material[0] : o.material) as THREE.Material | undefined;
+      return !!m && m.visible && !(m.transparent && m.opacity < 0.5);
+    };
+    const frei = (kam: THREE.Vector3) => {
+      for (const y of [0.25, 0.8, 1.35]) {
+        const ziel = new THREE.Vector3(p.x, y, p.z);
+        const r = ziel.clone().sub(kam);
+        const l = r.length();
+        r.normalize();
+        // hin und zurück: eine Wand zeigt nur einer Seite ihre Vorderfläche
+        strahl.set(kam, r);
+        strahl.far = l - 0.35;
+        if (strahl.intersectObjects(this.scene.children, true).some(sperrt)) return false;
+        strahl.set(ziel.clone().addScaledVector(r, -0.35), r.clone().negate());
+        strahl.far = l - 0.35;
+        if (strahl.intersectObjects(this.scene.children, true).some(sperrt)) return false;
+      }
+      return true;
+    };
+    const vorn = this.figuren.richtung(laufId);
+    let pos: THREE.Vector3 | null = null;
+    for (const seite of [0.4, -0.4, 0.85, -0.85, 0, 1.3, -1.3, 1.8, -1.8, 2.5, -2.5, Math.PI]) {
+      const k = new THREE.Vector3(p.x + Math.sin(vorn + seite) * abstand, abstand * 0.36, p.z + Math.cos(vorn + seite) * abstand);
+      if (frei(k)) { pos = k; break; }
+    }
+    pos ??= new THREE.Vector3(p.x + Math.sin(vorn + 0.4) * abstand, abstand * 0.36, p.z + Math.cos(vorn + 0.4) * abstand);
+    this.steuerung.target.set(p.x, 0, p.z);
+    this.kamera.position.copy(pos);
+    this.steuerung.update();
+    this.schmutzig = true;
+    return true;
+  }
+
   figurDaten(laufId: string) {
     return this.figuren.daten(laufId);
   }
@@ -1418,11 +1596,29 @@ export class DorfSzene {
         e.blasen.position.y = e.modell.hoehe + Math.sin(this.uhr.elapsedTime * 2.2 + e.huelle.position.x) * 0.08;
       }
       if (this.autos) {
-        this.autos.tick(dt);
+        this.autos.tick(dt, this.uhr.elapsedTime);
         animiert = true;
       }
       if (this.himmelsGruppe) {
         this.himmelsGruppe.tick(dt, this.uhr.elapsedTime);
+        animiert = true;
+      }
+      if (this.umland?.u.tick) {
+        this.umland.u.tick(this.uhr.elapsedTime, dt);
+        animiert = true;
+      }
+      // E270: bewegliche Teile der Modelle (Fahnen, Flammen, Windräder, Tiere …)
+      if (this.lebenGesehen !== lebenStand) {
+        this.lebenGesehen = lebenStand;
+        this.leben = [];
+        this.scene.traverse((o) => {
+          const l = o.userData.leben as Leben[] | undefined;
+          if (l) this.leben.push(...l);
+        });
+      }
+      if (this.leben.length) {
+        const t = this.uhr.elapsedTime;
+        for (const l of this.leben) l.tick(l.obj, t + l.phase, dt);
         animiert = true;
       }
       wasserTick(this.uhr.elapsedTime, this.dunkel);
@@ -1471,6 +1667,8 @@ export class DorfSzene {
     this.steuerung.dispose();
     for (const [id, e] of this.gebaeude) this.gebaeudeEntfernen(id, e);
     this.niederschlag?.entsorgen();
+    this.umlandWeg();
+    this.himmelsGruppe?.entsorgen();
     this.blumenWeg();
     this.fahne?.entsorgen();
     this.feuerwerk?.entsorgen();

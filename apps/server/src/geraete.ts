@@ -583,7 +583,7 @@ export function geraeteRouten(app: FastifyInstance, a: Abhaengigkeiten, o: { ger
     let e: Awaited<ReturnType<typeof rr.umwandeln>>;
     const start = Date.now();
     try {
-      e = await rr.umwandeln('sprache.wav', lautAngleichen(wav));
+      e = await rr.umwandeln(spracheDateiname(), lautAngleichen(wav));
     } catch (err) {
       console.warn(`Spracheingabe: Rechenraum – ${(err as Error).message}`);
       throw new DorfFehler(503, 'Die Spracherkennung ist gerade nicht verfügbar.');
@@ -644,9 +644,24 @@ export function geraeteRouten(app: FastifyInstance, a: Abhaengigkeiten, o: { ger
 }
 
 /**
+ * E271: Name, unter dem die Aufnahme in den Rechenraum geht. „.de“ vor der Endung gibt whisper die Sprache vor
+ * (runner.py `sprach_wunsch`) – ohne Vorgabe rät whisper die Sprache aus dem Anfang, was bei kurzen, leisen Sätzen
+ * danebengeht und einen zweiten Rechengang kostet (gemessen: 8,4 s statt 5,0 s für 3 s Ton, 1 Thread). Vorgabe Deutsch;
+ * GERAET_SPRACHE=auto|en|… stellt um. Ein älterer Rechenraum liest den Namen einfach als .wav.
+ */
+export function spracheDateiname(wunsch: string | undefined = process.env.GERAET_SPRACHE): string {
+  const s = (wunsch ?? 'de').trim().toLowerCase();
+  if (s === 'auto') return 'sprache.wav';
+  return /^(de|en|fr|it|es)$/.test(s) ? `sprache.${s}.wav` : 'sprache.de.wav';
+}
+
+/**
  * Leise Aufnahmen hörbar machen (Cardputer 1.2 kam nur mit wenigen Prozent Pegel an): PCM 16 Bit wird so verstärkt,
  * dass die Spitze bei ~70 % liegt – höchstens 24 dB (×16), damit Rauschen in Stille nicht zu Brüllen wird. Alles
  * andere (anderes Format, schon laut genug, kaputter Kopf) geht unverändert durch.
+ * E271: Ein einzelner Knacks (Tastendruck zum Starten/Stoppen sitzt direkt neben dem Mikrofon) bestimmte bisher die
+ * Spitze – die Sprache dahinter blieb leise. Bezug ist jetzt höchstens das Doppelte des 99,5-%-Werts der Beträge;
+ * was darüber liegt, wird beim Verstärken gekappt.
  */
 export function lautAngleichen(wav: Buffer, ziel = 0.7, maxFaktor = 16): Buffer {
   if (wav.length < 44 || wav.toString('ascii', 0, 4) !== 'RIFF' || wav.toString('ascii', 8, 12) !== 'WAVE') return wav;
@@ -666,9 +681,23 @@ export function lautAngleichen(wav: Buffer, ziel = 0.7, maxFaktor = 16): Buffer 
   }
   if (!pcm16 || daten < 0 || laenge === 0) return wav;
   let spitze = 0;
-  for (let i = daten; i < daten + laenge; i += 2) spitze = Math.max(spitze, Math.abs(wav.readInt16LE(i)));
+  const haeufig = new Uint32Array(32769);
+  for (let i = daten; i < daten + laenge; i += 2) {
+    const b = Math.abs(wav.readInt16LE(i));
+    haeufig[b] = haeufig[b]! + 1;
+    if (b > spitze) spitze = b;
+  }
   if (spitze === 0) return wav;
-  const faktor = Math.min(maxFaktor, (ziel * 32767) / spitze);
+  let bezug = spitze;
+  const werte = laenge / 2;
+  if (werte >= 1600) {
+    // 99,5-%-Wert der Beträge: höchstens 0,5 % der Werte (50 ms je 10 s) liegen darüber
+    let ueber = Math.floor(werte * 0.005);
+    let p = 32768;
+    while (p > 0 && ueber >= haeufig[p]!) ueber -= haeufig[p--]!;
+    if (p > 0) bezug = Math.min(spitze, 2 * p);
+  }
+  const faktor = Math.min(maxFaktor, (ziel * 32767) / bezug);
   if (faktor <= 1.05) return wav;
   const aus = Buffer.from(wav);
   for (let i = daten; i < daten + laenge; i += 2) aus.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(wav.readInt16LE(i) * faktor))), i);
@@ -689,5 +718,14 @@ export function transkriptAus(md: string): string {
   const t = (m?.[1] ?? '').trim();
   if (!t || t === '(keine Sprache erkannt)') return '';
   // whisper markiert Stille/Geräusche als [BLANK_AUDIO], (Musik) …
-  return t.replace(/\[[A-Z_ ]+\]|\((?:Musik|Music|Applaus|Lachen|Stille)\)/gi, '').replace(/\s+/g, ' ').trim();
+  // (E271: mit vorgegebener Sprache auch [MUSIK] und * Musik * – so gemessen mit Rauschen bzw. Stille, whisper.cpp 1.8.7 base)
+  const ohneMarken = t.replace(/\[[A-ZÄÖÜ_ ]+\]|\((?:Musik|Music|Applaus|Lachen|Stille)\)|\*\s*(?:Musik|Music|Applaus|Lachen|Stille|Rauschen)\s*\*/gi, '');
+  // E271: Aus Stille/Rauschen „hört“ whisper Abspänne aus seinen Trainingsdaten (Untertitel von Videos). Diktiert niemand –
+  // raus damit, sonst ginge so ein Satz beim Bürgermeister sofort als Auftrag los.
+  return ohneMarken
+    .replace(/Untertitel(?:ung)?\s+(?:der Amara\.org-Community|von Stephanie Geiges|(?:im Auftrag )?des ZDF(?: für funk)?(?:,? ?(?:19|20)\d\d)?)[.!]?/gi, '')
+    .replace(/(?:Copyright\s+)?(?:WDR|SWR|ZDF|ARD|NDR)\s+(?:19|20)\d\d\.?/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^Vielen Dank f(?:ü|ue)r['’]?s Zuschauen[.!]?$/i, '');
 }

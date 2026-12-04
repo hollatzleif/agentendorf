@@ -81,7 +81,7 @@ export class Blumen {
   readonly mesh: THREE.InstancedMesh;
   private voll = 0;
 
-  constructor(ort: BlumenOrt, hoechstens: number, jz: Jahreszeit) {
+  constructor(ort: BlumenOrt, hoechstens: number, jz: Jahreszeit, eigeneFarben?: string[]) {
     const geo = new THREE.IcosahedronGeometry(1, 0);
     geo.scale(1, 0.62, 1);
     this.mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ roughness: 0.7, flatShading: true }), hoechstens);
@@ -90,7 +90,7 @@ export class Blumen {
     this.mesh.receiveShadow = false;
     this.mesh.raycast = () => undefined;
     const rnd = zufallAus('blumen');
-    const farben = BLUMEN_FARBEN[jz];
+    const farben = eigeneFarben?.length ? eigeneFarben : BLUMEN_FARBEN[jz];
     const { minX, maxX, minZ, maxZ } = ort.grenzen;
     const rand = 7;
     const o = new THREE.Object3D();
