@@ -74,6 +74,8 @@ describe('Letzte Chats (E245)', () => {
     // Leif schreibt im ältesten Chat → der steht oben
     d.uhr.vor(60_000);
     await d.agenten.nachrichtSenden(ids[0]!, 'Noch eine Frage');
+    // auf die Antwort warten – unter Last (CI) stand sonst noch ein anderer Chat oben
+    await d.agenten.leerlauf();
     const h = await kopf(d);
     const r = await d.app.inject({ url: '/api/chats/letzte', headers: h });
     expect(r.statusCode).toBe(200);
