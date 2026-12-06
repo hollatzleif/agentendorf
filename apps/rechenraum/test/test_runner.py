@@ -361,6 +361,163 @@ class SpracheTest(RunnerTest):
         self.assertIn(" -l auto ", self._transkript("vortrag.xx.wav"))      # unbekanntes Kürzel: raten
 
 
+def _parakeet_attrappe():
+    """Stellt den Parakeet-Aufruf nach (PARAKEET_PYTHON): Verhalten steht in der Datei „modus“ daneben, jeder Aufruf
+    schreibt seine Adressraum-Grenze in „aufrufe“. Dazu ein Schein-Modellordner mit den vier Pflichtdateien."""
+    d = tempfile.mkdtemp()
+    modell = os.path.join(d, "modell")
+    os.makedirs(modell)
+    for n in ("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"):
+        open(os.path.join(modell, n), "w").close()
+    pfad = os.path.join(d, "parakeet-attrappe")
+    with open(pfad, "w", encoding="utf-8") as f:
+        f.write("#!" + sys.executable + "\n" + f"""import json, os, resource, signal, sys
+d = {d!r}
+auftrag = json.loads(sys.stdin.read())
+with open(os.path.join(d, "aufrufe"), "a") as f:
+    f.write(str(resource.getrlimit(resource.RLIMIT_AS)[0]) + " " + os.environ.get("MALLOC_ARENA_MAX", "-") + "\\n")
+modus = open(os.path.join(d, "modus")).read().strip()
+if modus == "text":
+    print(json.dumps({{"text": "PARAKEET hallo Welt", "stuecke": 1}}))
+elif modus == "leer":
+    print(json.dumps({{"text": ""}}))
+elif modus == "absturz":
+    os.kill(os.getpid(), signal.SIGKILL)
+else:
+    print(json.dumps({{"fehler": "Kaputt"}}))
+    sys.exit(2)
+""")
+    os.chmod(pfad, 0o755)
+    return d, modell, pfad
+
+
+def _ton_wav(lautstaerke):
+    """1 s Sinus 440 Hz (lautstaerke 0 = Stille) als WAV-Bytes."""
+    import io
+    import math
+    import wave
+    puffer = io.BytesIO()
+    with wave.open(puffer, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(b"".join(int(lautstaerke * math.sin(2 * math.pi * 440 * i / 16000)).to_bytes(2, "little", signed=True) for i in range(16000)))
+    return puffer.getvalue()
+
+
+@unittest.skipUnless(hat("ffmpeg") and hat("ffprobe"), "ffmpeg fehlt")
+class ParakeetTest(RunnerTest):
+    """E273: Parakeet schreibt zuerst ab (eigener Prozess, höhere Speichergrenze, beide Plätze); whisper ist der Rückfall."""
+    _ordner, _modell_ordner, _attrappe = _parakeet_attrappe()
+    _whisper = _whisper_attrappe()
+    ENV_EXTRA = {"WHISPER_CLI": _whisper, "WHISPER_MODELL": _whisper, "PARAKEET_MODELL": _modell_ordner,
+                 "PARAKEET_PYTHON": _attrappe, "PARAKEET_SKRIPT": _attrappe}
+
+    test_geheimnis_noetig = test_schreiben_befehl_lesen = test_zeitlimit_greift = test_pfade_bleiben_im_raum = None
+    test_aufraeumen = test_seite_als_bild = None
+
+    def _umwandeln(self, modus, lautstaerke=8000, name="sprache.de.wav"):
+        with open(os.path.join(self._ordner, "modus"), "w") as f:
+            f.write(modus)
+        s, r = self.post("/umwandeln", {"name": name, "inhalt_b64": base64.b64encode(_ton_wav(lautstaerke)).decode()})
+        self.assertEqual(s, 200, r)
+        return r
+
+    def _aufrufe(self):
+        try:
+            with open(os.path.join(self._ordner, "aufrufe")) as f:
+                return f.read().split("\n")[:-1]
+        except FileNotFoundError:
+            return []
+        finally:
+            open(os.path.join(self._ordner, "aufrufe"), "w").close()
+
+    def test_parakeet_schreibt_ab(self):
+        self._aufrufe()
+        r = self._umwandeln("text")
+        self.assertIn("## Transkript", r["text"])
+        self.assertIn("PARAKEET hallo Welt", r["text"])
+        self.assertNotIn("ARGUMENTE", r["text"])                  # whisper lief nicht
+        self.assertFalse(any("whisper" in h for h in r["hinweise"]), r["hinweise"])
+        aufrufe = self._aufrufe()
+        self.assertEqual(len(aufrufe), 1)
+        grenze, arena = aufrufe[0].split()
+        self.assertEqual(int(grenze), 2048 * 1024 * 1024)          # TON_SPEICHER statt 1024 MB
+        self.assertEqual(arena, "1")                               # malloc-Einstellungen kommen an
+
+    def test_absturz_und_fehler_fallen_auf_whisper_zurueck(self):
+        for modus, wort in (("absturz", "Signal 9"), ("fehler", "Kaputt")):
+            r = self._umwandeln(modus)
+            self.assertIn("ARGUMENTE", r["text"], modus)
+            self.assertIn(" -l de ", r["text"])                     # whisper bekommt weiter die Sprache aus dem Namen
+            h = " ".join(r["hinweise"])
+            self.assertIn("Mit whisper abgeschrieben", h)
+            self.assertIn(wort, h)
+            self.assertNotRegex(h, r"Zeitlimit|abgestürzt|zu lange|Zu wenig Speicher")  # Dorf merkt sich das Ergebnis
+
+    def test_leer_bei_ton_fragt_whisper_bei_stille_nicht(self):
+        r = self._umwandeln("leer", lautstaerke=8000)
+        self.assertIn("ARGUMENTE", r["text"])
+        self.assertIn("nichts erkannt", " ".join(r["hinweise"]))
+        r = self._umwandeln("leer", lautstaerke=0)
+        self.assertIn("(keine Sprache erkannt)", r["text"])
+        self.assertNotIn("ARGUMENTE", r["text"])
+
+    def test_video_nutzt_parakeet_auch(self):
+        with open(os.path.join(self._ordner, "modus"), "w") as f:
+            f.write("text")
+        self._aufrufe()
+        with open(os.path.join(BEISPIELE, "clip.mp4"), "rb") as f:
+            s, r = self.post("/umwandeln", {"name": "clip.mp4", "inhalt_b64": base64.b64encode(f.read()).decode()})
+        self.assertEqual(s, 200, r)
+        self.assertIn("PARAKEET hallo Welt", r["text"])
+        self.assertEqual(int(self._aufrufe()[0].split()[0]), 2048 * 1024 * 1024)
+
+
+class ParakeetAusTest(ParakeetTest):
+    """TRANSKRIPTION=whisper (Notbremse) und eine zu kleine Grenze: still whisper, Parakeet wird nicht gefragt."""
+    ENV_EXTRA = {**ParakeetTest.ENV_EXTRA, "TRANSKRIPTION": "whisper"}
+    test_parakeet_schreibt_ab = test_absturz_und_fehler_fallen_auf_whisper_zurueck = test_leer_bei_ton_fragt_whisper_bei_stille_nicht = None
+    test_video_nutzt_parakeet_auch = None
+
+    def test_notbremse(self):
+        self._aufrufe()
+        r = self._umwandeln("text")
+        self.assertIn("ARGUMENTE", r["text"])
+        self.assertEqual(r["hinweise"], [])
+        self.assertEqual(self._aufrufe(), [])
+
+
+class ParakeetEngTest(ParakeetAusTest):
+    ENV_EXTRA = {**ParakeetTest.ENV_EXTRA, "TON_SPEICHER_MB": "1024"}
+
+
+ECHT_MODELL = os.environ.get("PARAKEET_MODELL", "/opt/parakeet")
+ECHT_PYTHON = os.environ.get("PARAKEET_PYTHON", sys.executable)
+
+
+def _hat_parakeet():
+    if not os.path.isfile(os.path.join(ECHT_MODELL, "probe-de.wav")):
+        return False
+    return subprocess.run([ECHT_PYTHON, "-c", "import sherpa_onnx"], capture_output=True).returncode == 0
+
+
+@unittest.skipUnless(hat("ffmpeg") and _hat_parakeet(), "Parakeet-Modell/sherpa-onnx fehlen (lokal: PARAKEET_MODELL, PARAKEET_PYTHON)")
+class ParakeetEchtTest(RunnerTest):
+    """E273 mit dem echten Modell über den ganzen Weg (/umwandeln → sprache.py), dazu Stille."""
+    ENV_EXTRA = {"PARAKEET_MODELL": ECHT_MODELL, "PARAKEET_PYTHON": ECHT_PYTHON, "WHISPER_CLI": "/fehlt/whisper"}
+    test_geheimnis_noetig = test_schreiben_befehl_lesen = test_zeitlimit_greift = test_pfade_bleiben_im_raum = None
+    test_aufraeumen = test_seite_als_bild = None
+
+    def test_deutsch_und_stille(self):
+        with open(os.path.join(ECHT_MODELL, "probe-de.wav"), "rb") as f:
+            s, r = self.post("/umwandeln", {"name": "sprache.de.wav", "inhalt_b64": base64.b64encode(f.read()).decode()})
+        self.assertEqual(s, 200, r)
+        self.assertIn("Alles hat ein Ende, nur die Wurst hat zwei.", r["text"], r)
+        s, r = self.post("/umwandeln", {"name": "stille.wav", "inhalt_b64": base64.b64encode(_ton_wav(0)).decode()})
+        self.assertIn("(keine Sprache erkannt)", r["text"], r)
+
+
 def _modell(name, standard):
     return os.environ.get(name, standard)
 

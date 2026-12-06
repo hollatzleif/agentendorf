@@ -225,6 +225,9 @@ apps/rechenraum eigener Container: pdflatex (texlive), Python (numpy/sympy/scipy
                 Kindprozess wie /umwandeln, belegt beide Umwandlungs-Plätze (Speicher, Messwerte in runner.py).
                 /umwandeln (E190): fremde Dateien → Text/Bilder in eigenem Kindprozess (420 s, 1024 MB Adressraum – kleiner geht nicht, Messwerte in runner.py; Zip-Bomben-Grenzen); dazu ffmpeg,
                 whisper.cpp (base-q5_1, im Image), tesseract deu+eng, rsvg, heif-convert, catdoc, xlrd, olefile; python-docx/openpyxl/python-pptx/odfpy.
+                E273: Sprache schreibt zuerst Parakeet TDT v3 int8 ab (sprache.py über sherpa-onnx, eigener Prozess, Silero-VAD schneidet an
+                Pausen ≤ 30 s, /opt/parakeet mit Prüfsummen, CC-BY-4.0); Ton-Umwandlungen bekommen TON_SPEICHER (2048 MB Adressraum)
+                und belegen beide Plätze; Rückfall whisper bei fehlendem Modell/Absturz/leer trotz Ton, Notbremse TRANSKRIPTION=whisper.
                 /werkzeug (E199): dorfwerk.py mit JSON-Auftrag statt Shell (PDF mit pypdf/Ghostscript, Graphviz, segno, genanki, DuckDB/pandas),
                 einzeln, 120 s, Adressraum 1536 MB (DuckDB reserviert ~1,3 GB, belegt ~80 MB); pip-Pakete mit Prüfsumme; Image-Kennung inkl. dorfwerk.py, handschrift.py, handformel.py, handbewegung.py, hershey/glyphen.json.
                 handschrift.py (E212): Graves-Handschriftmodell nur mit NumPy (eigener Leser für model.pt aus /opt/handschrift, keine
@@ -363,6 +366,7 @@ Lokal: `COOKIE_SICHER=false` setzen, wenn ohne HTTPS getestet wird (Dev-Server �
 - [x] E213 (22.11.): Handschrift kann Mathe – Formeln ($…$ oder schlicht), Rechenwege am „=“ ausgerichtet, Brüche/Wurzeln/∑∫, Markdown-Tabellen mit Handgitter (handformel.py + Hershey); „=“ wird nicht mehr zu „-“
 - [x] E214 (22.11.): Handschrift realistischer – gerade Linien wie GoodNotes (Tabellen, Bruchstriche), ruhigere Formeln, gleichmäßiger Stift, Logik-Zeichen (∧ ∨ ¬ ↔ ⊢ ⊨ ⊤ ⊥ □), Wahrheitstafeln mittig
 - [x] E215 (22.11.): Handschrift `stil: einheitlich` (Standard) – EINE Hand für Text, Formeln und Tabellen (Schreiber-Profil je Dokument, jedes Zeichen einmalig verformt, Wortgrundlinien, Unterschneiden); `stil: ki` = KI-Modell für freien Fließtext
+- [x] E273 (06.12.): Parakeet v3 schreibt ab (Cardputer, Telegram-Sprachnachrichten, Audio/Video) – schneller, ohne „* Musik *“ bei Stille, 25 Sprachen von selbst; whisper als Rückfall; Rechenraum 2 GB – Image (+~700 MB) kommt mit dem Deploy, Abnahme mit echten Aufnahmen steht aus
 - [x] E272 (06.12.): Reader mit dem Apple Pencil wie GoodNotes – Pencil schreibt, Finger verschiebt/zoomt, Handballen ignoriert, ↶/↷ statt Karte nach jedem Strich, Radierer, Strichstärken, automatisch speichern (gebündelt: ein Archiv/Rückgängig je 15 min) – Rechenraum-Image kommt mit dem Deploy, Abnahme am iPad steht aus
 - [x] E271 (04.12.): Cardputer 1.4.0 – Mikrofon-Test mit Messwerten (Sprache/Ruhe/Abstand in dB, Übersteuerung, Codec-Rückmeldung); Server gibt whisper Deutsch vor (`GERAET_SPRACHE`), Knacks-fester Pegel, erfundene Sätze verworfen; FluidVoice geprüft (nur das Modell Parakeet v3 käme für den Server in Frage, eigene Etappe) – nie am Gerät gelaufen
 - [x] E270 (04.12.): Dorf-Stile – 13 neue Welten (Mittelalter, Neonstadt, Raumstation, Planeten, Western, Piraten, Rom, Japan, Ägypten, Atlantis, Märchen, Wikinger, Steampunk) + Klassisch überarbeitet; alles detailreicher und lebendig (bewegte Teile, Figuren mit Kopf-Gelenk, Bewohner); Umschalter in Einstellungen und 🎭 im Dorf – Abnahme an Leifs Geräten (Leistung am Handy) steht aus

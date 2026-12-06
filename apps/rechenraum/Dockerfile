@@ -13,6 +13,7 @@
 # E212 – Handschrift (handschrift.py, nur NumPy + rsvg-convert) mit den Gewichten aus /opt/handschrift; E213 Formeln und
 # Tabellen von Hand (handformel.py + hershey/glyphen.json, Hershey-Einstrichzeichen).
 # E217: handbewegung.py schreibt jeden Strich mit einem Bewegungsmodell (Sigma-Lognormal) neu – nur NumPy.
+# E273: Parakeet v3 (sprache.py über sherpa-onnx) schreibt Gesprochenes ab, whisper bleibt als Rückfall.
 
 # ---- whisper.cpp (Transkription) – feste Version, Modell mit Prüfsumme ------------------------------------------------
 # Gebaut für x86-64 mit AVX2/FMA (jede Server-CPU seit 2013); ohne AVX2 wäre es ~10× langsamer. Fehlt AVX2 auf dem Server,
@@ -73,6 +74,36 @@ RUN if curl -fsSL -o /tmp/esr.zip https://qaihub-public-assets.s3.us-west-2.amaz
       && echo "512d0ec9940c2e9d85d27f2952f12a0b77b7841dc22df4ce9f3ea458bc98f37f  /bild/real_esrgan_general_x4v3.data" | sha256sum -c -; \
     else echo "WARNUNG: Real-ESRGAN nicht geladen – Hochskalieren fehlt in diesem Image"; fi
 
+# E273 – Spracherkennung Parakeet TDT v3 (NVIDIA, CC-BY-4.0, int8-Export des sherpa-onnx-Projekts) über sherpa-onnx (Apache-2.0,
+# Wheel bringt seine eigene libonnxruntime mit – getrennt von /ort, beides lädt nie derselbe Prozess) + Silero-VAD (MIT) zum
+# Schneiden an Sprechpausen. Feste Versionen und Prüfsummen. Fehlt das Modell, baut das Image trotzdem – dann schreibt whisper ab.
+RUN apt-get update && apt-get install -y --no-install-recommends bzip2 && rm -rf /var/lib/apt/lists/* \
+    && printf '%s\n' \
+      'sherpa-onnx==2.0.3 --hash=sha256:7e2a534057b52ba9a3c7f6c533375b58965e9e4c59c028573190e73d3df2952b' \
+      'sherpa-onnx-core==2.0.3 --hash=sha256:3c4e54ed9ac03ef8cc9b7340dc18a1203017bdd0e4ecc9923562560006d881e0' \
+      > /tmp/sherpa.txt \
+    && pip3 install --no-cache-dir --break-system-packages --no-deps --only-binary=:all: --require-hashes \
+         --python-version 3.11 --platform manylinux2014_x86_64 --target /sherpa -r /tmp/sherpa.txt \
+    && rm -rf /sherpa/bin /tmp/sherpa.txt && mkdir /parakeet
+RUN R=https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models; P=sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8; \
+    if curl -fsSL -o /tmp/p.tar.bz2 "$R/$P.tar.bz2" && curl -fsSL -o /parakeet/silero_vad.onnx "$R/silero_vad.onnx"; then \
+      echo "1495e91b59d7fc53ddca91f3431758ec99f8fa253fdb0e1e851be0f72b14b0f9  /tmp/p.tar.bz2" | sha256sum -c - \
+      && echo "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6  /parakeet/silero_vad.onnx" | sha256sum -c - \
+      && tar -xjf /tmp/p.tar.bz2 -C /tmp "$P/encoder.int8.onnx" "$P/decoder.int8.onnx" "$P/joiner.int8.onnx" "$P/tokens.txt" "$P/README.md" "$P/test_wavs/de.wav" \
+      && mv /tmp/$P/encoder.int8.onnx /tmp/$P/decoder.int8.onnx /tmp/$P/joiner.int8.onnx /tmp/$P/tokens.txt /parakeet/ \
+      && mv /tmp/$P/README.md /parakeet/LIZENZ-README.md \
+      && mv /tmp/$P/test_wavs/de.wav /parakeet/probe-de.wav \
+      && cd /parakeet && printf '%s\n' \
+        "1afbe69c1ffdabee94755f42e4daf1d93549131a3da11356bda84fcef0f2c479  encoder.int8.onnx" \
+        "0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5  decoder.int8.onnx" \
+        "cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98  joiner.int8.onnx" \
+        "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d  tokens.txt" | sha256sum -c - \
+      && printf '%s\n' "Parakeet TDT 0.6B v3 – NVIDIA, https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3" \
+        "Lizenz: CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/). Verändert: ONNX-Export und int8-Quantisierung durch das" \
+        "sherpa-onnx-Projekt (k2-fsa). Silero VAD – MIT, https://github.com/snakers4/silero-vad" > /parakeet/LIZENZ \
+      && rm -rf /tmp/p.tar.bz2 /tmp/$P; \
+    else echo "WARNUNG: Parakeet nicht geladen – Transkription läuft mit whisper"; rm -rf /parakeet/* /tmp/p.tar.bz2; fi
+
 # E212 Handschrift (handschrift.py): Gewichte des Graves-Modells aus X-rayLaser/pytorch-handwriting-synthesis-toolkit
 # (MIT, © 2021 Evgenii Dolotov; trainiert auf IAM-OnDB) – fester Commit, Prüfsummen. Kein PyTorch: handschrift.py liest
 # model.pt selbst (nur NumPy). Fehlt die Quelle, baut das Image trotzdem (Werkzeug meldet „Modell fehlt“).
@@ -106,12 +137,15 @@ COPY --from=whisper /dorfwerk/ /usr/local/lib/python3.11/dist-packages/
 COPY --from=whisper /ort/onnxruntime /usr/local/lib/python3.11/dist-packages/onnxruntime
 COPY --from=whisper /bild /opt/bild
 COPY --from=whisper /handschrift /opt/handschrift
+COPY --from=whisper /sherpa/ /usr/local/lib/python3.11/dist-packages/
+COPY --from=whisper /parakeet /opt/parakeet
 RUN useradd -u 1000 -m rechner && mkdir -p /arbeit && chown rechner:rechner /arbeit
 COPY apps/rechenraum/runner.py /app/runner.py
 COPY apps/rechenraum/dorfwerk.py /app/dorfwerk.py
 COPY apps/rechenraum/handschrift.py /app/handschrift.py
 COPY apps/rechenraum/handformel.py /app/handformel.py
 COPY apps/rechenraum/handbewegung.py /app/handbewegung.py
+COPY apps/rechenraum/sprache.py /app/sprache.py
 COPY apps/rechenraum/hershey/glyphen.json /app/hershey/glyphen.json
 ENV ARBEIT_DIR=/arbeit PORT=4100 PYTHONUNBUFFERED=1 WHISPER_MODELL=/opt/whisper/ggml-base-q5_1.bin
 USER rechner

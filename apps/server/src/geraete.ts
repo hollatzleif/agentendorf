@@ -569,7 +569,8 @@ export function geraeteRouten(app: FastifyInstance, a: Abhaengigkeiten, o: { ger
     return { ok: true };
   });
 
-  // ---- E194: Spracheingabe – WAV vom Cardputer → Text (whisper.cpp im Rechenraum, ohne Cloud; nichts wird gespeichert) ----
+  // ---- E194: Spracheingabe – WAV vom Cardputer → Text (Rechenraum, ohne Cloud; nichts wird gespeichert; seit E273 Parakeet v3,
+  // whisper.cpp als Rückfall – sprache.de.wav sagt whisper die Sprache, Parakeet erkennt sie selbst) ----
   if (!app.hasContentTypeParser('audio/wav'))
     app.addContentTypeParser(['audio/wav', 'audio/x-wav', 'audio/wave'], { parseAs: 'buffer', bodyLimit: SPRACHE_MAX_BYTES }, (_req, body, fertig) => fertig(null, body));
   app.post('/api/geraet/sprache', { bodyLimit: SPRACHE_MAX_BYTES }, async (req) => {

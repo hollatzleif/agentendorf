@@ -112,7 +112,11 @@ services:
     # E199: Dorfwerk-Werkzeuge (PDF, Graphviz, QR, Anki, DuckDB) laufen einzeln (WERKZEUG_GLEICHZEITIG=1) mit denselben
     #   Regeln; DuckDB belegt höchstens 256 MB. Nur wenn alles gleichzeitig voll läuft, reicht es nicht – dann trifft der
     #   Kernel ein Werkzeug oder eine Umwandlung (oom_score_adj 1000), nie den Runner.
-    mem_limit: 1280m
+    # E273: Ton schreibt Parakeet v3 ab – belegt 760 MB (kurzer Satz) bis 1160 MB (90 s ohne Pause), Adressraum bis 1554 MB
+    #   (Grenze TON_SPEICHER 2048 MB). Eine Ton-Umwandlung belegt BEIDE Plätze, läuft also allein: Runner 120 + Parakeet
+    #   1160 + ein Befehl/Werkzeug ~250 + was gerade in /tmp und /arbeit liegt (selten voll) → 2048.
+    #   mem_limit ist nur die Obergrenze, nichts wird vorab belegt.
+    mem_limit: 2048m
     cpus: 1.0
     pids_limit: 256
 

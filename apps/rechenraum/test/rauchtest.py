@@ -117,11 +117,19 @@ else:
         fehler.append(f"SVG → PNG: {e['hinweise']}")
     e = umw("ton.wav", "sprachnachricht.wav")
     if "## Transkript" not in e["text"]:
-        fehler.append(f"Transkription (whisper-cli): {e['hinweise']}")
+        fehler.append(f"Transkription (Ton ohne Sprache): {e['hinweise']}")
+    # E273: Parakeet schreibt die deutsche Probe des Modells ab – ohne whisper-Rückfall
+    if befehl("cp /opt/parakeet/probe-de.wav probe.wav")["code"] != 0:
+        fehler.append("Parakeet: /opt/parakeet/probe-de.wav fehlt (Modell beim Bau nicht geladen?)")
+    else:
+        e = umw("probe.wav", "sprache.wav")
+        print("  Parakeet:", e["text"][-120:].replace("\n", " "), e["hinweise"])
+        if "Wurst" not in e["text"] or any("whisper" in h for h in e["hinweise"]):
+            fehler.append(f"Transkription (Parakeet): {e['text'][-300:]} {e['hinweise']}")
     e = umw("Blatt3_Loesung.pdf", "blatt.pdf")
     if "Bayesian" not in e["text"]:
         fehler.append(f"PDF → Text: {e['hinweise']}")
-    print("Umwandeln geprüft: docx, xlsx, pptx, svg, wav (Transkript), pdf")
+    print("Umwandeln geprüft: docx, xlsx, pptx, svg, wav (Transkript, Parakeet), pdf")
 # E199: Dorfwerk – jede Art einmal im echten Image (pypdf, Ghostscript, Graphviz, segno, genanki, DuckDB + pandas)
 def werkzeug(auftrag):
     e = post("/werkzeug", {"raum": "rauch", "auftrag": auftrag})

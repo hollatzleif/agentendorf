@@ -285,6 +285,20 @@ ARCHIV_TIEFE = 2
 ZIP_XML_MAX = 60 * 1024 * 1024
 WHISPER_CLI = os.environ.get("WHISPER_CLI", "whisper-cli")
 WHISPER_MODELL = os.environ.get("WHISPER_MODELL", "/opt/whisper/ggml-base-q5_1.bin")
+# E273: Parakeet TDT v3 (int8) über sherpa-onnx schreibt zuerst ab, whisper ist der Rückfall. sprache.py läuft als eigener
+# Prozess. Gemessen (sherpa-onnx 2.0.3, 1 Thread, mit den malloc-Einstellungen aus PARAKEET_UMGEBUNG; ohne sie ~15 % mehr):
+#   2,75 s Satz: 3,1 s Laden + 0,5 s, 760 MB belegt (VmHWM), 1002 MB Adressraum (VmPeak)
+#   60 s mit Pausen: 2,5 s + 7,4 s, 869 / 1096 MB · 6 min mit Pausen: ~45 s, 1011 / 1238 MB
+#   90 s ohne jede Pause (VAD-Stücke à 30 s): 3,1 s + 22,7 s, 1158 / 1554 MB – der schlimmste Fall
+# Darum: Ton-Umwandlungen bekommen TON_SPEICHER (Adressraum) und belegen beide Umwandlungs-Plätze (wie /bild).
+# Reicht die eigene Grenze nicht (PARAKEET_MIN_MB, z. B. ein Aufruf mit kleinerem RLIMIT_AS), gleich whisper.
+TRANSKRIPTION = os.environ.get("TRANSKRIPTION", "parakeet")
+PARAKEET_MODELL = os.environ.get("PARAKEET_MODELL", "/opt/parakeet")
+PARAKEET_SKRIPT = os.environ.get("PARAKEET_SKRIPT", os.path.join(os.path.dirname(os.path.abspath(__file__)), "sprache.py"))
+PARAKEET_PYTHON = os.environ.get("PARAKEET_PYTHON", sys.executable)
+PARAKEET_MIN_MB = 1700
+PARAKEET_UMGEBUNG = {"MALLOC_ARENA_MAX": "1", "MALLOC_TRIM_THRESHOLD_": "0", "MALLOC_MMAP_THRESHOLD_": "65536"}
+TON_SPEICHER = int(os.environ.get("TON_SPEICHER_MB", "2048")) * 1024 * 1024
 
 TEXT_ENDUNGEN = {
     ".txt", ".md", ".markdown", ".csv", ".tsv", ".json", ".jsonl", ".yaml", ".yml", ".xml", ".log", ".ini", ".cfg",
@@ -1415,12 +1429,74 @@ def sprach_wunsch(name):
     return m.group(1) if m else "auto"
 
 
+def _adressraum():
+    """Eigene Adressraum-Grenze in Bytes (None = keine)."""
+    import resource
+    weich = resource.getrlimit(resource.RLIMIT_AS)[0]
+    return None if weich == resource.RLIM_INFINITY else weich
+
+
+def parakeet_bereit():
+    """Grund, warum Parakeet NICHT läuft – oder None, wenn es laufen darf."""
+    if TRANSKRIPTION != "parakeet":
+        return "abgeschaltet"
+    if not all(os.path.isfile(os.path.join(PARAKEET_MODELL, n)) for n in ("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt")):
+        return "Modell fehlt"
+    if not os.path.isfile(PARAKEET_SKRIPT):
+        return "sprache.py fehlt"
+    grenze = _adressraum()
+    if grenze is not None and grenze < PARAKEET_MIN_MB * 1024 * 1024:
+        return "zu wenig Speicher"
+    return None
+
+
+def parakeet_abschreiben(wav):
+    """(text, None) oder (None, Grund). Leerer Text heißt: keine Sprache erkannt. Die Gründe enthalten bewusst keine
+    Wörter wie „abgestürzt“/„Zeitlimit“ – an denen erkennt das Dorf vorübergehende Fehlschläge (anhaenge.ts), und ein
+    Ergebnis, das whisper danach doch geliefert hat, soll es sich merken."""
+    zeit = max(10, int(_uebrig()) - 15) if _ENDE[0] else 300
+    umgebung = {**os.environ, **PARAKEET_UMGEBUNG, "OMP_NUM_THREADS": "1"}
+    auftrag = json.dumps({"wav": wav, "modell": PARAKEET_MODELL, "threads": cpu_kontingent()}).encode()
+    try:
+        r = subprocess.run([PARAKEET_PYTHON, PARAKEET_SKRIPT], input=auftrag, capture_output=True, timeout=zeit, env=umgebung)
+    except subprocess.TimeoutExpired:
+        return None, "Zeit überschritten"
+    except OSError as ex:
+        return None, f"nicht startbar ({ex.strerror})"
+    if r.returncode < 0:
+        return None, f"beendet mit Signal {-r.returncode}, vermutlich Speicher"
+    try:
+        d = json.loads(r.stdout.decode("utf-8"))
+    except ValueError:
+        return None, "Fehler: " + (r.stderr.decode("utf-8", "replace").strip().splitlines()[-1:] or [f"Exit-Code {r.returncode}"])[0][:200]
+    if r.returncode != 0 or "fehler" in d:
+        return None, str(d.get("fehler") or f"Exit-Code {r.returncode}")[:200]
+    return str(d.get("text") or "").strip(), None
+
+
+def _ton_ist_stumm(wav):
+    """Ganz leise/leere Aufnahme? Dann ist ein leeres Parakeet-Ergebnis richtig und whisper (erfindet bei Stille) unnötig."""
+    import array
+    import wave as _wave
+    try:
+        with _wave.open(wav, "rb") as w:
+            roh = w.readframes(min(w.getnframes(), 16000 * 600))
+    except (OSError, EOFError, _wave.Error):
+        return False
+    a = array.array("h")
+    a.frombytes(roh[: len(roh) // 2 * 2])
+    if not a:
+        return True
+    return max(abs(min(a)), max(a)) < 330  # unter ~-40 dBFS Spitze
+
+
 def transkribieren(pfad, erg, dauer, sprache="auto"):
-    if not (_hat(WHISPER_CLI) and os.path.isfile(WHISPER_MODELL)):
-        erg.hinweise.append("Transkription ist im Rechenraum nicht eingerichtet (whisper-cli/Modell fehlt) – nur Metadaten.")
-        return
     if not _hat("ffmpeg"):
         erg.hinweise.append("ffmpeg fehlt – keine Transkription.")
+        return
+    grund = parakeet_bereit()
+    if grund is not None and not (_hat(WHISPER_CLI) and os.path.isfile(WHISPER_MODELL)):
+        erg.hinweise.append("Transkription ist im Rechenraum nicht eingerichtet (Parakeet/whisper fehlen) – nur Metadaten.")
         return
     wav = os.path.join(os.getcwd(), "ton.wav")
     r = _werkzeug(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", pfad, "-t", str(AUDIO_MAX_S), "-vn", "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", wav], 120)
@@ -1429,6 +1505,19 @@ def transkribieren(pfad, erg, dauer, sprache="auto"):
         return
     if dauer > AUDIO_MAX_S:
         erg.hinweise.append(f"Nur die ersten {AUDIO_MAX_S // 60} Minuten transkribiert.")
+    if grund is None:
+        t, grund = parakeet_abschreiben(wav)
+        if t or (t == "" and _ton_ist_stumm(wav)):
+            erg.text("## Transkript (automatisch, kann Hörfehler enthalten)\n" + (t or "(keine Sprache erkannt)"))
+            return
+        if t == "":
+            grund = "nichts erkannt"
+    # Nicht eingerichtet/abgeschaltet/kleinerer Rahmen: still whisper. Hat Parakeet es versucht und ist gescheitert: sagen.
+    if grund not in (None, "abgeschaltet", "Modell fehlt", "sprache.py fehlt", "zu wenig Speicher"):
+        if not (_hat(WHISPER_CLI) and os.path.isfile(WHISPER_MODELL)):
+            erg.hinweise.append(f"Transkription mit Parakeet fehlgeschlagen ({grund}); whisper fehlt.")
+            return
+        erg.hinweise.append(f"Mit whisper abgeschrieben (Parakeet: {grund}).")
     aus = os.path.join(os.getcwd(), "transkript")
     zeit = max(10, int(_uebrig()) - 10)
     try:
@@ -1587,7 +1676,8 @@ def umwandeln(name, inhalt):
         raise Fehler(413, f"Datei zu groß (höchstens {MAX_UMWANDELN // 1024 // 1024} MB).")
     basis = os.path.join(ARBEIT, ".umwandeln")
     os.makedirs(basis, exist_ok=True)
-    with UMWANDELN_GLEICHZEITIG:
+    ton = _endung(name) in AUDIO_ENDUNGEN | VIDEO_ENDUNGEN
+    with (alle_plaetze() if ton else UMWANDELN_GLEICHZEITIG):
         d = tempfile.mkdtemp(dir=basis)
         try:
             e = _endung(name)
@@ -1598,11 +1688,13 @@ def umwandeln(name, inhalt):
                 "PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": d, "TMPDIR": d, "LANG": "C.UTF-8",
                 "PYTHONDONTWRITEBYTECODE": "1", "UMWANDELN_REST_S": str(UMWANDELN_ZEITLIMIT - 5), "OMP_NUM_THREADS": "2",
             }
-            for k in ("WHISPER_CLI", "WHISPER_MODELL", "WHISPER_THREADS", "AUDIO_MAX_S", "UMWANDELN_SPEICHER_MB", "UMWANDELN_ZEITLIMIT_S"):
+            for k in ("WHISPER_CLI", "WHISPER_MODELL", "WHISPER_THREADS", "AUDIO_MAX_S", "UMWANDELN_SPEICHER_MB", "UMWANDELN_ZEITLIMIT_S",
+                      "TRANSKRIPTION", "PARAKEET_MODELL", "PARAKEET_SKRIPT", "PARAKEET_PYTHON", "PYTHONPATH"):
                 if k in os.environ:
                     umgebung[k] = os.environ[k]
+            grenzen = (lambda: _grenzen_setzen(TON_SPEICHER)) if ton else _grenzen_setzen
             p = subprocess.Popen([sys.executable, os.path.abspath(__file__), "--umwandeln", datei, name], cwd=d, env=umgebung,
-                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, preexec_fn=_grenzen_setzen)
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, preexec_fn=grenzen)
             try:
                 aus, fehler = p.communicate(timeout=UMWANDELN_ZEITLIMIT)
             except subprocess.TimeoutExpired:
@@ -1699,6 +1791,30 @@ BILD_MODELL_SKALIEREN = os.environ.get("BILD_MODELL_SKALIEREN", "/opt/bild/real_
 # Hochskalieren: Eingang höchstens so viele Pixel (4× → 16,8 MP Ergebnis; ~81 Kacheln je Megapixel)
 SKALIEREN_MAX_PIXEL = 1_050_000
 BILD_EINZELN = threading.Lock()
+
+
+class alle_plaetze:
+    """Alle Umwandlungs-Plätze auf einmal (Bildbearbeitung, E273 auch Ton mit Parakeet) – immer nur einer holt sie sich
+    (BILD_EINZELN), sonst könnten sich zwei mit je einem Platz gegenseitig blockieren."""
+
+    def __enter__(self):
+        BILD_EINZELN.acquire()
+        self.geholt = 0
+        try:
+            for _ in range(UMWANDELN_GLEICHZEITIG._initial_value):
+                UMWANDELN_GLEICHZEITIG.acquire()
+                self.geholt += 1
+        except BaseException:
+            self.__exit__(None, None, None)
+            raise
+        return self
+
+    def __exit__(self, *_):
+        for _ in range(self.geholt):
+            UMWANDELN_GLEICHZEITIG.release()
+        self.geholt = 0
+        BILD_EINZELN.release()
+        return False
 BILD_FORMATE = {"png": ("PNG", "image/png", ".png"), "jpg": ("JPEG", "image/jpeg", ".jpg"), "webp": ("WEBP", "image/webp", ".webp")}
 BILD_SCHRITTE = (
     "zuschneiden", "groesse", "drehen", "spiegeln", "hintergrund_entfernen", "hochskalieren", "graustufen", "invertieren",
