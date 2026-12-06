@@ -199,6 +199,7 @@ export const SYMBOLE = {
   chevron_oben: <path d="m6 14.5 6-6 6 6" />,
   dreieck_oben: <path d="M12 6.5 18.5 17h-13z" fill="currentColor" />,
   dreieck_unten: <path d="M12 17.5 18.5 7h-13z" fill="currentColor" />,
+  radierer: <path d="M8.5 20h11M4.6 15.4l9.9-9.9a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8L11 19H8.2zM9.5 10.5l5 5" />,
   feder: <path d="M20 4C11 4 6.5 9 5.5 19M20 4c-1 6.5-5.5 10-12.5 10.5M5.5 19 3.5 21" />,
   punkt: <circle cx="12" cy="12" r="5" fill="currentColor" stroke="none" />,
   punkt_blau: <circle cx="12" cy="12" r="6" stroke="none" style={{ fill: 'var(--a-blau, #007aff)' }} />,

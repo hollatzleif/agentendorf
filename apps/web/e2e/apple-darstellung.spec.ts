@@ -129,8 +129,8 @@ for (const design of ['apple', 'dorf'] as const) {
       expect(Math.abs(p.width - p.height), `Punkt ${i}: ${p.width}×${p.height}`).toBeLessThan(0.5);
     }
     const w = page.locator('.reader-werkzeug').filter({ visible: true });
-    await expect(w).toHaveCount(3);
-    const wb = await Promise.all([0, 1, 2].map((i) => w.nth(i).boundingBox()));
+    await expect(w).toHaveCount(4);
+    const wb = await Promise.all([0, 1, 2, 3].map((i) => w.nth(i).boundingBox()));
     for (const x of wb) {
       expect(Math.abs(x!.width - wb[0]!.width)).toBeLessThan(1);
       expect(Math.abs(x!.height - wb[0]!.height)).toBeLessThan(1);

@@ -4,9 +4,18 @@
 .reader:fullscreen { height: 100vh; background: var(--flaeche-2, #eef2f7); padding: 0.4rem; }
 .reader-kopf { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; padding: 0.35rem 0.5rem; border-radius: 12px; background: var(--karte); border: 1px solid var(--rand); }
 .reader-name { min-width: 0; max-width: 32ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.95rem; }
-.reader-ungespeichert { color: var(--dach); font-weight: 700; font-size: 0.8rem; }
+/* E272: ↶ ↷ und Speicherstand statt der Karte „offene Änderungen“ */
+.reader-verlauf { display: inline-flex; align-items: center; gap: 0.2rem; }
+.reader-verlauf button:disabled { opacity: 0.35; }
+.reader-speicherstand { font-size: 0.78rem; color: var(--leise); min-width: 1.2rem; white-space: nowrap; }
+.reader-speicherstand.ungespeichert { color: var(--dach); font-weight: 700; }
+.reader-speicherstand.fehler { color: var(--dach); font-weight: 700; }
+.reader-staerken { display: inline-flex; gap: 0.15rem; margin-left: 0.2rem; }
+.reader-staerke { min-width: 2rem; display: inline-grid; place-items: center; }
+.reader-staerke i { display: block; width: 1.1rem; border-radius: 4px; }
+.reader-staerke.aktiv, .reader-finger.aktiv { outline: 2px solid var(--navy); }
 .reader-kopf-seite { font-size: 0.8rem; font-variant-numeric: tabular-nums; }
-.reader-werkzeuge { display: inline-flex; align-items: center; gap: 0.25rem; padding-left: 0.4rem; border-left: 1px solid var(--rand); }
+.reader-werkzeuge { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0.25rem; padding-left: 0.4rem; border-left: 1px solid var(--rand); }
 .reader-werkzeuge button.aktiv { outline: 2px solid var(--navy); }
 .reader-farben { display: inline-flex; gap: 0.2rem; margin-left: 0.2rem; }
 .reader-farbe { all: unset; box-sizing: border-box; flex: none; cursor: pointer; width: 1.15rem; height: 1.15rem; min-width: 0; min-height: 0; aspect-ratio: 1; padding: 0; margin: 0; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.2); }
@@ -31,14 +40,16 @@
 .reader-flaeche { flex: 1; min-width: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; gap: 0.9rem; padding: 0.8rem 0.5rem 3rem; border-radius: 12px; background: color-mix(in srgb, var(--text) 7%, transparent); overscroll-behavior: contain; }
 .reader-seite { position: relative; flex: none; background: #fff; box-shadow: 0 2px 10px rgb(0 0 0 / 0.18); }
 .reader-seite canvas { position: absolute; inset: 0; display: block; }
-.reader-ueberlagerung { position: absolute; inset: 0; z-index: 3; touch-action: none; }
+/* E272: Finger verschieben und zoomen (pan/pinch), der Pencil schreibt – Safari bremst den Stift zusätzlich im touchstart.
+   Mit „Finger schreibt“ gehört die Fläche ganz dem Zeichnen (zum Verschieben dann den Schalter aus). */
+.reader-ueberlagerung { position: absolute; inset: 0; z-index: 3; touch-action: pan-x pan-y pinch-zoom; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.finger-schreibt.werkzeug-stift .reader-ueberlagerung, .finger-schreibt.werkzeug-radierer .reader-ueberlagerung { touch-action: none; }
 .werkzeug-stift .reader-ueberlagerung { cursor: crosshair; }
+.werkzeug-radierer .reader-ueberlagerung { cursor: cell; }
+.werkzeug-stift, .werkzeug-radierer { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .werkzeug-notiz .reader-ueberlagerung { cursor: copy; }
 /* liegt ÜBER der Fläche: würde sie Platz wegnehmen, zeichnete pdf.js alle Seiten neu und die Auswahl ginge verloren */
 .reader-rechts { position: absolute; top: 0.5rem; right: 0.9rem; z-index: 6; width: 17rem; max-height: calc(100% - 1rem); overflow-y: auto; display: flex; flex-direction: column; gap: 0.5rem; box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); border-radius: var(--radius, 16px); }
-.reader-offen ul { list-style: none; margin: 0.4rem 0; padding: 0; display: grid; gap: 0.2rem; }
-.reader-offen li { display: flex; gap: 0.2rem; }
-.reader-offen li button:first-child { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .reader-text { flex: 1; min-height: 0; overflow: auto; }
 .reader-bild { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -83,7 +94,8 @@
 .reader-kopf :is(button:not(.reader-farbe), .knopf):active, .reader-werkzeuge-unter button:active { transform: none; }
 @media (max-width: 800px) {
   .reader-kopf { gap: 0.3rem; padding: 0.25rem 0.35rem; }
-  .reader-werkzeuge { border-left: 0; padding-left: 0; }
+  /* E272: Werkzeuge in eine eigene Zeile – Farben, Stärken und „Finger schreibt“ passen sonst nicht neben den Namen */
+  .reader-werkzeuge { border-left: 0; padding-left: 0; order: 5; flex-basis: 100%; }
   .reader-kopf-rechts { margin-left: 0; }
   .reader-seitenknoepfe { margin-left: 0; }
 }

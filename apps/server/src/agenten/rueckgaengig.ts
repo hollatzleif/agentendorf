@@ -68,6 +68,13 @@ export class Rueckgaengig {
     return r;
   }
 
+  /** E272: einen noch offenen Eintrag nachziehen (Reader speichert dieselbe Datei mehrmals – ein Eintrag statt Dutzender) */
+  nachziehen(id: string, e: { titel: string; daten: unknown }): boolean {
+    const r = this.db.prepare("UPDATE rueckgaengig SET titel = ?, daten_json = ? WHERE id = ? AND status = 'offen'").run(e.titel.slice(0, 300), JSON.stringify(e.daten), id);
+    if (r.changes === 1) this.beiAenderung();
+    return r.changes === 1;
+  }
+
   holen(id: string): RueckgaengigInfo {
     const z = this.db.prepare('SELECT * FROM rueckgaengig WHERE id = ?').get(id) as Zeile | undefined;
     if (!z) throw new DorfFehler(404, 'Diesen Eintrag gibt es nicht.');

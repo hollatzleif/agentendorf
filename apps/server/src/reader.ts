@@ -25,12 +25,15 @@ const Punkt = z.tuple([z.number().finite(), z.number().finite()]);
 const Rechteck = z.tuple([z.number().finite(), z.number().finite(), z.number().finite(), z.number().finite()]);
 const Farbe = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 const Seite = z.number().int().min(1).max(5000);
+/** E272: Kennung einer Anmerkung aus dem Reader (steht als NM im PDF – Rückgängig/Radierer finden sie darüber wieder) */
+const Kennung = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 export const ReaderOperation = z.discriminatedUnion('art', [
-  z.object({ art: z.literal('markieren'), seite: Seite, rechtecke: z.array(Rechteck).min(1).max(200), farbe: Farbe.optional(), notiz: z.string().max(4000).optional() }),
-  z.object({ art: z.literal('unterstreichen'), seite: Seite, rechtecke: z.array(Rechteck).min(1).max(200), farbe: Farbe.optional() }),
-  z.object({ art: z.literal('durchstreichen'), seite: Seite, rechtecke: z.array(Rechteck).min(1).max(200), farbe: Farbe.optional() }),
-  z.object({ art: z.literal('notiz'), seite: Seite, punkt: Punkt, text: z.string().min(1).max(4000) }),
-  z.object({ art: z.literal('freihand'), seite: Seite, pfade: z.array(z.array(Punkt).min(2).max(5000)).min(1).max(100), farbe: Farbe.optional(), breite: z.number().min(0.3).max(20).optional() }),
+  z.object({ art: z.literal('markieren'), seite: Seite, id: Kennung.optional(), rechtecke: z.array(Rechteck).min(1).max(200), farbe: Farbe.optional(), notiz: z.string().max(4000).optional() }),
+  z.object({ art: z.literal('unterstreichen'), seite: Seite, id: Kennung.optional(), rechtecke: z.array(Rechteck).min(1).max(200), farbe: Farbe.optional() }),
+  z.object({ art: z.literal('durchstreichen'), seite: Seite, id: Kennung.optional(), rechtecke: z.array(Rechteck).min(1).max(200), farbe: Farbe.optional() }),
+  z.object({ art: z.literal('notiz'), seite: Seite, id: Kennung.optional(), punkt: Punkt, text: z.string().min(1).max(4000) }),
+  z.object({ art: z.literal('freihand'), seite: Seite, id: Kennung.optional(), pfade: z.array(z.array(Punkt).min(2).max(5000)).min(1).max(100), farbe: Farbe.optional(), breite: z.number().min(0.3).max(20).optional() }),
+  z.object({ art: z.literal('entfernen'), seite: Seite, id: Kennung }),
   z.object({ art: z.literal('drehen'), seite: Seite, grad: z.union([z.literal(90), z.literal(180), z.literal(270)]) }),
   z.object({ art: z.literal('loeschen'), seite: Seite }),
   z.object({ art: z.literal('reihenfolge'), seiten: z.array(Seite).min(1).max(5000) }),
@@ -64,9 +67,13 @@ export async function readerInfo(d: ReaderDienste, pfad: string): Promise<Reader
 }
 
 /** gemeinsame Änderung für Reader und Bibliothekar – gibt die neue Version und den Archivpfad zurück */
+/** E272: Reader speichert automatisch – innerhalb von 15 Minuten gibt es je Datei EINE Archivkopie und EINEN Rückgängig-Eintrag */
+export const BUENDEL_MS = 15 * 60_000;
+export type Buendel = Map<string, { rueckId: string; archiv: string; version: string; bis: number; anzahl: number }>;
+
 export async function dokumentAendern(
   d: ReaderDienste,
-  o: { pfad: string; basisVersion?: string; operationen: ReaderOp[]; wer: string; chatId?: string; laufId?: string },
+  o: { pfad: string; basisVersion?: string; operationen: ReaderOp[]; wer: string; chatId?: string; laufId?: string; buendel?: Buendel },
 ): Promise<{ pfad: string; version: string; archiv: string; hinweise: string[]; konflikt?: string }> {
   const pfad = o.pfad;
   const e = endung(pfad);
@@ -103,26 +110,47 @@ export async function dokumentAendern(
   } else throw new DorfFehler(400, 'Dieses Format lässt sich im Reader nicht ändern (nur PDF, Word und Textdateien).');
 
   const gebaeude = pfad.includes('/') ? pfad.split('/')[0]! : 'Bibliothek';
-  const archiv = `${gebaeude}/archiv/aenderungen/${dateiStempel(d.uhr.jetzt())}_${crypto.randomUUID().slice(0, 6)}_${path.posix.basename(pfad)}`;
+  const titel = (n: number) => `${o.wer} hat ${path.posix.basename(pfad)} geändert (${n} ${n === 1 ? 'Änderung' : 'Änderungen'})`;
+  const jetzt = d.uhr.jetzt();
+  // gebündelt nur, wenn die Datei noch genau so ist, wie wir sie zuletzt hinterlassen haben, und der Eintrag noch offen ist
+  const b = o.buendel?.get(pfad);
+  if (b && b.bis > jetzt && b.version === altVersion && d.rueckgaengig.holen(b.rueckId).status === 'offen') {
+    const r = await d.vault.schreiben(pfad, neu, { basisVersion: altVersion });
+    if (r.konflikt) return { pfad, version: r.version, archiv: b.archiv, hinweise, konflikt: r.konfliktPfad };
+    const anzahl = b.anzahl + o.operationen.length;
+    if (d.rueckgaengig.nachziehen(b.rueckId, { titel: titel(anzahl), daten: { pfad, archiv: b.archiv, version: r.version } })) {
+      o.buendel!.set(pfad, { ...b, version: r.version, bis: jetzt + BUENDEL_MS, anzahl });
+      return { pfad, version: r.version, archiv: b.archiv, hinweise };
+    }
+    // Eintrag inzwischen zurückgenommen: dann ein neuer – mit dem Stand vor DIESER Änderung als Archiv
+    const archiv = `${gebaeude}/archiv/aenderungen/${dateiStempel(jetzt)}_${crypto.randomUUID().slice(0, 6)}_${path.posix.basename(pfad)}`;
+    await d.vault.schreiben(archiv, alt.inhalt, { nurNeu: true });
+    const neuEintrag = await d.rueckgaengig.merken({ art: 'datei_ersetzt', titel: titel(o.operationen.length), daten: { pfad, archiv, version: r.version }, gebaeude, leise: true });
+    o.buendel!.set(pfad, { rueckId: neuEintrag.id, archiv, version: r.version, bis: jetzt + BUENDEL_MS, anzahl: o.operationen.length });
+    return { pfad, version: r.version, archiv, hinweise };
+  }
+  const archiv = `${gebaeude}/archiv/aenderungen/${dateiStempel(jetzt)}_${crypto.randomUUID().slice(0, 6)}_${path.posix.basename(pfad)}`;
   await d.vault.schreiben(archiv, alt.inhalt, { nurNeu: true });
   const r = await d.vault.schreiben(pfad, neu, { basisVersion: altVersion });
   if (r.konflikt) return { pfad, version: r.version, archiv, hinweise, konflikt: r.konfliktPfad };
-  await d.rueckgaengig.merken({
+  const eintrag = await d.rueckgaengig.merken({
     art: 'datei_ersetzt',
-    titel: `${o.wer} hat ${path.posix.basename(pfad)} geändert (${o.operationen.length} ${o.operationen.length === 1 ? 'Änderung' : 'Änderungen'})`,
+    titel: titel(o.operationen.length),
     daten: { pfad, archiv, version: r.version },
     gebaeude,
     ...(o.chatId ? { chatId: o.chatId } : {}),
     ...(o.laufId ? { laufId: o.laufId } : {}),
     leise: true,
   });
+  o.buendel?.set(pfad, { rueckId: eintrag.id, archiv, version: r.version, bis: jetzt + BUENDEL_MS, anzahl: o.operationen.length });
   return { pfad, version: r.version, archiv, hinweise };
 }
 
 export function readerRouten(app: FastifyInstance, d: ReaderDienste) {
+  const buendel: Buendel = new Map();
   app.get('/api/reader/info', async (req) => readerInfo(d, z.object({ pfad: z.string().min(1).max(1000) }).parse(req.query).pfad));
   app.post('/api/reader/aendern', { bodyLimit: 8 * 1024 * 1024 }, async (req) => {
     const b = z.object({ pfad: z.string().min(1).max(1000), basisVersion: z.string().max(100).optional(), operationen: z.array(ReaderOperation).min(1).max(500) }).parse(req.body);
-    return dokumentAendern(d, { ...b, wer: 'Leif' });
+    return dokumentAendern(d, { ...b, wer: 'Leif', buendel });
   });
 }

@@ -1,6 +1,8 @@
 // E259: PDF im Reader – pdf.js mit Textebene (auswählbar), Miniaturen, Zoom, Suche, Werkzeuge wie in Acrobat.
-// Änderungen sammeln sich als „offen“ (sichtbar als Überlagerung) und gehen mit „Speichern“ in EINEM Auftrag an
-// /api/reader/aendern (Rechenraum, PyMuPDF). Seiten drehen/löschen/verschieben wird sofort gespeichert.
+// E272: Schreiben wie in GoodNotes – der Pencil schreibt, der Finger verschiebt; jede Anmerkung ist ein Eintrag mit Kennung
+// (id → NM im PDF), ↶/↷ statt Karte, gespeichert wird automatisch (nur der Unterschied zum letzten Stand auf dem Server:
+// neue Einträge + „entfernen“ für zurückgenommene). Nach eigenem Speichern wird NICHT neu geladen (Scrollstand bleibt) –
+// die gespeicherten Einträge bleiben als Überlagerung sichtbar. Seiten drehen/löschen/verschieben wird sofort gespeichert.
 // Koordinaten: pdf.js convertToPdfPoint (PDF-Nutzerraum) – der Rechenraum rechnet mit page.transformation_matrix um.
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, forwardRef, type ReactNode } from 'react';
 import * as pdfjs from 'pdfjs-dist';
@@ -14,29 +16,60 @@ pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 type Rechteck = [number, number, number, number];
 type Punkt = [number, number];
 export type ReaderOp =
-  | { art: 'markieren'; seite: number; rechtecke: Rechteck[]; farbe?: string; notiz?: string }
-  | { art: 'unterstreichen'; seite: number; rechtecke: Rechteck[]; farbe?: string }
-  | { art: 'durchstreichen'; seite: number; rechtecke: Rechteck[]; farbe?: string }
-  | { art: 'notiz'; seite: number; punkt: Punkt; text: string }
-  | { art: 'freihand'; seite: number; pfade: Punkt[][]; farbe?: string; breite?: number }
+  | { art: 'markieren'; seite: number; rechtecke: Rechteck[]; farbe?: string; notiz?: string; id?: string }
+  | { art: 'unterstreichen'; seite: number; rechtecke: Rechteck[]; farbe?: string; id?: string }
+  | { art: 'durchstreichen'; seite: number; rechtecke: Rechteck[]; farbe?: string; id?: string }
+  | { art: 'notiz'; seite: number; punkt: Punkt; text: string; id?: string }
+  | { art: 'freihand'; seite: number; pfade: Punkt[][]; farbe?: string; breite?: number; id?: string }
+  | { art: 'entfernen'; seite: number; id: string }
   | { art: 'drehen'; seite: number; grad: 90 | 180 | 270 }
   | { art: 'loeschen'; seite: number }
   | { art: 'reihenfolge'; seiten: number[] }
   | { art: 'text_ersetzen'; seite?: number; alt: string; neu: string; rechteck?: Rechteck };
 
-export type Werkzeug = 'auswahl' | 'stift' | 'notiz';
+export type Werkzeug = 'auswahl' | 'stift' | 'radierer' | 'notiz';
+/** Textmarker (Markieren, Unterstreichen) */
 export const FARBEN = ['#ffd400', '#7ee081', '#6cc5ff', '#ff8ac2', '#ff6b4a'];
-const OP_NAME: Record<ReaderOp['art'], string> = {
-  markieren: 'Markierung',
-  unterstreichen: 'Unterstreichung',
-  durchstreichen: 'Durchgestrichen',
-  notiz: 'Notiz',
-  freihand: 'Freihand',
-  drehen: 'Drehen',
-  loeschen: 'Seite löschen',
-  reihenfolge: 'Reihenfolge',
-  text_ersetzen: 'Text geändert',
-};
+/** E272: Stift – erst Schreibfarben, dann die Marker */
+export const STIFT_FARBEN = ['#1c1c1e', '#1e5ae0', '#e0281e', ...FARBEN];
+/** Strichbreite in PDF-Punkten (eine Ink-Anmerkung hat genau eine Breite) */
+export const STAERKEN = [
+  ['fein', 1],
+  ['mittel', 2],
+  ['dick', 4],
+] as const;
+
+/** Anmerkungen, die ↶/↷ zurücknehmen kann (Seitenänderungen gehen sofort und über das Rathaus) */
+type AnmerkungOp = Extract<ReaderOp, { art: 'markieren' | 'unterstreichen' | 'durchstreichen' | 'notiz' | 'freihand' | 'text_ersetzen' }>;
+interface Eintrag {
+  id: string;
+  op: AnmerkungOp;
+}
+type Schritt = { art: 'hinzu' | 'weg'; e: Eintrag };
+export type SpeicherStand = 'gespeichert' | 'ungespeichert' | 'speichert' | 'fehler';
+export interface ReaderStand {
+  zurueck: boolean;
+  vor: boolean;
+  speichern: SpeicherStand;
+}
+const AUTOSPEICHERN_MS = 4000;
+const neueId = () => (crypto.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`).replace(/[^A-Za-z0-9_-]/g, '');
+
+/** was an den Server geht: neue Einträge (mit Kennung) und für verschwundene gespeicherte ein „entfernen“ bzw. das umgekehrte Ersetzen */
+type Aenderung = { op: ReaderOp; e: Eintrag; hinzu: boolean };
+function unterschied(sichtbar: Eintrag[], server: Map<string, Eintrag>): Aenderung[] {
+  const da = new Set(sichtbar.map((e) => e.id));
+  const aus: Aenderung[] = [];
+  for (const [id, e] of server) {
+    if (da.has(id)) continue;
+    if (e.op.art === 'text_ersetzen') {
+      // leerer neuer Text lässt sich nicht zurückersetzen – dann bleibt es im Server-Stand (selten)
+      if (e.op.neu) aus.push({ e, hinzu: false, op: { art: 'text_ersetzen', ...(e.op.seite ? { seite: e.op.seite } : {}), alt: e.op.neu, neu: e.op.alt, ...(e.op.rechteck ? { rechteck: e.op.rechteck } : {}) } });
+    } else aus.push({ e, hinzu: false, op: { art: 'entfernen', seite: e.op.seite, id } });
+  }
+  for (const e of sichtbar) if (!server.has(e.id)) aus.push({ e, hinzu: true, op: e.op.art === 'text_ersetzen' ? e.op : { ...e.op, id: e.id } });
+  return aus;
+}
 
 export interface PdfSteuerung {
   zoom: (f: number | 'breite') => void;
@@ -44,6 +77,8 @@ export interface PdfSteuerung {
   blaettern: (d: 1 | -1) => void;
   sucheFokus: () => void;
   speichern: () => void;
+  rueckgaengig: () => void;
+  wiederholen: () => void;
 }
 
 interface Props {
@@ -51,11 +86,17 @@ interface Props {
   /** Seite beim Öffnen */
   startSeite?: number;
   werkzeug: Werkzeug;
+  /** Textmarker-Farbe */
   farbe: string;
+  /** E272: Stift */
+  stiftFarbe: string;
+  stiftBreite: number;
+  /** auch der Finger schreibt (Geräte ohne Pencil) */
+  fingerSchreibt: boolean;
   ablegen: (text: string) => void;
   meldung: (t: string) => void;
-  /** offene Änderungen (für Kopf und „Verlassen?“-Warnung) */
-  beiOffen: (n: number) => void;
+  /** ↶/↷ möglich, Speicher-Zustand (für den Kopf) */
+  beiStand: (s: ReaderStand) => void;
   beiSeite: (seite: number, gesamt: number) => void;
   geaendert: () => void;
   leisteRechts?: ReactNode;
@@ -72,20 +113,33 @@ const inViewport = (vp: pdfjs.PageViewport, r: Rechteck) => {
   return { x: Math.min(a, c), y: Math.min(b, d), w: Math.abs(c - a), h: Math.abs(d - b) };
 };
 
-export const PdfReader = forwardRef<PdfSteuerung, Props>(function PdfReader({ info, startSeite, werkzeug, farbe, ablegen, meldung, beiOffen, beiSeite, geaendert, leisteRechts }, ref) {
+export const PdfReader = forwardRef<PdfSteuerung, Props>(function PdfReader({ info, startSeite, werkzeug, farbe, stiftFarbe, stiftBreite, fingerSchreibt, ablegen, meldung, beiStand, beiSeite, geaendert, leisteRechts }, ref) {
   const [doc, setDoc] = useState<pdfjs.PDFDocumentProxy | null>(null);
   const [fehler, setFehler] = useState('');
   const [groesse, setGroesse] = useState<{ w: number; h: number } | null>(null); // erste Seite, Skala 1
   const [zoom, setZoom] = useState<number | 'breite'>('breite');
   const [breite, setBreite] = useState<number | null>(null); // erst gemessen zeichnen – sonst zweimal (Auswahl ginge verloren)
-  const [ops, setOps] = useState<ReaderOp[]>([]);
+  // E272: sichtbare Einträge + Verlauf; `server` = was davon (Stand der letzten Antwort) schon im PDF auf dem Server steckt
+  const [eintraege, setEintraege] = useState<Eintrag[]>([]);
+  const [rueck, setRueck] = useState<Schritt[]>([]);
+  const [vor, setVor] = useState<Schritt[]>([]);
+  const [server, setServer] = useState<Map<string, Eintrag>>(() => new Map());
+  const [speicherFehler, setSpeicherFehler] = useState(false);
+  const [strichLaeuft, setStrichLaeuft] = useState(false);
   const [miniaturen, setMiniaturen] = useState(() => window.innerWidth > 900);
   const [aktuell, setAktuell] = useState(1);
   const [suche, setSuche] = useState('');
   const [treffer, setTreffer] = useState<number[] | null>(null);
   const [dialog, setDialog] = useState<null | { titel: string; hinweis?: string; start: string; ok: (t: string) => void }>(null);
   const [speichert, setSpeichert] = useState(false);
+  /** angezeigte Fassung (neu laden nur bei fremden Änderungen oder nach Seitenänderungen) */
   const [version, setVersion] = useState(info.version);
+  /** Grundlage fürs nächste Speichern – nach eigenem Speichern die neue Version, ohne neu zu laden */
+  const basis = useRef(info.version);
+  /** Versionen, die wir selbst erzeugt haben (die Live-Meldung dazu ist kein fremder Stand) */
+  const eigene = useRef(new Set<string>());
+  /** auf dem Server liegt schon etwas, das die angezeigte Fassung noch nicht hat (darum kein Neuladen bei fremdem Stand ohne Rückfrage) */
+  const stiftAktiv = useRef(false);
   const flaeche = useRef<HTMLDivElement>(null);
   const suchFeld = useRef<HTMLInputElement>(null);
   const viewports = useRef(new Map<number, pdfjs.PageViewport>());
@@ -98,6 +152,12 @@ export const PdfReader = forwardRef<PdfSteuerung, Props>(function PdfReader({ in
     setDoc(null);
     setFehler('');
     texte.current.clear();
+    // neu geladen: alles Gespeicherte steckt jetzt im PDF selbst
+    basis.current = version;
+    setEintraege([]);
+    setServer(new Map());
+    setRueck([]);
+    setVor([]);
     const aufgabe = pdfjs.getDocument({ url: `${rohUrl(info.pfad)}&v=${(version ?? '').slice(0, 12)}`, withCredentials: true });
     aufgabe.promise
       .then(async (d) => {
@@ -114,16 +174,22 @@ export const PdfReader = forwardRef<PdfSteuerung, Props>(function PdfReader({ in
     };
   }, [info.pfad, version]);
 
-  // äußere Version ändert sich (Live: jemand anderes hat gespeichert) → nur ohne offene Änderungen neu laden
+  const offen = useMemo(() => unterschied(eintraege, server), [eintraege, server]);
+  const speichertRef = useRef(false);
+
+  // äußere Version ändert sich (Live) – eigene Speicherungen zählen nicht; fremde laden nur ohne Ungespeichertes neu
   useEffect(() => {
-    if (info.version && info.version !== version) {
-      if (ops.length) meldung('Die Datei wurde woanders geändert – speichern legt deine Änderungen als Konfliktkopie daneben.');
-      else setVersion(info.version);
-    }
+    const v = info.version;
+    if (!v || v === basis.current || eigene.current.has(v) || speichertRef.current) return;
+    if (offen.length) meldung('Die Datei wurde woanders geändert – deine Striche werden als Konfliktkopie daneben gespeichert.');
+    else setVersion(v);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [info.version]);
 
-  useEffect(() => beiOffen(ops.length), [ops.length, beiOffen]);
+  useEffect(
+    () => beiStand({ zurueck: rueck.length > 0, vor: vor.length > 0, speichern: speichert ? 'speichert' : speicherFehler && offen.length ? 'fehler' : offen.length ? 'ungespeichert' : 'gespeichert' }),
+    [rueck.length, vor.length, speichert, speicherFehler, offen.length, beiStand],
+  );
 
   // Breite der Fläche
   useEffect(() => {
@@ -175,7 +241,43 @@ export const PdfReader = forwardRef<PdfSteuerung, Props>(function PdfReader({ in
     if (doc) beiSeite(aktuell, doc.numPages);
   }, [aktuell, doc, beiSeite]);
 
-  const opHinzu = useCallback((o: ReaderOp) => setOps((l) => [...l, o]), []);
+  const opHinzu = useCallback((o: ReaderOp) => {
+    if (o.art === 'drehen' || o.art === 'loeschen' || o.art === 'reihenfolge' || o.art === 'entfernen') return;
+    const e: Eintrag = { id: neueId(), op: o };
+    setEintraege((l) => [...l, e]);
+    setRueck((r) => [...r, { art: 'hinzu', e }]);
+    setVor([]);
+  }, []);
+
+  /** Radierer: Einträge wegnehmen (ein Schritt je Eintrag) */
+  const wegnehmen = useCallback((ids: string[]) => {
+    if (!ids.length) return;
+    setEintraege((l) => {
+      const weg = l.filter((e) => ids.includes(e.id));
+      if (weg.length) setRueck((r) => [...r, ...weg.map((e) => ({ art: 'weg' as const, e }))]);
+      return l.filter((e) => !ids.includes(e.id));
+    });
+    setVor([]);
+  }, []);
+
+  const anwenden = (s: Schritt, umgekehrt: boolean) => {
+    const hinzu = (s.art === 'hinzu') !== umgekehrt;
+    setEintraege((l) => (hinzu ? (l.some((e) => e.id === s.e.id) ? l : [...l, s.e]) : l.filter((e) => e.id !== s.e.id)));
+  };
+  const rueckgaengig = useCallback(() => {
+    const s = rueck[rueck.length - 1];
+    if (!s) return;
+    anwenden(s, true);
+    setRueck((r) => r.slice(0, -1));
+    setVor((v) => [...v, s]);
+  }, [rueck]);
+  const wiederholen = useCallback(() => {
+    const s = vor[vor.length - 1];
+    if (!s) return;
+    anwenden(s, false);
+    setVor((v) => v.slice(0, -1));
+    setRueck((r) => [...r, s]);
+  }, [vor]);
 
   /** Rechtecke der aktuellen Textauswahl je Seite (PDF-Koordinaten) */
   const auswahlRechtecke = useCallback(() => {
@@ -268,39 +370,91 @@ export const PdfReader = forwardRef<PdfSteuerung, Props>(function PdfReader({ in
     [ausAuswahl, auswahlRechtecke, textAendern, info.aenderbar, info.pfad, ablegen, farbe, opHinzu],
   );
 
-  const speichern = useCallback(async () => {
-    if (!ops.length || speichert) return;
+  // E272: automatisch speichern – immer nur den Unterschied zum Stand auf dem Server
+  const zustand = useRef({ eintraege, server, offen });
+  zustand.current = { eintraege, server, offen };
+  const nochmal = useRef(false);
+  const speichern = useCallback(async (): Promise<boolean> => {
+    if (speichertRef.current) {
+      nochmal.current = true;
+      return false;
+    }
+    const { server: auf, offen: alle } = zustand.current;
+    if (!alle.length) return true;
+    const teil = alle.slice(0, 500);
+    const ops = teil.map((a) => a.op);
+    speichertRef.current = true;
     setSpeichert(true);
+    let ok = false;
     try {
-      const r = await api<{ version: string; hinweise: string[]; konflikt?: string; archiv: string }>('/api/reader/aendern', { body: { pfad: info.pfad, basisVersion: version ?? undefined, operationen: ops } });
-      setOps([]);
-      if (r.konflikt) meldung(`Die Datei wurde inzwischen geändert – deine Fassung liegt als Konfliktkopie daneben: ${r.konflikt}`);
-      else {
-        meldung(`Gespeichert (${ops.length} ${ops.length === 1 ? 'Änderung' : 'Änderungen'}) – „Rückgängig“ im Rathaus.${r.hinweise.length ? ` Hinweis: ${r.hinweise.join(' ')}` : ''}`);
+      const r = await api<{ version: string; hinweise: string[]; konflikt?: string; archiv: string }>('/api/reader/aendern', { body: { pfad: info.pfad, basisVersion: basis.current ?? undefined, operationen: ops.slice(0, 500) } });
+      if (r.konflikt) {
+        meldung(`Die Datei wurde inzwischen geändert – deine Fassung liegt als Konfliktkopie daneben: ${r.konflikt}`);
+        // die Konfliktkopie hat alles – hier neu laden, damit nichts doppelt gespeichert wird
         setVersion(r.version);
+      } else {
+        eigene.current.add(r.version);
+        basis.current = r.version;
+        // neuer Server-Stand = alter + genau das Gesendete (was inzwischen dazukam, bleibt offen)
+        const neu = new Map(auf);
+        for (const a of teil) a.hinzu ? neu.set(a.e.id, a.e) : neu.delete(a.e.id);
+        setServer(neu);
+        if (alle.length > teil.length) nochmal.current = true;
+        if (r.hinweise.length) meldung(`Hinweis: ${r.hinweise.join(' ')}`);
       }
+      setSpeicherFehler(false);
+      ok = true;
       geaendert();
     } catch (e) {
-      meldung(e instanceof ApiFehler ? e.message : String(e));
+      setSpeicherFehler(true);
+      meldung(`Nicht gespeichert: ${e instanceof ApiFehler ? e.message : String(e)}`);
     } finally {
+      speichertRef.current = false;
       setSpeichert(false);
     }
-  }, [ops, speichert, info.pfad, version, meldung, geaendert]);
+    if (nochmal.current) {
+      nochmal.current = false;
+      queueMicrotask(() => void speichernRef.current());
+    }
+    return ok;
+  }, [info.pfad, meldung, geaendert]);
+  const speichernRef = useRef(speichern);
+  speichernRef.current = speichern;
 
-  /** Seitenänderungen sofort (die Seitenzahlen offener Anmerkungen würden sonst verrutschen) */
+  // 4 s nach der letzten Änderung – nie mitten im Strich, nicht nach einem Fehler (dann tippt Leif auf „erneut“)
+  useEffect(() => {
+    if (!offen.length || strichLaeuft || speicherFehler) return;
+    const t = window.setTimeout(() => void speichernRef.current(), AUTOSPEICHERN_MS);
+    return () => window.clearTimeout(t);
+  }, [offen, strichLaeuft, speicherFehler]);
+
+  // Tab versteckt → sofort; Reader verlassen → mit keepalive (die Seite ist dann schon weg)
+  useEffect(() => {
+    const f = () => document.visibilityState === 'hidden' && void speichernRef.current();
+    document.addEventListener('visibilitychange', f);
+    return () => {
+      document.removeEventListener('visibilitychange', f);
+      const ops = zustand.current.offen.slice(0, 500).map((a) => a.op);
+      if (ops.length && !speichertRef.current)
+        void fetch('/api/reader/aendern', { method: 'POST', keepalive: true, credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pfad: info.pfad, basisVersion: basis.current ?? undefined, operationen: ops }) }).catch(() => undefined);
+    };
+  }, [info.pfad]);
+
+  /** Seitenänderungen sofort – vorher die Striche speichern (ihre Seitenzahlen würden sonst verrutschen), danach neu laden */
   const seiteSofort = useCallback(
     async (op: ReaderOp) => {
-      if (ops.length) return meldung('Erst die offenen Änderungen speichern oder verwerfen.');
+      if (zustand.current.offen.length && !(await speichern())) return;
       try {
-        const r = await api<{ version: string; konflikt?: string }>('/api/reader/aendern', { body: { pfad: info.pfad, basisVersion: version ?? undefined, operationen: [op] } });
+        const r = await api<{ version: string; konflikt?: string }>('/api/reader/aendern', { body: { pfad: info.pfad, basisVersion: basis.current ?? undefined, operationen: [op] } });
         if (r.konflikt) meldung(`Konfliktkopie: ${r.konflikt}`);
-        else setVersion(r.version);
+        eigene.current.add(r.version);
+        setVersion(r.version);
         geaendert();
       } catch (e) {
         meldung(e instanceof ApiFehler ? e.message : String(e));
       }
     },
-    [ops.length, info.pfad, version, meldung, geaendert],
+    [speichern, info.pfad, meldung, geaendert],
   );
 
   const suchen = useCallback(async () => {
@@ -331,18 +485,43 @@ export const PdfReader = forwardRef<PdfSteuerung, Props>(function PdfReader({ in
       zuSeite,
       blaettern: (d) => zuSeite(Math.max(1, Math.min(doc?.numPages ?? 1, aktuell + d))),
       sucheFokus: () => suchFeld.current?.focus(),
-      speichern: () => void speichern(),
+      speichern: () => {
+        setSpeicherFehler(false);
+        void speichern();
+      },
+      rueckgaengig,
+      wiederholen,
     }),
-    [skala, zuSeite, speichern, doc, aktuell],
+    [skala, zuSeite, speichern, doc, aktuell, rueckgaengig, wiederholen],
   );
 
-  // Verlassen mit offenen Änderungen
+  // Verlassen mit Ungespeichertem (Browser schließen – innerhalb der App speichert das Aufräumen oben mit keepalive)
   useEffect(() => {
-    if (!ops.length) return;
+    if (!offen.length) return;
     const warnen = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener('beforeunload', warnen);
     return () => window.removeEventListener('beforeunload', warnen);
-  }, [ops.length]);
+  }, [offen.length]);
+
+  // E272: Safari scrollt sonst mit dem Pencil (oder startet Scribble) – Berührungen des Stifts und, solange er schreibt,
+  // auch die des Handballens werden hier abgefangen; Finger allein scrollen und zoomen wie gewohnt
+  const werkzeugRef = useRef(werkzeug);
+  werkzeugRef.current = werkzeug;
+  useEffect(() => {
+    const f = flaeche.current;
+    if (!f) return;
+    const bremsen = (e: TouchEvent) => {
+      const w = werkzeugRef.current;
+      const stylus = [...e.touches].some((t) => (t as Touch & { touchType?: string }).touchType === 'stylus');
+      if (stiftAktiv.current || (stylus && (w === 'stift' || w === 'radierer'))) e.preventDefault();
+    };
+    f.addEventListener('touchstart', bremsen, { passive: false });
+    f.addEventListener('touchmove', bremsen, { passive: false });
+    return () => {
+      f.removeEventListener('touchstart', bremsen);
+      f.removeEventListener('touchmove', bremsen);
+    };
+  }, [doc]);
 
   if (fehler) return <p className="fehler">PDF konnte nicht angezeigt werden: {fehler}</p>;
   const n = doc?.numPages ?? 0;
@@ -429,7 +608,7 @@ export const PdfReader = forwardRef<PdfSteuerung, Props>(function PdfReader({ in
             ))}
           </nav>
         )}
-        <div className={`reader-flaeche werkzeug-${werkzeug}`} ref={flaeche} data-testid="reader-flaeche">
+        <div className={`reader-flaeche werkzeug-${werkzeug}${fingerSchreibt ? ' finger-schreibt' : ''}`} ref={flaeche} data-testid="reader-flaeche">
           {!doc && <p className="leise">Lade PDF …</p>}
           {doc &&
             groesse &&
@@ -442,48 +621,22 @@ export const PdfReader = forwardRef<PdfSteuerung, Props>(function PdfReader({ in
                 skala={skala}
                 platzhalter={groesse}
                 viewports={viewports.current}
-                ops={ops}
+                eintraege={eintraege}
                 werkzeug={werkzeug}
-                farbe={farbe}
+                stiftFarbe={stiftFarbe}
+                stiftBreite={stiftBreite}
+                fingerSchreibt={fingerSchreibt}
                 opHinzu={opHinzu}
+                wegnehmen={wegnehmen}
+                strich={(an) => {
+                  stiftAktiv.current = an;
+                  setStrichLaeuft(an);
+                }}
                 notizFragen={(ok) => setDialog({ titel: 'Notiz', start: '', ok: (t) => (setDialog(null), t.trim() && ok(t)) })}
               />
             ))}
         </div>
-        {(ops.length > 0 || leisteRechts) && (
-          <aside className="reader-rechts">
-            {ops.length > 0 && (
-              <div className="reader-offen karte" data-testid="reader-offen">
-                <strong>
-                  {ops.length} offene {ops.length === 1 ? 'Änderung' : 'Änderungen'}
-                </strong>
-                <ul>
-                  {ops.map((o, i) => (
-                    <li key={i}>
-                      <button type="button" className="klein" onClick={() => 'seite' in o && o.seite && zuSeite(o.seite)}>
-                        {OP_NAME[o.art]}
-                        {'seite' in o && o.seite ? ` · S. ${o.seite}` : ''}
-                        {o.art === 'text_ersetzen' ? ` · „${o.neu.slice(0, 30)}“` : ''}
-                      </button>
-                      <button type="button" className="klein" aria-label="Diese Änderung verwerfen" onClick={() => setOps((l) => l.filter((_, j) => j !== i))}>
-                        ×
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-                <div className="knopfreihe">
-                  <button type="button" className="klein" onClick={() => setOps([])}>
-                    Alle verwerfen
-                  </button>
-                  <button type="button" className="klein haupt" onClick={() => void speichern()} disabled={speichert} data-testid="reader-speichern">
-                    {speichert ? 'Speichere …' : 'Speichern'}
-                  </button>
-                </div>
-              </div>
-            )}
-            {leisteRechts}
-          </aside>
-        )}
+        {leisteRechts && <aside className="reader-rechts">{leisteRechts}</aside>}
       </div>
       <AuswahlLeiste auswahl={auswahl} aktionen={aktionen} schliessen={auswahlWeg} />
       {dialog && <EingabeDialog titel={dialog.titel} hinweis={dialog.hinweis} start={dialog.start} ok={dialog.ok} abbrechen={() => setDialog(null)} />}
@@ -497,7 +650,7 @@ function tauschen(n: number, a: number, b: number) {
   return l;
 }
 
-/** eine Seite: Canvas + Textebene + Überlagerung (offene Änderungen, Stift, Notiz); erst gezeichnet, wenn sie in die Nähe kommt */
+/** eine Seite: Canvas + Textebene + Überlagerung (Einträge, Stift, Radierer, Notiz); erst gezeichnet, wenn sie in die Nähe kommt */
 function PdfSeite({
   doc,
   nr,
@@ -505,10 +658,14 @@ function PdfSeite({
   platzhalter,
   mini,
   viewports,
-  ops,
+  eintraege,
   werkzeug,
-  farbe,
+  stiftFarbe = '#1c1c1e',
+  stiftBreite = 2,
+  fingerSchreibt,
   opHinzu,
+  wegnehmen,
+  strich: strichMelden,
   notizFragen,
 }: {
   doc: pdfjs.PDFDocumentProxy;
@@ -517,10 +674,14 @@ function PdfSeite({
   platzhalter: { w: number; h: number };
   mini?: boolean;
   viewports?: Map<number, pdfjs.PageViewport>;
-  ops?: ReaderOp[];
+  eintraege?: Eintrag[];
   werkzeug?: Werkzeug;
-  farbe?: string;
+  stiftFarbe?: string;
+  stiftBreite?: number;
+  fingerSchreibt?: boolean;
   opHinzu?: (o: ReaderOp) => void;
+  wegnehmen?: (ids: string[]) => void;
+  strich?: (an: boolean) => void;
   notizFragen?: (ok: (t: string) => void) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -528,7 +689,11 @@ function PdfSeite({
   const textEbene = useRef<HTMLDivElement>(null);
   const [nah, setNah] = useState(false);
   const [vp, setVp] = useState<pdfjs.PageViewport | null>(null);
-  const [strich, setStrich] = useState<Punkt[] | null>(null);
+  // E272: der laufende Strich lebt in Refs und wird direkt ins <path> geschrieben (kein React-Durchlauf je Bewegung)
+  const strichPunkte = useRef<Punkt[] | null>(null);
+  const strichZeiger = useRef<number | null>(null);
+  const strichPfad = useRef<SVGPathElement>(null);
+  const tipp = useRef<{ x: number; y: number; t: number; id: number } | null>(null);
 
   useEffect(() => {
     const el = box.current;
@@ -571,14 +736,56 @@ function PdfSeite({
 
   const w = vp?.width ?? platzhalter.w * skala;
   const h = vp?.height ?? platzhalter.h * skala;
-  const meine = (ops ?? []).filter((o) => 'seite' in o && o.seite === nr);
-  const punktAus = (e: React.PointerEvent): Punkt | null => {
+  const meine = (eintraege ?? []).filter((e) => 'seite' in e.op && e.op.seite === nr);
+  const punktAus = (e: { clientX: number; clientY: number }): Punkt | null => {
     if (!vp || !box.current) return null;
     const b = box.current.getBoundingClientRect();
     return [e.clientX - b.left, e.clientY - b.top];
   };
   const zuPdf = (p: Punkt): Punkt => vp!.convertToPdfPoint(p[0], p[1]) as Punkt;
   const zuVp = (p: Punkt): Punkt => vp!.convertToViewportPoint(p[0], p[1]) as Punkt;
+  /** wer zeichnen/radieren darf: Pencil und Maus immer, der Finger nur mit „Finger schreibt“ */
+  const darf = (e: React.PointerEvent) => e.pointerType === 'pen' || e.pointerType === 'mouse' || (e.pointerType === 'touch' && !!fingerSchreibt);
+  const stiftWerkzeug = werkzeug === 'stift' || werkzeug === 'radierer';
+
+  const radieren = (p: Punkt) => {
+    const r = Math.max(10, stiftBreite * skala * 2);
+    const ids: string[] = [];
+    for (const e of meine) {
+      const o = e.op;
+      if (o.art === 'freihand') {
+        if (o.pfade.some((pf) => naheAmPfad(pf.map(zuVp), p, r + (o.breite ?? 2) * skala))) ids.push(e.id);
+      } else if (o.art === 'notiz') {
+        const [x, y] = zuVp(o.punkt);
+        if (Math.hypot(x + 9 - p[0], y - 9 - p[1]) < r + 10) ids.push(e.id);
+      } else if (o.art === 'markieren' || o.art === 'unterstreichen' || o.art === 'durchstreichen') {
+        if (o.rechtecke.some((q) => {
+          const b = inViewport(vp!, q);
+          return p[0] >= b.x - r / 2 && p[0] <= b.x + b.w + r / 2 && p[1] >= b.y - r / 2 && p[1] <= b.y + b.h + r / 2;
+        }))
+          ids.push(e.id);
+      }
+    }
+    if (ids.length) wegnehmen?.(ids);
+  };
+
+  const zeichneLaufend = () => {
+    const pf = strichPfad.current;
+    if (pf) pf.setAttribute('d', glatterPfad(strichPunkte.current ?? []));
+  };
+  const strichEnde = (behalten: boolean) => {
+    const pts = strichPunkte.current;
+    strichPunkte.current = null;
+    strichZeiger.current = null;
+    zeichneLaufend();
+    strichMelden?.(false);
+    if (behalten && pts && pts.length >= 2) opHinzu?.({ art: 'freihand', seite: nr, pfade: [ausduennen(pts, 5000).map(zuPdf)], farbe: stiftFarbe, breite: stiftBreite });
+    // ein Tippen mit dem Stift = ein Punkt
+    else if (behalten && pts && pts.length === 1) {
+      const [x, y] = pts[0]!;
+      opHinzu?.({ art: 'freihand', seite: nr, pfade: [[zuPdf([x, y]), zuPdf([x + 0.6, y + 0.6])]], farbe: stiftFarbe, breite: stiftBreite });
+    }
+  };
 
   return (
     <div
@@ -594,51 +801,138 @@ function PdfSeite({
           className="reader-ueberlagerung"
           width={w}
           height={h}
-          style={{ pointerEvents: werkzeug === 'stift' || werkzeug === 'notiz' ? 'auto' : 'none' }}
+          style={{ pointerEvents: stiftWerkzeug || werkzeug === 'notiz' ? 'auto' : 'none' }}
           onPointerDown={(e) => {
             const p = punktAus(e);
             if (!p) return;
-            if (werkzeug === 'stift') {
-              (e.target as Element).setPointerCapture?.(e.pointerId);
-              setStrich([p]);
-            } else if (werkzeug === 'notiz') notizFragen?.((t) => opHinzu?.({ art: 'notiz', seite: nr, punkt: zuPdf(p), text: t }));
+            if (stiftWerkzeug) {
+              // Finger ohne „Finger schreibt“: nichts tun – die Fläche scrollt (touch-action) und zoomt
+              if (!darf(e) || strichZeiger.current !== null) return;
+              e.preventDefault();
+              try {
+                (e.currentTarget as Element).setPointerCapture(e.pointerId);
+              } catch {
+                /* Zeiger schon weg (oder nachgestellt im Test) */
+              }
+              strichZeiger.current = e.pointerId;
+              strichMelden?.(true);
+              if (werkzeug === 'radierer') {
+                strichPunkte.current = null;
+                radieren(p);
+              } else {
+                strichPunkte.current = [p];
+                zeichneLaufend();
+              }
+            } else if (werkzeug === 'notiz') tipp.current = { x: e.clientX, y: e.clientY, t: e.timeStamp, id: e.pointerId };
           }}
           onPointerMove={(e) => {
-            if (!strich) return;
-            const p = punktAus(e);
-            if (p) setStrich((s) => (s ? [...s, p] : s));
+            if (strichZeiger.current !== e.pointerId) return;
+            // Pencil liefert bis zu 240 Punkte/s – die zusammengefassten Zwischenpunkte machen den Strich glatt
+            const alle = (e.nativeEvent.getCoalescedEvents?.() ?? []) as PointerEvent[];
+            const punkte = (alle.length ? alle : [e.nativeEvent]).map((x) => punktAus(x)).filter((x): x is Punkt => !!x);
+            if (werkzeug === 'radierer') {
+              for (const p of punkte) radieren(p);
+              return;
+            }
+            const l = strichPunkte.current;
+            if (!l) return;
+            for (const p of punkte) {
+              const letzter = l[l.length - 1]!;
+              if (Math.abs(p[0] - letzter[0]) + Math.abs(p[1] - letzter[1]) >= 0.4) l.push(p);
+            }
+            zeichneLaufend();
           }}
-          onPointerUp={() => {
-            if (strich && strich.length >= 2) opHinzu?.({ art: 'freihand', seite: nr, pfade: [strich.slice(0, 5000).map(zuPdf)], farbe, breite: 2 });
-            setStrich(null);
+          onPointerUp={(e) => {
+            if (strichZeiger.current === e.pointerId) {
+              if (werkzeug === 'radierer') {
+                strichZeiger.current = null;
+                strichMelden?.(false);
+              } else strichEnde(true);
+              return;
+            }
+            const t = tipp.current;
+            tipp.current = null;
+            if (werkzeug !== 'notiz' || !t || t.id !== e.pointerId || Math.hypot(e.clientX - t.x, e.clientY - t.y) > 8 || e.timeStamp - t.t > 600) return;
+            const p = punktAus(e);
+            if (p) notizFragen?.((txt) => opHinzu?.({ art: 'notiz', seite: nr, punkt: zuPdf(p), text: txt }));
+          }}
+          onPointerCancel={(e) => {
+            tipp.current = null;
+            if (strichZeiger.current !== e.pointerId) return;
+            // Safari bricht ab, wenn es doch scrollt – was bis dahin geschrieben war, bleibt
+            if (werkzeug === 'radierer') {
+              strichZeiger.current = null;
+              strichMelden?.(false);
+            } else strichEnde(true);
           }}
         >
-          {meine.map((o, i) => {
+          {meine.map(({ id, op: o }) => {
             if (o.art === 'markieren' || o.art === 'unterstreichen' || o.art === 'durchstreichen')
               return o.rechtecke.map((r, j) => {
                 const q = inViewport(vp, r);
-                if (o.art === 'markieren') return <rect key={`${i}-${j}`} x={q.x} y={q.y} width={q.w} height={q.h} fill={o.farbe ?? '#ffd400'} opacity={0.4} />;
+                if (o.art === 'markieren') return <rect key={`${id}-${j}`} x={q.x} y={q.y} width={q.w} height={q.h} fill={o.farbe ?? '#ffd400'} opacity={0.4} />;
                 const y = o.art === 'unterstreichen' ? q.y + q.h - 1 : q.y + q.h / 2;
-                return <line key={`${i}-${j}`} x1={q.x} x2={q.x + q.w} y1={y} y2={y} stroke={o.farbe ?? (o.art === 'durchstreichen' ? '#e0281e' : '#1e5ae0')} strokeWidth={1.5} />;
+                return <line key={`${id}-${j}`} x1={q.x} x2={q.x + q.w} y1={y} y2={y} stroke={o.farbe ?? (o.art === 'durchstreichen' ? '#e0281e' : '#1e5ae0')} strokeWidth={1.5} />;
               });
             if (o.art === 'notiz') {
               const [x, y] = zuVp(o.punkt);
               return (
-                <text key={i} x={x} y={y} fontSize={18}>
+                <text key={id} x={x} y={y} fontSize={18}>
                   📝
                 </text>
               );
             }
-            if (o.art === 'freihand') return o.pfade.map((p, j) => <polyline key={`${i}-${j}`} points={p.map(zuVp).map((x) => x.join(',')).join(' ')} fill="none" stroke={o.farbe ?? '#e0281e'} strokeWidth={(o.breite ?? 2) * skala} strokeLinecap="round" strokeLinejoin="round" />);
+            if (o.art === 'freihand')
+              return o.pfade.map((p, j) => (
+                <path key={`${id}-${j}`} className="reader-strich" d={glatterPfad(p.map(zuVp))} fill="none" stroke={o.farbe ?? '#e0281e'} strokeWidth={(o.breite ?? 2) * skala} strokeLinecap="round" strokeLinejoin="round" />
+              ));
             if (o.art === 'text_ersetzen' && o.rechteck) {
               const q = inViewport(vp, o.rechteck);
-              return <rect key={i} x={q.x} y={q.y} width={q.w} height={q.h} fill="none" stroke="#1e5ae0" strokeDasharray="4 3" />;
+              return <rect key={id} x={q.x} y={q.y} width={q.w} height={q.h} fill="none" stroke="#1e5ae0" strokeDasharray="4 3" />;
             }
             return null;
           })}
-          {strich && <polyline points={strich.map((p) => p.join(',')).join(' ')} fill="none" stroke={farbe} strokeWidth={2 * skala} strokeLinecap="round" />}
+          <path ref={strichPfad} className="reader-strich-laufend" d="" fill="none" stroke={stiftFarbe} strokeWidth={stiftBreite * skala} strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       )}
     </div>
   );
+}
+
+/** Strich glätten: quadratische Kurven durch die Mittelpunkte (wie GoodNotes – ohne Ecken bei schnellen Bewegungen) */
+function glatterPfad(p: Punkt[]): string {
+  if (!p.length) return '';
+  const f = (n: number) => Math.round(n * 10) / 10;
+  if (p.length < 3) return `M${f(p[0]![0])} ${f(p[0]![1])}` + p.slice(1).map((q) => ` L${f(q[0])} ${f(q[1])}`).join('') + (p.length === 1 ? ` l0.01 0` : '');
+  let d = `M${f(p[0]![0])} ${f(p[0]![1])}`;
+  for (let i = 1; i < p.length - 1; i++) {
+    const [x, y] = p[i]!;
+    const [nx, ny] = p[i + 1]!;
+    d += ` Q${f(x)} ${f(y)} ${f((x + nx) / 2)} ${f((y + ny) / 2)}`;
+  }
+  const l = p[p.length - 1]!;
+  return `${d} L${f(l[0])} ${f(l[1])}`;
+}
+
+/** höchstens n Punkte (jeder k-te, Endpunkt bleibt) */
+function ausduennen(p: Punkt[], n: number): Punkt[] {
+  if (p.length <= n) return p;
+  const k = Math.ceil(p.length / n);
+  const aus = p.filter((_, i) => i % k === 0);
+  if (aus[aus.length - 1] !== p[p.length - 1]) aus.push(p[p.length - 1]!);
+  return aus.slice(0, n);
+}
+
+/** liegt q näher als r an einer Strecke des Pfads? */
+export function naheAmPfad(pf: Punkt[], q: Punkt, r: number): boolean {
+  for (let i = 0; i < pf.length; i++) {
+    const a = pf[i]!;
+    const b = pf[i + 1] ?? a;
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const l2 = dx * dx + dy * dy;
+    const t = l2 ? Math.max(0, Math.min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / l2)) : 0;
+    if (Math.hypot(a[0] + t * dx - q[0], a[1] + t * dy - q[1]) <= r) return true;
+  }
+  return false;
 }

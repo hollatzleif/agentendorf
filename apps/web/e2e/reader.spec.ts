@@ -74,7 +74,9 @@ test('Reader: PDF auswählen, markieren, Text ändern, speichern; Suche, Seite, 
   const leiste = page.getByTestId('auswahl-leiste');
   await expect(leiste).toBeVisible();
   await leiste.locator('[data-aktion="markieren"]').click();
-  await expect(reader.getByTestId('reader-offen')).toContainText('1 offene Änderung');
+  // E272: keine Karte mehr – nur der Hinweis „ungespeichert“ oben, gespeichert wird von selbst
+  await expect(reader.getByTestId('reader-offen')).toHaveCount(0);
+  await expect(reader.getByTestId('reader-speicherstand')).toHaveText('•');
   await expect(reader.locator('.reader-seite[data-seite="1"] .reader-ueberlagerung rect')).toHaveCount(1);
 
   // Text ändern
@@ -83,11 +85,8 @@ test('Reader: PDF auswählen, markieren, Text ändern, speichern; Suche, Seite, 
   const dialog = page.getByRole('dialog', { name: 'Text ändern' });
   await dialog.locator('textarea').fill('Abgabe am Dienstag um 14 Uhr.');
   await dialog.getByRole('button', { name: 'OK' }).click();
-  await expect(reader.getByTestId('reader-offen')).toContainText('2 offene Änderungen');
-  await expect(reader.locator('.reader-name')).toContainText('2 offen');
-
-  await reader.getByTestId('reader-speichern').click();
-  await expect(page.getByRole('status').filter({ hasText: 'Gespeichert (2 Änderungen)' })).toBeVisible();
+  // beides geht in EINEM automatischen Speichern (4 s Ruhe)
+  await expect(reader.getByTestId('reader-speicherstand')).toHaveText('✓ Gespeichert', { timeout: 15_000 });
   expect(gesendet).toHaveLength(1);
   const ops = (gesendet[0] as { operationen: { art: string; seite?: number; rechtecke?: number[][]; alt?: string; neu?: string; rechteck?: number[] }[]; basisVersion: string }).operationen;
   expect(ops.map((o) => o.art)).toEqual(['markieren', 'text_ersetzen']);
@@ -100,7 +99,9 @@ test('Reader: PDF auswählen, markieren, Text ändern, speichern; Suche, Seite, 
   expect(y1).toBeLessThan(790);
   expect(x1).toBeGreaterThan(x0);
   expect(ops[1]).toMatchObject({ art: 'text_ersetzen', seite: 1, alt: 'Abgabe am Montag um 12 Uhr.', neu: 'Abgabe am Dienstag um 14 Uhr.' });
-  await expect(reader.getByTestId('reader-offen')).toHaveCount(0);
+  expect((ops[0] as { id?: string }).id).toMatch(/^[A-Za-z0-9_-]+$/);
+  // gespeicherte Anmerkungen bleiben sichtbar – kein Neuladen
+  await expect(reader.locator('.reader-seite[data-seite="1"] .reader-ueberlagerung rect')).toHaveCount(2);
 
   // Suche findet Seite 2
   await reader.getByLabel('Im PDF suchen').fill('Integral');
@@ -127,6 +128,113 @@ test('Reader: PDF auswählen, markieren, Text ändern, speichern; Suche, Seite, 
   // kein Überlauf am Handy
   const breit = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(breit).toBeLessThanOrEqual(1);
+});
+
+/** E272: Zeiger nachstellen – Pencil (pen), Finger (touch) oder Maus über die Überlagerung einer Seite */
+async function ziehen(page: Page, art: 'pen' | 'touch' | 'mouse', von: [number, number], bis: [number, number], seite = 1) {
+  await page.evaluate(
+    ([art, von, bis, seite]) => {
+      const svg = document.querySelector(`.reader-seite[data-seite="${seite}"] .reader-ueberlagerung`)!;
+      const b = svg.getBoundingClientRect();
+      const ev = (typ: string, x: number, y: number) =>
+        svg.dispatchEvent(new PointerEvent(typ, { pointerType: art as string, pointerId: art === 'mouse' ? 1 : 7, isPrimary: true, clientX: b.left + x, clientY: b.top + y, bubbles: true, cancelable: true, buttons: typ === 'pointerup' ? 0 : 1 }));
+      ev('pointerdown', von[0], von[1]);
+      for (let i = 1; i <= 10; i++) ev('pointermove', von[0] + ((bis[0] - von[0]) * i) / 10, von[1] + ((bis[1] - von[1]) * i) / 10);
+      ev('pointerup', bis[0], bis[1]);
+    },
+    [art, von, bis, seite] as const,
+  );
+}
+
+test('Reader mit Stift (E272): Pencil schreibt, Finger nicht; ↶/↷, Radierer, automatisch gespeichert ohne Neuladen', async ({ page }, info) => {
+  test.setTimeout(90_000);
+  await anmelden(page);
+  const origin = new URL(page.url()).origin;
+  const ordner = `E272-${info.project.name}`;
+  const r = await page.request.post(`/api/vault/hochladen?ordner=${encodeURIComponent(ordner)}`, {
+    headers: { origin },
+    multipart: { datei: { name: 'Notizen.pdf', mimeType: 'application/pdf', buffer: pdf([['Seite eins'], ['Seite zwei'], ['Seite drei']]) } },
+  });
+  expect(r.ok(), await r.text()).toBe(true);
+  const pfad = `${ordner}/Notizen.pdf`;
+  await page.route('**/api/reader/info?*', async (route) => {
+    const echt = await route.fetch();
+    await route.fulfill({ response: echt, json: { ...(await echt.json()), aenderbar: true, rechenraum: true } });
+  });
+  const gesendet: { basisVersion: string; operationen: { art: string; id?: string; seite?: number; farbe?: string; breite?: number; pfade?: number[][][] }[] }[] = [];
+  let n = 0;
+  await page.route('**/api/reader/aendern', async (route) => {
+    const b = route.request().postDataJSON();
+    gesendet.push(b);
+    await route.fulfill({ json: { pfad, version: `v${++n}`, archiv: 'x', hinweise: [] } });
+  });
+  let pdfAbrufe = 0;
+  page.on('request', (q) => q.url().includes('/api/vault/roh') && q.url().includes('Notizen.pdf') && pdfAbrufe++);
+
+  await page.goto(`/lesen?pfad=${encodeURIComponent(pfad)}`);
+  const reader = page.getByTestId('reader');
+  await expect(reader.locator('.reader-seite[data-seite="1"] .reader-ueberlagerung')).toBeAttached({ timeout: 20_000 });
+  const striche = reader.locator('.reader-seite[data-seite="1"] .reader-strich');
+  await reader.getByRole('button', { name: 'Stift (P)' }).click();
+  await reader.getByRole('button', { name: 'Stiftfarbe #1e5ae0' }).click();
+  await reader.getByRole('button', { name: 'Strich dick' }).click();
+
+  // Finger schreibt nicht (er verschiebt) – Pencil schon; keine Karte, nichts deckt die Seite zu
+  await ziehen(page, 'touch', [60, 60], [200, 120]);
+  await expect(striche).toHaveCount(0);
+  await ziehen(page, 'pen', [60, 60], [200, 120]);
+  await expect(striche).toHaveCount(1);
+  await expect(reader.getByTestId('reader-offen')).toHaveCount(0);
+  await expect(reader.locator('.reader-rechts')).toHaveCount(0);
+  await ziehen(page, 'pen', [60, 200], [220, 260]);
+  await expect(striche).toHaveCount(2);
+
+  // ↶ ↷ (Knopf und Tastenkürzel)
+  await reader.getByTestId('reader-rueckgaengig').click();
+  await expect(striche).toHaveCount(1);
+  await reader.getByTestId('reader-wiederholen').click();
+  await expect(striche).toHaveCount(2);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(striche).toHaveCount(1);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(striche).toHaveCount(2);
+
+  // nach 4 s Ruhe genau ein Speichern mit beiden Strichen – ohne die Seite neu zu laden
+  const vorher = pdfAbrufe;
+  await expect(reader.getByTestId('reader-speicherstand')).toHaveText('✓ Gespeichert', { timeout: 15_000 });
+  expect(gesendet).toHaveLength(1);
+  const ops = gesendet[0]!.operationen;
+  expect(ops.map((o) => o.art)).toEqual(['freihand', 'freihand']);
+  expect(ops[0]).toMatchObject({ seite: 1, farbe: '#1e5ae0', breite: 4 });
+  expect(ops[0]!.id).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
+  // PDF-Koordinaten (Ursprung unten links): der Strich liegt im oberen Teil der Seite
+  expect(ops[0]!.pfade![0]![0]![1]).toBeGreaterThan(600);
+  await page.waitForTimeout(500);
+  expect(pdfAbrufe).toBe(vorher);
+  await expect(striche).toHaveCount(2);
+
+  // ↶ nach dem Speichern → „entfernen“ mit derselben Kennung, auf die neue Version
+  await reader.getByTestId('reader-rueckgaengig').click();
+  await expect(striche).toHaveCount(1);
+  await expect.poll(() => gesendet.length, { timeout: 15_000 }).toBe(2);
+  expect(gesendet[1]).toMatchObject({ basisVersion: 'v1', operationen: [{ art: 'entfernen', seite: 1, id: ops[1]!.id }] });
+
+  // Radierer wischt den verbliebenen Strich weg (Maus wie am Desktop)
+  await reader.getByRole('button', { name: 'Radierer (R)' }).click();
+  await ziehen(page, 'mouse', [100, 70], [110, 110]);
+  await expect(striche).toHaveCount(0);
+  await expect.poll(() => gesendet.length, { timeout: 15_000 }).toBe(3);
+  expect(gesendet[2]!.operationen).toEqual([{ art: 'entfernen', seite: 1, id: ops[0]!.id }]);
+
+  // „Finger schreibt“ (nur auf Touch-Geräten sichtbar) lässt auch den Finger schreiben
+  await reader.getByRole('button', { name: 'Stift (P)' }).click();
+  const finger = reader.getByRole('button', { name: /Finger schreibt/ });
+  if (info.project.name === 'handy') {
+    await finger.click();
+    await ziehen(page, 'touch', [60, 300], [200, 340]);
+    await expect(striche).toHaveCount(1);
+    await finger.click();
+  } else await expect(finger).toHaveCount(0);
 });
 
 test('Reader: Markdown mit Auswahl-Leiste; Bibliothekar-Anfrage geht los', async ({ page }, info) => {

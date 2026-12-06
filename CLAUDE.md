@@ -90,7 +90,10 @@ apps/server     Node + Fastify + SQLite (better-sqlite3). Einstieg: src/start.ts
   src/ablage.ts   E258 Zwischenablage: dorf_stand 'zwischenablage' (≤ 50, Live), Datei/Ordner/Chat (gespiegelt)/Text; pfadePruefen –
                   Anhängen bleibt ein Vault-Pfad (JSON anhaenge an Chat-Nachricht, Aktion starten, Schreibtisch)
   src/reader.ts   E259 Reader: /api/reader/info|aendern, dokumentAendern (PDF/Word → Rechenraum dorfwerk.py pdf_aendern/docx_aendern mit
-                  PyMuPDF/python-docx; Text direkt), Archiv <Gebäude>/archiv/aenderungen/, basisVersion, Rückgängig datei_ersetzt
+                  PyMuPDF/python-docx; Text direkt), Archiv <Gebäude>/archiv/aenderungen/, basisVersion, Rückgängig datei_ersetzt;
+                  E272: Anmerkungen mit `id` (PDF-Schlüssel NM), Op `entfernen`; Leifs Speichern derselben Datei binnen 15 min
+                  (BUENDEL_MS) = ein Archiv + ein Rückgängig-Eintrag (rueckgaengig.nachziehen). App: Stift nur Pencil/Maus (Finger
+                  verschiebt, Schalter „Finger schreibt“), Verlauf ↶/↷ + Radierer, automatisch speichern ohne Neuladen (PdfReader.tsx)
   src/bibliothekar.ts E260: Sortieren nur bei Neuem (sortierenVorStart als Automatik-vorStart), Zeile für die Morgenzeitung; Werkzeuge
                   stelle_aendern (nur Bibliothekar-Chat, nur seine Datei) und bibliothek_verschieben (Sperrliste VOM_CODE_VERWALTET in
                   leine.ts, ≤ 20/Lauf, Links nachziehen über vault/links.ts, Protokoll Bibliothek/sortieren/) in werkzeuge.ts
@@ -360,6 +363,7 @@ Lokal: `COOKIE_SICHER=false` setzen, wenn ohne HTTPS getestet wird (Dev-Server �
 - [x] E213 (22.11.): Handschrift kann Mathe – Formeln ($…$ oder schlicht), Rechenwege am „=“ ausgerichtet, Brüche/Wurzeln/∑∫, Markdown-Tabellen mit Handgitter (handformel.py + Hershey); „=“ wird nicht mehr zu „-“
 - [x] E214 (22.11.): Handschrift realistischer – gerade Linien wie GoodNotes (Tabellen, Bruchstriche), ruhigere Formeln, gleichmäßiger Stift, Logik-Zeichen (∧ ∨ ¬ ↔ ⊢ ⊨ ⊤ ⊥ □), Wahrheitstafeln mittig
 - [x] E215 (22.11.): Handschrift `stil: einheitlich` (Standard) – EINE Hand für Text, Formeln und Tabellen (Schreiber-Profil je Dokument, jedes Zeichen einmalig verformt, Wortgrundlinien, Unterschneiden); `stil: ki` = KI-Modell für freien Fließtext
+- [x] E272 (06.12.): Reader mit dem Apple Pencil wie GoodNotes – Pencil schreibt, Finger verschiebt/zoomt, Handballen ignoriert, ↶/↷ statt Karte nach jedem Strich, Radierer, Strichstärken, automatisch speichern (gebündelt: ein Archiv/Rückgängig je 15 min) – Rechenraum-Image kommt mit dem Deploy, Abnahme am iPad steht aus
 - [x] E271 (04.12.): Cardputer 1.4.0 – Mikrofon-Test mit Messwerten (Sprache/Ruhe/Abstand in dB, Übersteuerung, Codec-Rückmeldung); Server gibt whisper Deutsch vor (`GERAET_SPRACHE`), Knacks-fester Pegel, erfundene Sätze verworfen; FluidVoice geprüft (nur das Modell Parakeet v3 käme für den Server in Frage, eigene Etappe) – nie am Gerät gelaufen
 - [x] E270 (04.12.): Dorf-Stile – 13 neue Welten (Mittelalter, Neonstadt, Raumstation, Planeten, Western, Piraten, Rom, Japan, Ägypten, Atlantis, Märchen, Wikinger, Steampunk) + Klassisch überarbeitet; alles detailreicher und lebendig (bewegte Teile, Figuren mit Kopf-Gelenk, Bewohner); Umschalter in Einstellungen und 🎭 im Dorf – Abnahme an Leifs Geräten (Leistung am Handy) steht aus
 - [x] E269 (04.12.): Plakette „Letzte Chats“ verschwindet beim Öffnen (chatDetail liefert ungelesen), Schreibtisch nach letzter Nachricht sortiert

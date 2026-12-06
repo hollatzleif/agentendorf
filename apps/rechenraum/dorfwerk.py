@@ -885,6 +885,14 @@ def _text_ersetzen(doc, op, hinweise):
     raise Fehler("Der neue Text ist zu lang für die Stelle – kürzer fassen oder in kleineren Teilen ändern.")
 
 
+def _kennung(doc, annot, op):
+    """E272: Kennung aus dem Reader als NM der Anmerkung – damit Rückgängig/Radierer sie später wiederfinden"""
+    k = op.get("id")
+    if isinstance(k, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", k):
+        import pymupdf
+        doc.xref_set_key(annot.xref, "NM", pymupdf.get_pdf_str(k))
+
+
 def pdf_aendern(a):
     if not hat_modul("pymupdf"):
         raise Fehler("PyMuPDF fehlt im Rechenraum – PDFs lassen sich hier nur lesen.")
@@ -921,11 +929,13 @@ def pdf_aendern(a):
             if op.get("notiz"):
                 annot.set_info(content=str(op["notiz"])[:4000], title="Leif")
             annot.update()
+            _kennung(doc, annot, op)
         elif art == "notiz":
             page = _seite(doc, op.get("seite"))
             annot = page.add_text_annot(_punkt(page, op["punkt"]), str(op.get("text") or "")[:4000], icon="Comment")
             annot.set_info(title="Leif")
             annot.update()
+            _kennung(doc, annot, op)
         elif art == "freihand":
             page = _seite(doc, op.get("seite"))
             pfade = [[tuple(_punkt(page, p)) for p in pfad][:5000] for pfad in (op.get("pfade") or [])][:100]
@@ -935,6 +945,16 @@ def pdf_aendern(a):
             annot.set_colors(stroke=_farbe(op.get("farbe"), "#1c7ed6"))
             annot.set_border(width=float(op.get("breite") or 1.5))
             annot.update()
+            _kennung(doc, annot, op)
+        elif art == "entfernen":
+            # E272: eine Anmerkung aus dem Reader wieder wegnehmen (Rückgängig/Radierer) – gefunden über ihre Kennung (NM)
+            page = _seite(doc, op.get("seite"))
+            ziel = str(op.get("id") or "")
+            weg = [x for x in page.annots() if ziel and (x.info or {}).get("id") == ziel]
+            for x in weg:
+                page.delete_annot(x)
+            if not weg:
+                hinweise.append("Eine Anmerkung zum Entfernen war nicht (mehr) da.")
         elif art == "drehen":
             n = op.get("seite")
             _seite(doc, n)

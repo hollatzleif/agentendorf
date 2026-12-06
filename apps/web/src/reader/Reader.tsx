@@ -11,7 +11,7 @@ import { useTabAktiv } from '../tabs/tabs';
 import { ablegen, AblegenKnopf } from '../ablage/Ablage';
 import { TextAnsicht, UmgewandeltAnsicht } from '../seiten/Bibliothek';
 import { AuswahlLeiste, EingabeDialog, standardAktionen, useDomAuswahl, type AuswahlAktion } from './AuswahlLeiste';
-import { FARBEN, PdfReader, type PdfSteuerung, type Werkzeug } from './PdfReader';
+import { FARBEN, PdfReader, STAERKEN, STIFT_FARBEN, type PdfSteuerung, type ReaderStand, type Werkzeug } from './PdfReader';
 import { useDesign } from '../apple/design';
 import { Symbol } from '../apple/Ikon';
 import './reader.css';
@@ -29,8 +29,13 @@ export function ReaderSeite() {
   const [werkzeug, setWerkzeug] = useState<Werkzeug>('auswahl');
   const apple = useDesign() === 'apple';
   const [farbe, setFarbe] = useState(FARBEN[0]!);
+  // E272: Stift – Farbe, Stärke und „Finger schreibt“ je Gerät gemerkt
+  const [stiftFarbe, setStiftFarbe] = useState(() => localStorage.getItem('dorf-reader-stiftfarbe') ?? STIFT_FARBEN[0]!);
+  const [stiftBreite, setStiftBreite] = useState(() => Number(localStorage.getItem('dorf-reader-stiftbreite')) || 2);
+  const [fingerSchreibt, setFingerSchreibt] = useState(() => localStorage.getItem('dorf-reader-finger') === '1');
+  const beruehrung = typeof window !== 'undefined' && (navigator.maxTouchPoints > 0 || 'ontouchstart' in window);
   const [meldung, setMeldung] = useState('');
-  const [offen, setOffen] = useState(0);
+  const [stand, setStand] = useState<ReaderStand>({ zurueck: false, vor: false, speichern: 'gespeichert' });
   const [seite, setSeite] = useState<[number, number] | null>(null);
 
   const name = pfad.split('/').pop() ?? pfad;
@@ -74,6 +79,9 @@ export function ReaderSeite() {
       else if (id === 'reader.auswahl') setWerkzeug('auswahl');
       else if (id === 'reader.stift') setWerkzeug('stift');
       else if (id === 'reader.notiz') setWerkzeug('notiz');
+      else if (id === 'reader.radierer') setWerkzeug('radierer');
+      else if (id === 'reader.rueckgaengig') p?.rueckgaengig();
+      else if (id === 'reader.wiederholen') p?.wiederholen();
       else if (id === 'reader.seite-vor') p?.blaettern(1);
       else if (id === 'reader.seite-zurueck') p?.blaettern(-1);
       else if (auswahlAktion[id]) window.dispatchEvent(new CustomEvent('dorf:auswahl-aktion', { detail: auswahlAktion[id] }));
@@ -101,8 +109,26 @@ export function ReaderSeite() {
         </a>
         <strong className="reader-name" title={pfad}>
           {name}
-          {offen > 0 && <span className="reader-ungespeichert"> • {offen} offen</span>}
         </strong>
+        {d.art === 'pdf' && d.aenderbar && (
+          <span className="reader-verlauf">
+            <button type="button" className="klein" disabled={!stand.zurueck} onClick={() => pdf.current?.rueckgaengig()} title="Rückgängig (Strg+Z)" aria-label="Rückgängig" data-testid="reader-rueckgaengig">
+              {apple ? <Symbol name="rueckgaengig" /> : '↶'}
+            </button>
+            <button type="button" className="klein" disabled={!stand.vor} onClick={() => pdf.current?.wiederholen()} title="Wiederholen (Strg+Umschalt+Z)" aria-label="Wiederholen" data-testid="reader-wiederholen">
+              {apple ? <Symbol name="wiederherstellen" /> : '↷'}
+            </button>
+            {stand.speichern === 'fehler' ? (
+              <button type="button" className="klein reader-speicherstand fehler" onClick={() => pdf.current?.speichern()} data-testid="reader-speicherstand">
+                ⚠ Nicht gespeichert – erneut
+              </button>
+            ) : (
+              <span className={`reader-speicherstand ${stand.speichern}`} data-testid="reader-speicherstand" role="status">
+                {stand.speichern === 'speichert' ? 'Speichert …' : stand.speichern === 'ungespeichert' ? '•' : '✓ Gespeichert'}
+              </span>
+            )}
+          </span>
+        )}
         {seite && d.art === 'pdf' && (
           <span className="leise reader-kopf-seite">
             S. {seite[0]}/{seite[1]}
@@ -115,6 +141,7 @@ export function ReaderSeite() {
                 [
                   ['auswahl', '𝐈', 'textcursor', 'Text auswählen (H)'],
                   ['stift', '✒️', 'feder', 'Stift (P)'],
+                  ['radierer', '🧽', 'radierer', 'Radierer (R)'],
                   ['notiz', '📝', 'karteikarte', 'Notiz setzen (N)'],
                 ] as const
               ).map(([w, s, sym, t]) => (
@@ -123,11 +150,55 @@ export function ReaderSeite() {
                 </button>
               ))}
             </span>
-            <span className="reader-farben">
-              {FARBEN.map((f) => (
-                <button key={f} type="button" className={`reader-farbe${farbe === f ? ' aktiv' : ''}`} style={{ background: f }} aria-label={`Farbe ${f}`} aria-pressed={farbe === f} onClick={() => setFarbe(f)} />
-              ))}
-            </span>
+            {werkzeug === 'stift' ? (
+              <>
+                <span className="reader-farben">
+                  {STIFT_FARBEN.map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      className={`reader-farbe${stiftFarbe === f ? ' aktiv' : ''}`}
+                      style={{ background: f }}
+                      aria-label={`Stiftfarbe ${f}`}
+                      aria-pressed={stiftFarbe === f}
+                      onClick={() => (setStiftFarbe(f), localStorage.setItem('dorf-reader-stiftfarbe', f))}
+                    />
+                  ))}
+                </span>
+                <span className="reader-staerken a-segmente">
+                  {STAERKEN.map(([n, b]) => (
+                    <button
+                      key={n}
+                      type="button"
+                      className={`klein reader-staerke${stiftBreite === b ? ' aktiv' : ''}`}
+                      aria-pressed={stiftBreite === b}
+                      aria-label={`Strich ${n}`}
+                      title={`Strich ${n}`}
+                      onClick={() => (setStiftBreite(b), localStorage.setItem('dorf-reader-stiftbreite', String(b)))}
+                    >
+                      <i style={{ height: `${Math.max(1, b * 1.2)}px`, background: stiftFarbe }} />
+                    </button>
+                  ))}
+                </span>
+                {beruehrung && (
+                  <button
+                    type="button"
+                    className={`klein reader-finger${fingerSchreibt ? ' aktiv' : ''}`}
+                    aria-pressed={fingerSchreibt}
+                    title={fingerSchreibt ? 'Der Finger schreibt – zum Verschieben zwei Finger oder hier ausschalten' : 'Der Finger verschiebt – einschalten, wenn du ohne Pencil schreiben willst'}
+                    onClick={() => setFingerSchreibt((a) => (localStorage.setItem('dorf-reader-finger', a ? '0' : '1'), !a))}
+                  >
+                    ☝️ Finger schreibt
+                  </button>
+                )}
+              </>
+            ) : werkzeug !== 'radierer' ? (
+              <span className="reader-farben">
+                {FARBEN.map((f) => (
+                  <button key={f} type="button" className={`reader-farbe${farbe === f ? ' aktiv' : ''}`} style={{ background: f }} aria-label={`Farbe ${f}`} aria-pressed={farbe === f} onClick={() => setFarbe(f)} />
+                ))}
+              </span>
+            ) : null}
           </span>
         )}
         <span className="reader-kopf-rechts">
@@ -152,9 +223,12 @@ export function ReaderSeite() {
           startSeite={startSeite}
           werkzeug={werkzeug}
           farbe={farbe}
+          stiftFarbe={stiftFarbe}
+          stiftBreite={stiftBreite}
+          fingerSchreibt={fingerSchreibt}
           ablegen={ablegenText}
           meldung={setMeldung}
-          beiOffen={setOffen}
+          beiStand={setStand}
           beiSeite={beiSeite}
           geaendert={() => void qc.invalidateQueries({ queryKey: ['reader-info', pfad] })}
         />

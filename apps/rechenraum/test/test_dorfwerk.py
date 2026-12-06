@@ -154,6 +154,33 @@ class HilfenTest(unittest.TestCase):
             os.chdir(alt)
             shutil.rmtree(d)
 
+    @unittest.skipUnless(hat_modul("pymupdf"), "PyMuPDF fehlt")
+    def test_reader_kennung_und_entfernen(self):
+        """E272: Striche aus dem Reader tragen ihre Kennung (NM) – Rückgängig/Radierer nimmt genau diesen weg"""
+        import pymupdf
+        alt = os.getcwd()
+        d = tempfile.mkdtemp()
+        try:
+            os.chdir(d)
+            os.makedirs(".dorfwerk/ein")
+            with open(".dorfwerk/ein/a.pdf", "wb") as f:
+                f.write(pdf_mit_seiten(1))
+            r = dw.ausfuehren({"art": "pdf_aendern", "eingaben": [".dorfwerk/ein/a.pdf"], "name": "b.pdf", "operationen": [
+                {"art": "freihand", "seite": 1, "pfade": [[[10, 10], [50, 60]]], "id": "strich-1"},
+                {"art": "freihand", "seite": 1, "pfade": [[[20, 20], [80, 90]]], "id": "strich-2"},
+                {"art": "notiz", "seite": 1, "punkt": [100, 100], "text": "Hallo", "id": "notiz-1"}]})
+            self.assertTrue(r["ok"], r)
+            self.assertEqual(sorted(x.info.get("id") for x in pymupdf.open("b.pdf")[0].annots()), ["notiz-1", "strich-1", "strich-2"])
+            os.replace("b.pdf", ".dorfwerk/ein/b.pdf")
+            r = dw.ausfuehren({"art": "pdf_aendern", "eingaben": [".dorfwerk/ein/b.pdf"], "name": "c.pdf", "operationen": [
+                {"art": "entfernen", "seite": 1, "id": "strich-1"}, {"art": "entfernen", "seite": 1, "id": "gibt-es-nicht"}]})
+            self.assertTrue(r["ok"], r)
+            self.assertIn("nicht (mehr) da", r.get("text", ""))
+            self.assertEqual(sorted(x.info.get("id") for x in pymupdf.open("c.pdf")[0].annots()), ["notiz-1", "strich-2"])
+        finally:
+            os.chdir(alt)
+            shutil.rmtree(d)
+
     @unittest.skipUnless(hat_modul("pypdf"), "pypdf fehlt")
     def test_wasserzeichen_seite_ist_gueltiges_pdf(self):
         from pypdf import PdfReader
