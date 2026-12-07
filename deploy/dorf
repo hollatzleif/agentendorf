@@ -110,7 +110,10 @@ geheimnisse_sicherstellen() {
     sed -i '/^RECHENRAUM_GEHEIMNIS=/d' "$ENV_DATEI"
     echo "RECHENRAUM_GEHEIMNIS=$g" >> "$ENV_DATEI"
   fi
-  printf '# Nur für den Rechenraum-Container (wird von dorf deploy erzeugt)\nRECHENRAUM_GEHEIMNIS=%s\n' "$(grep -E '^RECHENRAUM_GEHEIMNIS=' "$ENV_DATEI" | cut -d= -f2)" > "$BASIS/rechenraum.env"
+  # E274: erst vollständig schreiben, dann ersetzen – bei voller Platte bleibt die alte Datei
+  printf '# Nur für den Rechenraum-Container (wird von dorf deploy erzeugt)\nRECHENRAUM_GEHEIMNIS=%s\n' "$(grep -E '^RECHENRAUM_GEHEIMNIS=' "$ENV_DATEI" | cut -d= -f2)" > "$BASIS/rechenraum.env.neu" \
+    && chmod 600 "$BASIS/rechenraum.env.neu" && mv "$BASIS/rechenraum.env.neu" "$BASIS/rechenraum.env" \
+    || { rm -f "$BASIS/rechenraum.env.neu"; rot "rechenraum.env nicht geschrieben (Platte voll?)"; return 1; }
   chmod 600 "$BASIS/rechenraum.env"
   # E230: Paketordner des Rechenraums (Paketwerk schreibt, Rechenraum liest; beide laufen als 1000)
   mkdir -p "$BASIS/rechenraum-pakete"
@@ -166,8 +169,10 @@ geheimnisse_sicherstellen() {
 coding_env_setzen() { # name wert
   local datei="$BASIS/coding.env"
   [ -n "$2" ] || return 0
-  grep -vE "^$1=" "$datei" > "$datei.neu" || true
-  printf '%s=%s\n' "$1" "$2" >> "$datei.neu"
+  # E274: nur ersetzen, wenn die neue Fassung vollständig geschrieben ist (volle Platte schnitt sie sonst ab)
+  if ! { { grep -vE "^$1=" "$datei" || [ $? -eq 1 ]; } && printf '%s=%s\n' "$1" "$2"; } > "$datei.neu"; then
+    rm -f "$datei.neu"; rot "coding.env nicht geändert ($1) – Platte voll?"; return 1
+  fi
   chmod 600 "$datei.neu" && mv "$datei.neu" "$datei"
 }
 
@@ -228,6 +233,25 @@ cmd_deploy() {
 
 # Wird von GitHub Actions per SSH aufgerufen (erzwungener Befehl). Erwartet ein tar.gz-Bündel auf stdin:
 #   VERSION, deploy/…, image.tar.gz, RECHENRAUM_VERSION und – nur wenn der Server es noch nicht hat – rechenraum.tar.gz
+# E274: Vor dem Laden prüfen, ob die Images Platz haben. Entpackt brauchen sie etwa das Dreifache des gepackten Bündels;
+# dazu 2 GB Luft für Container, Logs und Geheimnis-Dateien. Sonst Abbruch, BEVOR irgendetwas angefasst wird – zweimal hat
+# eine volle Platte mitten im Deploy den Rückweg und beinahe Geheimnis-Dateien gekostet.
+platz_pruefen() { # bündel-ordner
+  local gz docker_dir frei_docker frei_basis braucht
+  gz=$(du -cb "$1"/*.tar.gz 2>/dev/null | tail -1 | cut -f1)
+  braucht=$(( ${gz:-0} * 3 + 2 * 1024 * 1024 * 1024 ))
+  docker_dir=$(docker info -f '{{.DockerRootDir}}' 2>/dev/null || echo /var/lib/docker)
+  frei_docker=$(df -B1 --output=avail "$docker_dir" 2>/dev/null | tail -1 | tr -d ' ')
+  frei_basis=$(df -B1 --output=avail "$BASIS" 2>/dev/null | tail -1 | tr -d ' ')
+  [ -n "$frei_docker" ] && [ -n "$frei_basis" ] || return 0
+  if [ "$frei_docker" -lt "$braucht" ] || [ "$frei_basis" -lt $((512 * 1024 * 1024)) ]; then
+    rot "Zu wenig Platz für dieses Update: frei $((frei_docker / 1024 / 1024)) MB (Docker), $((frei_basis / 1024 / 1024)) MB ($BASIS); gebraucht etwa $((braucht / 1024 / 1024)) MB."
+    rot "Nichts geändert – das Dorf läuft weiter wie bisher. Platz schaffen (z. B. docker image prune -f; docker builder prune -f) und den Deploy neu starten."
+    return 1
+  fi
+  info "Platz: $((frei_docker / 1024 / 1024)) MB frei, gebraucht etwa $((braucht / 1024 / 1024)) MB."
+}
+
 cmd_empfangen() {
   local tmp version ziel vorher rv bv cv
   tmp=$(mktemp -d)
@@ -236,6 +260,7 @@ cmd_empfangen() {
   tar -xzf - -C "$tmp"
   version=$(tr -cd 'a-zA-Z0-9._-' < "$tmp/VERSION")
   [ -n "$version" ] || { rot "Bündel ohne VERSION"; return 1; }
+  platz_pruefen "$tmp" || return 1
   rv=""
   bv=""
   cv=""
@@ -429,7 +454,7 @@ cmd_backup() {
   local ziele=("$BASIS/vault" "$BASIS/daten/sicherung" "$ENV_DATEI")
   local z
   # Codehaus: Projekte und Einstellungen ja (auch was noch nicht auf GitHub liegt) – ohne alles, was sich neu holen lässt
-  for z in "$BASIS/syncthing/config" "$BASIS/werkstatt.env" "$BASIS/coding.env" "$BASIS/coding" "$BASIS/krypto"; do [ -e "$z" ] && ziele+=("$z"); done
+  for z in "$BASIS/syncthing/config" "$BASIS/werkstatt.env" "$BASIS/coding.env" "$BASIS/coding" "$BASIS/krypto" "$BASIS/krypto.env"; do [ -e "$z" ] && ziele+=("$z"); done
   restic backup --tag taeglich --host agentendorf ${DORF_BACKUP_ZEIT:+--time "$DORF_BACKUP_ZEIT"} \
     --exclude "$BASIS/syncthing/index-*" --exclude "$BASIS/rechenraum-pakete" \
     --exclude "$BASIS/coding/.tmp" --exclude "$BASIS/coding/.heim/.cache" --exclude "$BASIS/coding/.heim/.npm" \
@@ -897,10 +922,17 @@ cmd_moodle_kalender() {
 # E228: eine Zeile in krypto.env setzen (ersetzen oder anhängen), Rest bleibt
 krypto_env_setzen() {
   local k="$1" v="$2" f="$BASIS/krypto.env" t
-  t=$(mktemp)
-  grep -v "^$k=" "$f" > "$t" 2>/dev/null || true
-  printf '%s=%s\n' "$k" "$v" >> "$t"
-  cat "$t" > "$f"
+  # E274: erst die neue Fassung vollständig daneben schreiben – scheitert das (Platte voll), bleibt krypto.env unberührt.
+  # Darin steht der Hauptschlüssel der Bot-Wallets: nie eine abgeschnittene Fassung übernehmen.
+  t="$f.neu"
+  if ! { { grep -v "^$k=" "$f" 2>/dev/null || [ $? -eq 1 ] || [ ! -e "$f" ]; } && printf '%s=%s\n' "$k" "$v"; } > "$t"; then
+    rm -f "$t"; rot "krypto.env nicht geändert ($k) – Platte voll?"; return 1
+  fi
+  chmod 600 "$t"
+  if ! cat "$t" > "$f" || ! cmp -s "$t" "$f"; then
+    rot "krypto.env konnte nicht vollständig geschrieben werden – die vollständige Fassung liegt in $t. Bitte von Hand zurückkopieren!"
+    return 1
+  fi
   rm -f "$t"
 }
 

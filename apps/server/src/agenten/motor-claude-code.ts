@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { AbbruchFehler, type LaufAuftrag, type LaufEreignis, type Motor } from './motor.js';
+import { AbbruchFehler, ModellLimitFehler, type LaufAuftrag, type LaufEreignis, type Motor } from './motor.js';
 import type { WerkzeugRegister } from './register.js';
 import type { WerkzeugKiste } from './werkzeuge.js';
 
@@ -83,7 +83,19 @@ export class CcParser {
   }
 }
 
+/**
+ * E274: Limit EINES Modells (z. B. „org's monthly spend limit … your Fable limit resets Dec 8 … Switch to another model“).
+ * Das allgemeine Abo-Limit („usage limit“) gilt für alle Modelle – dort hilft eine kleinere Stufe nicht, also kein Treffer.
+ */
+export function modellLimit(text: string): { name: string | null; zurueck: string | null } | null {
+  if (!/switch to another model|spend limit|\b(fable|opus|sonnet|haiku)\b[^.·]{0,20}\blimit\b/i.test(text)) return null;
+  const m = /\byour (\w+) limit resets ([^·\n]+?)\s*(?:[·.](?:\s|$)|$)/i.exec(text);
+  return { name: m?.[1] ?? null, zurueck: m?.[2]?.trim() ?? null };
+}
+
 export function fehlerErklaeren(text: string, coding = false) {
+  const limit = modellLimit(text);
+  if (limit) return `Limit für ${limit.name ?? 'dieses Modell'} erreicht${limit.zurueck ? ` (wieder frei: ${limit.zurueck})` : ''}.`;
   if (/oauth|login|authenticat|401|token.*(expired|invalid)/i.test(text))
     return `Claude-Abo-Anmeldung fehlt oder ist abgelaufen. Auf dem Server: ${coding ? 'dorf coding-einrichten' : 'dorf claude-anmelden'}`;
   if (/rate.?limit|usage limit|429/i.test(text)) return 'Abo-Nutzungsgrenze erreicht – später erneut versuchen oder die Aktion auf motor: api umstellen.';
@@ -198,7 +210,11 @@ Der Vault liegt unter ${VAULT} und ist nur lesbar (Read, Glob, Grep). Schreiben,
         // Grund des Abbruchs: errors aus dem Ergebnis, sonst das Ende der CLI-Ausgabe (stderr); erst dann der letzte Text
         const stderr = (parser.ende?.stderr ?? '').trim().split('\n').slice(-6).join(' | ').slice(-600);
         const grund = parser.ergebnis.gruende.join('; ').slice(0, 800) || stderr || text;
-        throw new Error(fehlerErklaeren(`${parser.ergebnis.subtype}: ${grund}`, coding));
+        // „success“ mit is_error ist kein Grund – nur echte Abbruch-Arten (error_max_turns …) voranstellen
+        const roh = parser.ergebnis.subtype === 'success' ? grund : `${parser.ergebnis.subtype}: ${grund}`;
+        const limit = modellLimit(roh);
+        if (limit) throw new ModellLimitFehler(fehlerErklaeren(roh, coding), limit.zurueck);
+        throw new Error(fehlerErklaeren(roh, coding));
       }
     },
   };

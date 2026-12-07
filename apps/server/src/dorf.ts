@@ -19,6 +19,7 @@ import { appBauen } from './app.js';
 import { AgentenDienst } from './agenten/dienst.js';
 import type { Motor } from './agenten/motor.js';
 import { motorenBauen, type Motoren } from './agenten/motoren.js';
+import { fableEntfernen } from './agenten/modelle.js';
 import { WerkzeugRegister } from './agenten/register.js';
 import { internBauen } from './intern.js';
 import { Hafen, kryptoBewertenBauen, kryptoInternRouten } from './krypto-dorf.js';
@@ -146,7 +147,7 @@ const VORLAGE_FRUEHERE_FASSUNGEN: Record<string, string[]> = {
   'Uni/aktionen/kursuebersicht.md': ['f525448be2f08c6d74635be2a96d4c89b0c1c98f5d0d21b42211da403833a8cf'], // E60
   '00_Stadtordnung/aufwachen.md': ['231a442ce4d7e593e65f27a057d4c5392521cd0da0b139c8c045a2d38c6efbd2', '126158d2f1587d9fa31f98a0bbef6aa09e7c95121cc98ebf85baa1bdad4363c8', '1918aee666f956e4f85a47e31dc29504f1ad2a980c58bc45b762395cea0b9f84', '1b96283e9086b2786f93a3ecc72e85cf6375125d7bf8514941e10b1abb3abd15'], // bis E61, bis E180, E181–E191, E192–E217
   // E218: System-Modell (Haiku) für automatische Aufrufe
-  '00_Stadtordnung/modelle.md': ['b744670bd0b085242a32057518e3c83fcdf4bc194acfd29424e5234663cb477a'],
+  '00_Stadtordnung/modelle.md': ['b744670bd0b085242a32057518e3c83fcdf4bc194acfd29424e5234663cb477a', '3a72170e3b4a88f5685227dbdef72d63697405ff48c5b65bddf2c07c6105e795'], // bis E217, E218–E273
   // E61: Gedächtnis/Persönlichkeit des Bürgermeisters
   'Rathaus/aktionen/buergermeister.md': ['653aace36ae47d42bc847eda934c819312ceb446d1d624ba92f8ff528eb37084', '7deb8d2e528b9f2bee7d39619be317cc6043c7ab2269fdc532ebff7b83e2c952', '2d072be6666a3aaef6b19adb004dbf12f3d8221af8603cba00c91f9da4111b96'], // bis E60, E61–E184, E185–E191
   'Rathaus/memory.md': ['e0fc4c0f1b0580080454cc80af5ebb111f927d77e3a3b5d0b71f710ba6e74ee7'], // bis E191 (nur wenn weder Leif noch der Bürgermeister sie je geändert haben)
@@ -239,6 +240,16 @@ export async function dorfStarten(
       if (fassungen.includes(jetzt.version)) await vault.schreiben(p, fs.readFileSync(quelle, 'utf8'), { basisVersion: jetzt.version });
     } catch (e) {
       console.warn(`Vorlage ${p} nicht aktualisiert: ${(e as Error).message}`);
+    }
+  }
+  // E274: Fable nirgends mehr – einmal auch in einer von Leif geänderten modelle.md umstellen
+  if (!db.prepare("SELECT 1 FROM dorf_stand WHERE schluessel = 'fable_raus_e274'").get()) {
+    try {
+      const umgestellt = await fableEntfernen(vault);
+      if (umgestellt.length) console.warn(`E274: Stufe ${umgestellt.join(', ')} von Fable auf Opus umgestellt.`);
+      db.prepare("INSERT OR REPLACE INTO dorf_stand (schluessel, wert) VALUES ('fable_raus_e274', ?)").run(JSON.stringify({ zeit: uhr.jetzt(), umgestellt }));
+    } catch (e) {
+      console.warn(`E274: modelle.md nicht umgestellt: ${(e as Error).message}`);
     }
   }
   const suche = new Suchindex(db, vault);

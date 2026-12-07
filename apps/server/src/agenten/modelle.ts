@@ -15,7 +15,8 @@ export const STANDARD_STUFEN: StufenKonfig = {
   stufen: {
     klein: { modell: 'claude-sonnet-5-5', aufwand: 'medium' },
     mittel: { modell: 'claude-opus-5-5', aufwand: 'high' },
-    gross: { modell: 'claude-fable-5-2', aufwand: 'high' },
+    // E274 (Leif): Fable nirgends mehr – groß = Opus mit mehr Aufwand
+    gross: { modell: 'claude-opus-5-5', aufwand: 'xhigh' },
   },
   // E218 (Leif: Bürgermeister höchstens 0,50 $ am Tag): Einordnen, Zeitung & Co. mit Haiku – Cent-Beträge
   system: { modell: 'claude-haiku-5-5', aufwand: 'medium' },
@@ -88,6 +89,32 @@ export async function stufeSetzen(vault: VaultDienst, stufe: Stufe, modell: stri
     stufen[stufe] = { modell, aufwand };
     d.stufen = stufen;
   });
+}
+
+/**
+ * E274: Fable nirgends mehr (Leif). Stellt jede Stufe, die in modelle.md auf claude-fable-* steht, auf Opus um –
+ * Leifs Aufwand bleibt. Läuft nur einmal (Merker im Dorf), damit Leif Fable später bewusst zurückholen kann.
+ */
+export async function fableEntfernen(vault: VaultDienst): Promise<Stufe[]> {
+  const d = await vault.lesen(MODELLE_PFAD).catch(() => null);
+  if (!d) return [];
+  const k = ModelleKopf.safeParse(matter(d.inhalt).data);
+  if (!k.success) return [];
+  const betroffen = STUFEN.filter((s) => k.data.stufen[s].modell.startsWith('claude-fable'));
+  for (const s of betroffen) await stufeSetzen(vault, s, 'claude-opus-5-5', k.data.stufen[s].aufwand);
+  return betroffen;
+}
+
+/**
+ * E274: Ausweichen bei einem Modell-Limit – die nächstkleinere Stufe, deren Modell sich vom bisherigen unterscheidet.
+ * null = es gibt keine kleinere (dann scheitert der Lauf wie bisher).
+ */
+export function stufeDarunter(k: StufenKonfig, stufe: Stufe, modell: string): { stufe: Stufe; modell: string } | null {
+  for (let i = STUFEN.indexOf(stufe) - 1; i >= 0; i--) {
+    const s = STUFEN[i]!;
+    if (k.stufen[s].modell !== modell) return { stufe: s, modell: k.stufen[s].modell };
+  }
+  return null;
 }
 
 /** `coding` darf fehlen (ältere Oberfläche, Tests): dann bleibt der Wert aus der Datei stehen. */

@@ -1,5 +1,6 @@
 import type { LaufAuftrag, LaufEreignis, Motor } from './motor.js';
-import { AbbruchFehler } from './motor.js';
+import { AbbruchFehler, ModellLimitFehler } from './motor.js';
+import { fehlerErklaeren } from './motor-claude-code.js';
 
 /**
  * Motor-Attrappe für Tests und lokale Entwicklung (kein Tokenverbrauch).
@@ -7,6 +8,7 @@ import { AbbruchFehler } from './motor.js';
  *   [schreibe <pfad>]  → ruft vault_schreiben auf
  *   [freigabe <pfad>]  → beantragt datei_loeschen
  *   [fehler]           → wirft einen Fehler
+ *   [limit]            → Modell-Limit (E274) wie vom echten claude-CLI; [limit claude-opus] nur, wenn das Modell so beginnt
  *   [warte <ms>]       → wartet (abbrechbar)
  *   [helfer Gebäude|Auftrag]              → Bürgermeister: helfer_starten (freier Helfer; {warte ms} im Auftrag → [warte ms])
  *   [plan Gebäude|Titel; Gebäude|Titel]   → Bürgermeister: plan_vorlegen mit bestaetigen (Leif wollte einen Plan → Freigabe)
@@ -34,6 +36,11 @@ export function attrappe(name: 'api' | 'claude-code' | 'coding'): Motor {
         });
       }
       if (m.includes('[fehler]')) throw new Error('Attrappe: absichtlicher Fehler');
+      const limit = /\[limit(?: ([a-z0-9-]+))?\]/.exec(m);
+      if (limit && (!limit[1] || a.modell.startsWith(limit[1]))) {
+        const roh = `You've hit your org's monthly spend limit · ask your admin to raise it · your Fable limit resets Dec 8, 6pm (Europe/Vienna). Switch to another model to continue.`;
+        throw new ModellLimitFehler(fehlerErklaeren(roh), 'Dec 8, 6pm (Europe/Vienna)');
+      }
       for (const [, p] of m.matchAll(/\[schreibe ([^\]]+)\]/g)) {
         const r = await a.werkzeuge.aufrufen('vault_schreiben', { pfad: p, inhalt: `# Von der Attrappe\n\n${m}` });
         yield { typ: 'nachricht', rolle: 'werkzeug', text: `vault_schreiben ${p}: ${r.text}` };

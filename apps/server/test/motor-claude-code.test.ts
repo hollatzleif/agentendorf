@@ -91,7 +91,7 @@ describe('claude-code-Motor über die Werkstatt', () => {
     const { chatId } = await d.agenten.aktionStarten('Uni/cc', {});
     await d.agenten.leerlauf(20_000);
     const c = d.agenten.chatDetail(chatId);
-    expect(c.laeufe[0]).toMatchObject({ status: 'fertig', motor: 'claude-code', modell: 'claude-fable-5-2', einToken: 500, ausToken: 60 });
+    expect(c.laeufe[0]).toMatchObject({ status: 'fertig', motor: 'claude-code', modell: 'claude-opus-5-5', einToken: 500, ausToken: 60 });
     const b = bericht(c.nachrichten.at(-1)!.text);
     expect(b.werkzeuge.sort()).toEqual([...werkzeugprofil({ werkzeuge: ['vault_lesen', 'vault_suchen', 'vault_schreiben'], fremdinhalte: false }).dorf].sort());
     expect(b.r1Fehler).toBe(false);
@@ -108,8 +108,8 @@ describe('claude-code-Motor über die Werkstatt', () => {
     expect(Object.keys(JSON.parse(wert('--mcp-config')!).mcpServers)).toEqual(['dorf']);
     expect(wert('--permission-mode')).toBe('dontAsk');
     expect(wert('--setting-sources')).toBe('user');
-    expect(wert('--model')).toBe('claude-fable-5-2');
-    expect(wert('--effort')).toBe('high');
+    expect(wert('--model')).toBe('claude-opus-5-5');
+    expect(wert('--effort')).toBe('xhigh');
     expect(a).toContain('--session-id');
     expect(a.join(' ')).not.toMatch(/Bash|Edit|Write/);
 

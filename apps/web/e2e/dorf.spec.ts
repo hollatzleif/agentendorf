@@ -145,7 +145,7 @@ test('Aktion starten, Chat live, fortsetzen, Freigabe annehmen, Verbrauch', asyn
   await page.getByRole('button', { name: 'Verbrauch' }).click();
   await expect(page.locator('table.tabelle').first()).toContainText('2');
   await page.getByRole('button', { name: 'Agenten-Einstellungen' }).click();
-  await expect(page.getByLabel('Modell gross')).toHaveValue('claude-fable-5-2');
+  await expect(page.getByLabel('Modell gross')).toHaveValue('claude-opus-5-5');
 });
 
 test('E185 Chat: während der Agent arbeitet weiterschreiben – Nachrichten warten als graue Blasen und kommen danach dran', async ({ page }) => {

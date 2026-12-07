@@ -14,7 +14,7 @@ Jede Entscheidung mit Datum, Begründung und – wo sinnvoll – verworfener Alt
 
 **E5 – Handy ohne Vault.** Nur PWA; Syncthing auf MacBook, Windows-PC und Windows-Laptop.
 
-**E6 – Modellstufen:** klein = `claude-sonnet-5-5`, mittel = `claude-opus-5-5`, groß = `claude-fable-5-2` (Leifs Festlegung). Steht in `00_Stadtordnung/modelle.md`. Aufwand je Stufe ausdrücklich gesetzt, weil die Standardwerte je Modell verschieden sind.
+**E6 – Modellstufen** *(groß ersetzt durch E274: Opus statt Fable)*: klein = `claude-sonnet-5-5`, mittel = `claude-opus-5-5`, groß = `claude-fable-5-2` (Leifs Festlegung). Steht in `00_Stadtordnung/modelle.md`. Aufwand je Stufe ausdrücklich gesetzt, weil die Standardwerte je Modell verschieden sind.
 
 **E7 – `claude-code`-Motor = unverändertes `claude`-CLI im Headless-Modus, nicht das Agent SDK.** Laut Anthropic-Doku (Legal & Compliance, Authentication; geprüft 16.11.2026): Abo-Login ist für normale, persönliche Nutzung gedacht; erlaubt ist, dass der Nutzer sich selbst am unveränderten Claude-Code-Programm anmeldet, auch auf einem Server. Für selbstgebaute Anwendungen mit dem Agent SDK verlangt Anthropic API-Schlüssel. Daher: `claude setup-token` durch Leif selbst, Token nur im Werkstatt-Container. Abo nur für Läufe, die Leif per Klick startet; alles Zeitgesteuerte über `api`. Notschalter `alle_auf` in `00_Stadtordnung/motoren.md`. *(Umsetzung in Etappe 2a.)*
 
@@ -90,7 +90,7 @@ Leifs Vorgaben: Protokoll eins pro Chat; Web nur pro Aktion und nie mit Fremdinh
 
 **E38 – Aktions-Eingaben vom Server (`quelle: uni.faecher | uni.abgaben`).** Die Auswahl liefert der Server, und beim Start wird gegen genau diese Liste geprüft. So kommen keine erfundenen Pfade in Prompt oder Anhänge.
 
-**E39 – „Lernen“ und „Abgabe bearbeiten“ mit Leifs Prompts**, Stufe groß (Fable 5.2), Motor claude-code (Abo), Werkstatt `--max-turns 200`. Schritt 3/4 des Lern-Prompts laufen durch Fortsetzen des Chats. Leifs LaTeX-Präambel steht wörtlich in der Aktion, die CI kompiliert sie im echten Image. „Schick mir die PDFs“ wurde zu „leg sie ab“, abgegeben wird nie automatisch. Beide Aktionen ergänzt das Dorf in bestehenden Vaults (nie überschreiben).
+**E39 – „Lernen“ und „Abgabe bearbeiten“ mit Leifs Prompts**, Stufe groß (Fable 5.2; seit E274 Opus), Motor claude-code (Abo), Werkstatt `--max-turns 200`. Schritt 3/4 des Lern-Prompts laufen durch Fortsetzen des Chats. Leifs LaTeX-Präambel steht wörtlich in der Aktion, die CI kompiliert sie im echten Image. „Schick mir die PDFs“ wurde zu „leg sie ab“, abgegeben wird nie automatisch. Beide Aktionen ergänzt das Dorf in bestehenden Vaults (nie überschreiben).
 
 **E40 – Rechenraum-Image nur bei Bedarf ausliefern.** Kennung = Hash über Dockerfile und Runner. Die CI fragt per erzwungenem SSH-Befehl `hat-image <kennung>`, ob der Server es schon hat (ältere `dorf`-Skripte kennen die Frage nicht, dann gilt „nein“). Fehlt das Image auf dem Server und im Bündel, schaltet `dorf empfangen` nicht um. Nicht mehr gebrauchte Rechenraum-Images werden aufgeräumt.
 
@@ -3128,3 +3128,26 @@ Leif: „Ja, bau Parakeet v3 als eigene Etappe ein“ (Empfehlung aus E271).
 - **Lizenz:** Parakeet v3 ist CC-BY-4.0 → Namensnennung in LIZENZEN.md und `/opt/parakeet/LIZENZ` (verändert: ONNX-Export und int8 durch sherpa-onnx). sherpa-onnx Apache-2.0, Silero-VAD MIT.
 - **Nicht hier geprüft:** Das Image ließ sich in dieser Umgebung nicht bauen (kein Docker-Daemon, zu wenig Platz). Der Rauchtest der CI schreibt im echten Image die deutsche Probe des Modells ab („Wurst“) und schlägt fehl, wenn whisper einspringen musste. Image +~700 MB, einmal ausgeliefert.
 - **Bewusst nicht:** dauerhaft geladenes Modell (hielte ~900 MB fest), größere whisper-Modelle (E271), Audio-Anhang an den Bürgermeister (weiter Leifs Wahl).
+
+## E274 – Fable nirgends mehr, bei Modell-Limit eine Stufe tiefer (07.12.)
+
+Anlass: Die Kursübersicht mathe-3 (Zeitplan Montag 05:00, Stufe groß = Fable) scheiterte an „org's monthly spend limit … your Fable limit resets Dec 8 … Switch to another model to continue“. Im Chat stand „Fehler: success: …“. Leif: „die sollen doch nicht mit Fable laufen“.
+
+- **Fable nirgends mehr (Leif):** Stufe `gross` = `claude-opus-5-5` mit Aufwand `xhigh` (mittel bleibt Opus/high). Das gilt für Standard und Vorlage. Eine unveränderte E218-Vorlage wird ersetzt (Hash in `dorf.ts`).
+- **Leifs eigene `modelle.md`:** Beim ersten Start nach E274 wird jede Stufe mit `claude-fable-*` über `stufeSetzen` auf Opus gestellt, sein Aufwand und sein Text bleiben. Das passiert genau einmal (Merker `fable_raus_e274` in `dorf_stand`). Holt Leif Fable später bewusst zurück, bleibt es.
+- **Bestehende Chats:** Das Modell steht je Chat fest. Darum stellt Migration 31 alle Chats mit Fable auf Opus.
+- **Ausweichen (Leif: „eine Stufe tiefer weitermachen“):**
+  - *Erkennen:* `modellLimit()` in `motor-claude-code.ts` erkennt das Limit EINES Modells („spend limit“, „Switch to another model“, „<Modell> … limit“). Der Motor wirft `ModellLimitFehler`. Das allgemeine Abo-Limit („usage limit“) zählt nicht, es gilt für alle Modelle.
+  - *Weitermachen:* `AgentenDienst.ausweichen` stellt den Chat auf die nächstkleinere Stufe mit einem *anderen* Modell (bei Opus groß/mittel → Sonnet klein). Derselbe Auftrag läuft dann als neuer Lauf mit demselben Auslöser, und die Ablage wandert mit.
+  - *Hinweis:* Im Chat steht „⚠️ Limit für … erreicht (wieder frei: …) – mache mit … weiter.“
+  - *Meldungen:* Die Zuhörer am Laufende (Ablage, Pläne, Telegram) hören erst vom Ersatzlauf.
+  - *Grenzen:* Höchstens einmal je Lauf (`laeufe.ausweich_von`). Nie im Codehaus, nie nach Abbruch, nicht unter `klein`.
+- **Fehlertext:** Das Präfix „success:“ (result mit is_error) fällt weg. Das Modell-Limit wird deutsch erklärt.
+- **Attrappe:** `[limit]` bzw. `[limit claude-opus]` liefert genau diese Meldung.
+- **Nicht geändert:** Der api-Motor hat schon serverseitige Ausweichmodelle (E23). Die App bietet Fable weiter zur Auswahl an, falls Leif es bewusst will.
+
+- **Deploy-Härtung (gleicher Anlass):**
+  - *Was passiert ist:* Zweimal lief die Platte mitten im Deploy voll (48 GB, ~30 GB Docker-Images, Rechenraum mit Parakeet ~1,8 GB gepackt). Beim zweiten Mal scheiterte auch der Rückweg, und `krypto.env`, `coding.env` und `rechenraum.env` waren danach leer. `krypto.env` wurde aus dem Kryptowerk-Container gerettet, `coding.env` aus dem Backup.
+  - *Platz prüfen:* `dorf empfangen` prüft jetzt vor dem Laden den Platz (`platz_pruefen`: 3 × Bündel-Images + 2 GB auf dem Docker-Laufwerk, 512 MB unter `/srv/dorf`). Reicht er nicht, bricht es ab, bevor irgendetwas angefasst wird.
+  - *Geheimnis-Dateien:* `coding_env_setzen`, `krypto_env_setzen` und `rechenraum.env` schreiben erst die vollständige neue Fassung daneben. Nur wenn das klappt, wird ersetzt. Bei `krypto.env` bleibt der Inode, das Ergebnis wird mit `cmp` geprüft.
+  - *Backup:* `krypto.env` (Hauptschlüssel der Bot-Wallets) ist jetzt im nächtlichen Backup.

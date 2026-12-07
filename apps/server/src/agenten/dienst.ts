@@ -21,7 +21,7 @@ import type { Kontakte } from '../kontakte.js';
 import type { GoogleKalender } from '../kalender-google.js';
 import type { Kirchturm } from '../kirchturm.js';
 import type { Notizen } from '../notizen.js';
-import { kostenSchaetzen, motorenLaden, stufenLaden } from './modelle.js';
+import { kostenSchaetzen, motorenLaden, stufeDarunter, stufenLaden } from './modelle.js';
 import { anhaengeLaden, auftragMitAnhaengen, systemPromptBauen } from './kontext.js';
 import { DateiVerstehen } from './anhaenge.js';
 import { wissenLaden } from './gedaechtnis.js';
@@ -31,7 +31,7 @@ import type { ExtraNetz } from './werkzeuge-extra.js';
 import { EXTRA_DATEI_WERKZEUGE } from './leine-extra.js';
 import type { Ablage } from './automatik.js';
 import { Freigaben } from './freigaben.js';
-import { AbbruchFehler, type Anhang, type Verlauf } from './motor.js';
+import { AbbruchFehler, ModellLimitFehler, type Anhang, type Verlauf } from './motor.js';
 import { CODING_FEHLT, motorFehlt, type Motoren } from './motoren.js';
 import { chatSpiegeln, protokollSchreiben } from './protokolle.js';
 import { dateiStempel, kurztitel } from './hilfen.js';
@@ -662,6 +662,7 @@ Erledige genau diesen Auftrag. Lege Ergebnisse als Notiz in ${o.gebaeude}/ ab un
     const l = this.laufZeile(laufId);
     const c = this.chatZeile(l.chat_id);
     let kisteOffen: WerkzeugKiste | undefined;
+    let ersatz: { laufId: string; modell: string } | null = null;
     try {
       const stufen = await stufenLaden(this.vault);
       const s = stufen.stufen[c.stufe];
@@ -784,9 +785,11 @@ Erledige genau diesen Auftrag. Lege Ergebnisse als Notiz in ${o.gebaeude}/ ab un
         status = 'fehler';
         fehler = (e as Error).message?.slice(0, 1000) ?? String(e);
       }
+      // E274: Limit eines Modells → einmal mit der nächstkleineren Stufe weitermachen (nicht im Codehaus)
+      if (status === 'fehler' && e instanceof ModellLimitFehler) ersatz = await this.ausweichen(l, c, laufId, fehler!).catch(() => null);
       this.db
         .prepare("INSERT INTO nachrichten (chat_id, lauf_id, rolle, text, motor, erstellt) VALUES (?, ?, 'hinweis', ?, ?, ?)")
-        .run(c.id, laufId, status === 'abgebrochen' ? 'Lauf abgebrochen.' : `Fehler: ${fehler}`, l.motor, this.uhr.jetzt());
+        .run(c.id, laufId, status === 'abgebrochen' ? 'Lauf abgebrochen.' : ersatz ? `⚠️ ${fehler} – mache mit ${ersatz.modell} weiter.` : `Fehler: ${fehler}`, l.motor, this.uhr.jetzt());
     } finally {
       // Scheitert oder endet der Lauf, bevor das Modell auf den Nachschub geantwortet hat, kommt er zurück an den ANFANG der
       // Schlange – so gibt es einen Folgelauf, und Leifs Nachtrag bleibt nicht ohne Antwort.
@@ -821,7 +824,8 @@ Erledige genau diesen Auftrag. Lege Ergebnisse als Notiz in ${o.gebaeude}/ ab un
           .prepare("SELECT DISTINCT pfad FROM werkzeug_log WHERE lauf_id = ? AND art = 'geschrieben' AND erlaubt = 1 AND pfad IS NOT NULL")
           .all(laufId) as { pfad: string }[]
       ).map((r) => r.pfad);
-      for (const fn of this.beiLaufEnde) {
+      // E274: Ersetzt ein Ersatzlauf diesen Lauf, melden erst dessen Ende (Ablage, Pläne, Telegram) – nicht dieses
+      for (const fn of ersatz ? [] : this.beiLaufEnde) {
         try {
           await fn({ laufId, chatId: c.id, status, fehler: fehler ?? undefined, geschrieben });
         } catch (e) {
@@ -840,6 +844,24 @@ Erledige genau diesen Auftrag. Lege Ergebnisse als Notiz in ${o.gebaeude}/ ab un
       this.hub.senden({ typ: 'verbrauch.geaendert' });
       this.anstossen();
     }
+  }
+
+  /**
+   * E274: Ein Modell hat sein Limit erreicht (Leif: „eine Stufe tiefer weitermachen“). Der Chat wechselt auf die
+   * nächstkleinere Stufe, derselbe Auftrag läuft genau einmal neu (`ausweich_von`); die Ablage wandert mit.
+   * Nie im Codehaus (Motor coding) und nie zweimal hintereinander.
+   */
+  private async ausweichen(l: LaufZeile, c: ChatZeile, laufId: string, grund: string): Promise<{ laufId: string; modell: string } | null> {
+    if (l.motor === 'coding' || c.motor === 'coding') return null;
+    if ((this.db.prepare('SELECT ausweich_von FROM laeufe WHERE id = ?').get(laufId) as { ausweich_von: string | null }).ausweich_von) return null;
+    const ziel = stufeDarunter(await stufenLaden(this.vault), c.stufe, c.modell);
+    if (!ziel) return null;
+    this.db.prepare('UPDATE chats SET stufe = ?, modell = ? WHERE id = ?').run(ziel.stufe, ziel.modell, c.id);
+    const neu = this.laufAnlegen(c.id, l.auftrag, l.ausloeser, false, JSON.parse(l.anhaenge_json ?? '[]') as string[]);
+    this.db.prepare('UPDATE laeufe SET ausweich_von = ? WHERE id = ?').run(laufId, neu);
+    this.db.prepare('UPDATE ablage_laeufe SET lauf_id = ? WHERE lauf_id = ?').run(neu, laufId);
+    console.warn(`E274: ${grund} – Chat ${c.id} macht mit ${ziel.modell} (${ziel.stufe}) weiter.`);
+    return { laufId: neu, modell: ziel.modell };
   }
 
   // ---- E195: „von außen berührt“ ------------------------------------------------------------------

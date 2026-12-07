@@ -10,8 +10,8 @@ stufen:
     modell: claude-opus-5-5
     aufwand: high
   gross:
-    modell: claude-fable-5-2
-    aufwand: high
+    modell: claude-opus-5-5
+    aufwand: xhigh
 # Automatische Aufrufe ohne Werkzeuge über die API (Post-Einordnung, Morgenzeitung, Wochenrückblick, Bank) – günstig
 system:
   modell: claude-haiku-5-5
@@ -30,7 +30,9 @@ preise:
 |---|---|---|
 | klein | Claude Sonnet 5.5 | Einordnen, Zusammenfassen, Routine |
 | mittel | Claude Opus 5.5 | Entwürfe, Planung, Morgenzeitung |
-| groß | Claude Fable 5.2 | schwere Aufgaben, Abgaben, lange Analysen |
+| groß | Claude Opus 5.5 (Aufwand xhigh) | schwere Aufgaben, Abgaben, lange Analysen |
 | system | Claude Haiku 5.5 | Post einordnen, Zeitung, Rückblick, Bank – automatisch über die API, Cent-Beträge |
+
+Fable läuft seit E274 nirgends mehr (Leif). Stößt ein Lauf an das Limit eines Modells, macht er von selbst eine Stufe tiefer weiter.
 
 Modell-IDs stammen aus der offiziellen Anthropic-Dokumentation (Stand 16.11.2026).

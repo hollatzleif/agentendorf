@@ -108,7 +108,7 @@ describe('Modell- und Motor-Konfiguration', () => {
     expect(s.stufen).toEqual({
       klein: { modell: 'claude-sonnet-5-5', aufwand: 'medium' },
       mittel: { modell: 'claude-opus-5-5', aufwand: 'high' },
-      gross: { modell: 'claude-fable-5-2', aufwand: 'high' },
+      gross: { modell: 'claude-opus-5-5', aufwand: 'xhigh' },
     });
     await stufeSetzen(d.vault, 'klein', 'claude-haiku-5-5', 'low');
     expect((await stufenLaden(d.vault)).stufen.klein).toEqual({ modell: 'claude-haiku-5-5', aufwand: 'low' });

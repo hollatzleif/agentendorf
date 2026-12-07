@@ -59,6 +59,16 @@ export interface Motor {
   starten(auftrag: LaufAuftrag): AsyncIterable<LaufEreignis>;
 }
 
+/** E274: Das Modell hat sein Limit erreicht (z. B. Monatslimit) – eine kleinere Stufe kann weitermachen. */
+export class ModellLimitFehler extends Error {
+  constructor(
+    meldung: string,
+    readonly zurueck: string | null,
+  ) {
+    super(meldung);
+  }
+}
+
 export class AbbruchFehler extends Error {
   constructor() {
     super('Abgebrochen.');

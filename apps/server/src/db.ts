@@ -435,6 +435,11 @@ const MIGRATIONEN: string[] = [
   CREATE INDEX nachrichten_chat_rolle ON nachrichten (chat_id, rolle, erstellt);
   CREATE TABLE nutzung (tag TEXT NOT NULL, schluessel TEXT NOT NULL, anzahl INTEGER NOT NULL, PRIMARY KEY (tag, schluessel));
   `,
+  // 31: E274 – Fable nirgends mehr (Leif); bestehende Chats laufen weiter mit Opus. Ausweichen bei Modell-Limit: höchstens einmal je Lauf.
+  `
+  UPDATE chats SET modell = 'claude-opus-5-5' WHERE modell LIKE 'claude-fable%';
+  ALTER TABLE laeufe ADD COLUMN ausweich_von TEXT;
+  `,
 ];
 
 export function dbOeffnen(datei: string): DB {
