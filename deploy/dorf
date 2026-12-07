@@ -311,14 +311,15 @@ cmd_empfangen() {
   ln -sfn "$ziel" "$AKTUELL.neu" && mv -T "$AKTUELL.neu" "$AKTUELL"
   ln -sfn "$AKTUELL/deploy/dorf" /usr/local/bin/dorf 2>/dev/null || true
   if cmd_deploy; then
-    # nur die letzten 3 Versionen behalten
-    ls -1dt "$APP"/releases/* | tail -n +4 | while read -r alt; do
+    # E274: nur die aktuelle und EINE Version für den Rückweg behalten (die Platte hat 48 GB, ein Rechenraum-Image ~6 GB)
+    ls -1dt "$APP"/releases/* | tail -n +3 | while read -r alt; do
       docker image rm "agentendorf:$(basename "$alt")" "agentendorf-werkstatt:$(basename "$alt")" >/dev/null 2>&1 || true
       rm -rf "$alt"
     done
     rechenraum_aufraeumen
     browser_aufraeumen
     coding_aufraeumen
+    images_aufraeumen
     programme_installieren "$tmp"
     gruen "Deploy von $version erfolgreich."
   else
@@ -359,6 +360,24 @@ programme_installieren() {
   [ ! -d "$daten/programme" ] || mv "$daten/programme" "$daten/programme.alt"
   mv "$neu" "$daten/programme" && rm -rf "$daten/programme.alt"
   info "Programme ($kennung) übernommen."
+}
+
+# E274: Nach jedem erfolgreichen Deploy auch Reste gescheiterter Deploys entfernen – Dorf-/Werkstatt-Images ohne behaltene
+# Version (die alte Schleife sah nur Versionsordner), Images ohne Namen und den Build-Zwischenspeicher. Images, die ein
+# Container benutzt, lässt Docker ohnehin stehen. Fehler hier brechen den Deploy nicht ab – das Dorf läuft ja schon.
+images_aufraeumen() {
+  local behalten repo tag frei
+  behalten=$(find "$APP/releases" -mindepth 1 -maxdepth 1 -printf '%f\n' 2>/dev/null || true)
+  for repo in agentendorf agentendorf-werkstatt; do
+    docker images "$repo" --format '{{.Tag}}' 2>/dev/null | while read -r tag; do
+      [ -n "$tag" ] && [ "$tag" != "<none>" ] || continue
+      grep -qx "$tag" <<< "$behalten" || docker image rm "$repo:$tag" >/dev/null 2>&1 || true
+    done
+  done
+  docker image prune -f >/dev/null 2>&1 || true
+  docker builder prune -f >/dev/null 2>&1 || true
+  frei=$(df -B1 --output=avail "$(docker info -f '{{.DockerRootDir}}' 2>/dev/null || echo /var/lib/docker)" 2>/dev/null | tail -1 | tr -d ' ' || true)
+  [[ ! "$frei" =~ ^[0-9]+$ ]] || info "Aufgeräumt – frei: $((frei / 1024 / 1024)) MB."
 }
 
 # Rechenraum-Images, die keine der behaltenen Versionen mehr braucht, entfernen (sie sind groß).

@@ -16,10 +16,11 @@ docker() {
     load) local inhalt; inhalt=$(cat); case "$inhalt" in rr:*) touch "$BILDER/${inhalt#rr:}" ;; bb:*) touch "$BILDER/b-${inhalt#bb:}" ;; cc:*) touch "$BILDER/c-${inhalt#cc:}" ;; esac ;;
     image)
       case "$2" in
+        prune) : ;;
         inspect) case "$3" in agentendorf-browser:*) [ -e "$BILDER/b-${3#agentendorf-browser:}" ] ;; agentendorf-coding:*) [ -e "$BILDER/c-${3#agentendorf-coding:}" ] ;; *) [ -e "$BILDER/${3#agentendorf-rechenraum:}" ] ;; esac ;;
-        rm) shift 2; local b; for b in "$@"; do case "$b" in agentendorf-browser:*) rm -f "$BILDER/b-${b#agentendorf-browser:}" ;; agentendorf-coding:*) rm -f "$BILDER/c-${b#agentendorf-coding:}" ;; *) rm -f "$BILDER/${b#agentendorf-rechenraum:}" ;; esac; done ;;
+        rm) shift 2; local b; for b in "$@"; do case "$b" in agentendorf:*|agentendorf-werkstatt:*) rm -f "$BILDER/d-${b%%:*}@${b#*:}" ;; agentendorf-browser:*) rm -f "$BILDER/b-${b#agentendorf-browser:}" ;; agentendorf-coding:*) rm -f "$BILDER/c-${b#agentendorf-coding:}" ;; *) rm -f "$BILDER/${b#agentendorf-rechenraum:}" ;; esac; done ;;
       esac ;;
-    images) if [ "$2" = agentendorf-browser ]; then find "$BILDER" -name 'b-*' -printf '%f\n' | sed 's/^b-//'; elif [ "$2" = agentendorf-coding ]; then find "$BILDER" -name 'c-*' -printf '%f\n' | sed 's/^c-//'; else find "$BILDER" -type f ! -name 'b-*' ! -name 'c-*' -printf '%f\n'; fi ;;
+    images) if [ "$2" = agentendorf ] || [ "$2" = agentendorf-werkstatt ]; then find "$BILDER" -name "d-$2@*" -printf '%f\n' | sed "s/^d-$2@//"; elif [ "$2" = agentendorf-browser ]; then find "$BILDER" -name 'b-*' -printf '%f\n' | sed 's/^b-//'; elif [ "$2" = agentendorf-coding ]; then find "$BILDER" -name 'c-*' -printf '%f\n' | sed 's/^c-//'; else find "$BILDER" -type f ! -name 'b-*' ! -name 'c-*' ! -name 'd-*' -printf '%f\n'; fi ;;
     *) : ;;
   esac
 }
@@ -60,11 +61,18 @@ buendel() { # version [rechenraum-kennung [mit-image]]   (BROWSER=kennung[:mit] 
   echo "$d.tar.gz"
 }
 
-for v in v1 v2 v3 v4; do cmd_empfangen < "$(buendel $v)" >/dev/null; done
+# Jede Version bringt ihre Images mit (wie docker load); vor v4 bleibt der Rest eines gescheiterten Deploys liegen
+for v in v1 v2 v3 v4; do
+  [ "$v" != v4 ] || touch "$BILDER/d-agentendorf@kaputt" "$BILDER/d-agentendorf-werkstatt@kaputt"
+  touch "$BILDER/d-agentendorf@$v" "$BILDER/d-agentendorf-werkstatt@$v"
+  cmd_empfangen < "$(buendel $v)" >/dev/null
+done
 [ "$(cat "$AKTUELL/VERSION")" = v4 ] || fehler "aktuelle Version sollte v4 sein"
-[ "$(find "$APP/releases" -mindepth 1 -maxdepth 1 | wc -l)" -eq 3 ] || fehler "es sollten 3 Versionen bleiben"
-[ ! -e "$APP/releases/v1" ] || fehler "v1 hätte aufgeräumt werden müssen"
-echo "Umschalten und Aufräumen: bestanden"
+[ "$(find "$APP/releases" -mindepth 1 -maxdepth 1 | wc -l)" -eq 2 ] || fehler "es sollten 2 Versionen bleiben (E274)"
+[ ! -e "$APP/releases/v2" ] || fehler "v2 hätte aufgeräumt werden müssen"
+[ "$(find "$BILDER" -name 'd-*' -printf '%f\n' | LC_ALL=C sort | tr '\n' ' ')" = "$(printf '%s\n' d-agentendorf@v3 d-agentendorf@v4 d-agentendorf-werkstatt@v3 d-agentendorf-werkstatt@v4 | LC_ALL=C sort | tr '\n' ' ')" ] \
+  || fehler "nur die Images der behaltenen Versionen dürfen bleiben: $(find "$BILDER" -name 'd-*' -printf '%f ')"
+echo "Umschalten und Aufräumen (2 Versionen, Reste gescheiterter Deploys): bestanden"
 
 GESUND=nein
 if cmd_empfangen < "$(buendel v5)" >/dev/null 2>&1; then fehler "kaputter Deploy wurde als Erfolg gemeldet"; fi
