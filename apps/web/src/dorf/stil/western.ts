@@ -597,7 +597,8 @@ function laden(b: Bausatz, o: LadenOpt) {
   if (o.rohr !== false) rauch = (o.rohr === 'kamin' ? kamin : ofenrohr)(b, x + o.w * 0.27, B + h + dachH * 0.3, zm - d * 0.22, 0.75);
   if (o.seitenfenster !== false)
     for (const s of [-1, 1]) for (const fz of [zm - d * 0.22, zm + d * 0.22]) hausfenster(b, x + s * (o.w / 2 + 0.003), B + Math.min(h * 0.55, 1.05), fz, (s * PI) / 2, { w: 0.3, h: 0.48 });
-  return { x, zv, zm, h, oben: B + h, top, rauch, hinten: zv - d };
+  // zf = Vorderseite der Scheinfassade (zv + 0,09, aufgerundet): Türen und Fenster gehören dorthin, sonst stecken sie in der Fassade (E286)
+  return { x, zv, zf: fh > 0 ? zv + 0.1 : zv, zm, h, oben: B + h, top, rauch, hinten: zv - d };
 }
 
 /** fünfzackiger Stern (Sheriff) flach in der x/y-Ebene, Blick nach +z */
@@ -717,13 +718,13 @@ const rathaus: Bauer = (b) => {
   const hx = -0.6;
   const H = laden(b, { w: 2.6, d: 2.3, h: 2.55, x: hx, zv: 0.5, farbe: W.weiss, ecke: W.blau, fh: 0.7, form: 'giebel', rohr: 'kamin' });
   veranda(b, hx, 0.5, 2.6, 0.95, { balkon: true, h: 1.2, frei: [[-0.5, 0.5]] });
-  holztuer(b, hx, 0.5, 0, { w: 0.66, h: 1.0, farbe: W.blau, glas: true, y0: B + 0.1 });
+  holztuer(b, hx, H.zf, 0, { w: 0.66, h: 1.0, farbe: W.blau, glas: true, y0: B + 0.1 });
   for (const s of [-1, 1]) {
-    hausfenster(b, hx + s * 0.86, B + 0.78, 0.5, 0, { w: 0.4, h: 0.6, laden: W.blau });
-    hausfenster(b, hx + s * 0.86, B + 1.98, 0.5, 0, { w: 0.34, h: 0.5, laden: W.blau, bogen: true });
+    hausfenster(b, hx + s * 0.86, B + 0.78, H.zf, 0, { w: 0.4, h: 0.6, laden: W.blau });
+    hausfenster(b, hx + s * 0.86, B + 1.98, H.zf, 0, { w: 0.34, h: 0.5, laden: W.blau, bogen: true });
     haengelampe(b, hx + s * 0.62, B + 1.29, 1.15);
   }
-  holztuer(b, hx, 0.5, 0, { w: 0.46, h: 0.86, farbe: W.blau, glas: true, y0: B + 1.38 });
+  holztuer(b, hx, H.zf, 0, { w: 0.46, h: 0.86, farbe: W.blau, glas: true, y0: B + 1.38 });
   tafel(b, 'RATHAUS', hx, B + 2.76, 0.6, 1.5, 0.3, W.blau, W.weiss);
   stern(b, hx, B + 3.46, 0.6, 0.15);
   // Glockentürmchen auf dem First mit Wetterfahne
@@ -744,9 +745,9 @@ const rathaus: Bauer = (b) => {
   for (let i = 1; i < 8; i++) linie(b, quader(0.016, 0.012, 0.6), sx - 0.8 + i * 0.2, B + 0.08, 0.61);
   for (const s of [-1, 1]) b.teil(quader(0.06, 1.12, 0.06), W.holzDunkel, sx + s * 0.72, B + 0.6, 0.86);
   for (let i = 0; i < 3; i++) b.teil(kasten(1.7, 0.04, 0.26, 0.01), i % 2 ? dunkler(W.schindel, 0.07) : W.schindel, sx, B + 1.31 - i * 0.055, 0.4 + i * 0.22, { rx: 0.25, name: i % 2 ? 'dach2' : 'dach' });
-  holztuer(b, sx - 0.32, 0.3, 0, { w: 0.46, h: 0.86, farbe: W.holzDunkel, y0: B + 0.06 });
+  holztuer(b, sx - 0.32, 0.4, 0, { w: 0.46, h: 0.86, farbe: W.holzDunkel, y0: B + 0.06 });
   // Zellenfenster mit Gitter
-  for (const [fx, fz, ry] of [[sx + 0.4, 0.3, 0], [sx + 0.803, -0.6, PI / 2]] as const)
+  for (const [fx, fz, ry] of [[sx + 0.4, 0.4, 0], [sx + 0.803, -0.6, PI / 2]] as const)
     b.mit(fx, B + 0.82, fz, ry, () => {
       fenster(b, 0, 0, 0, 0, { w: 0.36, h: 0.4, rahmen: W.holzDunkel });
       for (let i = -1; i <= 1; i++) b.teil(quader(0.022, 0.44, 0.022), W.eisen, i * 0.1, 0, 0.07);
@@ -877,8 +878,8 @@ const bibliothek: Bauer = (b) => {
   platz(b);
   const H = laden(b, { w: 2.9, d: 2.4, h: 1.85, zv: 0.65, farbe: W.blau, ecke: W.weiss, fh: 0.8, form: 'stufe' });
   veranda(b, 0, 0.65, 2.9, 0.98, { h: 1.15, frei: [[-0.5, 0.5]] });
-  holztuer(b, 0, 0.65, 0, { glas: true, farbe: W.holzDunkel, y0: B + 0.1 });
-  for (const s of [-1, 1]) fenster(b, s * 0.95, B + 0.85, 0.65, 0, { w: 0.7, h: 0.56, rahmen: W.weiss, kreuz: true, bank: true });
+  holztuer(b, 0, H.zf, 0, { glas: true, farbe: W.holzDunkel, y0: B + 0.1 });
+  for (const s of [-1, 1]) fenster(b, s * 0.95, B + 0.85, H.zf, 0, { w: 0.7, h: 0.56, rahmen: W.weiss, kreuz: true, bank: true });
   tafel(b, 'ZEITUNG & BÜCHER', 0, B + 2.2, 0.75, 2.2, 0.3, W.weiss);
   // aufgeschlagenes Buch im Giebelfeld
   for (const s of [-1, 1]) b.teil(kasten(0.3, 0.36, 0.03, 0.01), W.weiss, s * 0.155, B + 2.86, 0.75, { ry: -s * 0.25 });
@@ -946,16 +947,16 @@ const post: Bauer = (b) => {
   const x = -0.8;
   const H = laden(b, { w: 2.5, d: 2.3, h: 1.8, x, zv: 0.6, farbe: W.gruen, ecke: W.weiss, fh: 0.75, form: 'bogen' });
   veranda(b, x, 0.6, 2.5, 0.92, { h: 1.15, frei: [[-0.45, 0.45]] });
-  holztuer(b, x, 0.6, 0, { farbe: W.holzDunkel, y0: B + 0.1 });
+  holztuer(b, x, H.zf, 0, { farbe: W.holzDunkel, y0: B + 0.1 });
   tafel(b, 'POST', x, B + 2.08, 0.7, 1.2, 0.36, W.weiss);
   // Posthorn im Bogen
   b.teil(torus(0.11, 0.028), W.messing, x - 0.03, B + 2.86, 0.72, METALL);
   b.teil(kegel(0.1, 0.22, 8), W.messing, x + 0.2, B + 2.78, 0.72, { rz: PI / 2, ...METALL });
   aushang(b, 'KUTSCHEN', x + 1.05, B + 1.98, 0.69, { w: 0.66, h: 0.22, grund: W.senf });
   // Schalter links mit Messinggitter, rechts die Brieffächer
-  fenster(b, x - 0.82, B + 0.86, 0.6, 0, { w: 0.44, h: 0.5, rahmen: W.weiss, bank: true });
-  for (let i = -1; i <= 1; i++) b.teil(quader(0.016, 0.5, 0.016), W.messing, x - 0.82 + i * 0.11, B + 0.86, 0.66, METALL);
-  b.mit(x + 0.82, B + 0.88, 0.63, 0, () => {
+  fenster(b, x - 0.82, B + 0.86, H.zf, 0, { w: 0.44, h: 0.5, rahmen: W.weiss, bank: true });
+  for (let i = -1; i <= 1; i++) b.teil(quader(0.016, 0.5, 0.016), W.messing, x - 0.82 + i * 0.11, B + 0.86, H.zf + 0.06, METALL);
+  b.mit(x + 0.82, B + 0.88, H.zf + 0.03, 0, () => {
     b.teil(kasten(0.62, 0.52, 0.07, 0.01), W.holzDunkel, 0, 0, 0);
     for (let r = 0; r < 3; r++) for (let i = 0; i < 4; i++) if ((r * 4 + i) % 3 !== 1) b.teil(quader(0.1, 0.09, 0.02), r % 2 ? W.tuch : W.weiss, -0.21 + i * 0.14, -0.16 + r * 0.16, 0.035, { rz: ((i + r) % 2 ? 1 : -1) * 0.12 });
   });
@@ -1090,18 +1091,18 @@ const corpshaus: Bauer = (b) => {
   const H = laden(b, { w: 3.3, d: 2.4, h: 2.5, zv: 0.5, farbe: W.holz, front: W.rot, ecke: W.weiss, gesims: W.senf, fh: 0.75, form: 'stufe', rohr: 'kamin' });
   kamin(b, -0.9, B + 2.6, H.zm - 0.5, 0.7);
   veranda(b, 0, 0.5, 3.3, 0.98, { balkon: true, h: 1.2, frei: [[-0.55, 0.55]] });
-  schwingtuer(b, 0, 0.5, { y0: B + 0.1 });
+  schwingtuer(b, 0, H.zf, { y0: B + 0.1 });
   tafel(b, 'SALOON', 0, B + 2.84, 0.6, 2.0, 0.42, W.schwarz, W.senf);
   b.mit(0, B + 3.42, 0.62, 0, () => schaedel(b, 0, 0, 0, 0, 1.7));
   for (const s of [-1, 1]) {
-    fenster(b, s * 1.1, B + 0.9, 0.5, 0, { w: 0.62, h: 0.56, rahmen: W.weiss, kreuz: true, bank: true });
-    hausfenster(b, s * 1.1, B + 1.98, 0.5, 0, { w: 0.36, h: 0.52, laden: W.senf, bogen: true });
+    fenster(b, s * 1.1, B + 0.9, H.zf, 0, { w: 0.62, h: 0.56, rahmen: W.weiss, kreuz: true, bank: true });
+    hausfenster(b, s * 1.1, B + 1.98, H.zf, 0, { w: 0.36, h: 0.52, laden: W.senf, bogen: true });
     haengelampe(b, s * 0.82, B + 1.29, 1.2);
     // Blumenkästen am Balkon
     b.teil(kasten(0.6, 0.09, 0.12, 0.01), W.holzDunkel, s * 0.9, B + 1.47, 1.5);
     for (let i = 0; i < 4; i++) b.teil(kugel(0.045, 6, 4), i % 2 ? W.rot : W.senf, s * 0.9 - 0.2 + i * 0.13, B + 1.55, 1.5);
   }
-  holztuer(b, 0, 0.5, 0, { w: 0.44, h: 0.84, farbe: W.senf, glas: true, y0: B + 1.38 });
+  holztuer(b, 0, H.zf, 0, { w: 0.44, h: 0.84, farbe: W.senf, glas: true, y0: B + 1.38 });
   aushang(b, 'BIER', -1.45, B + 2.62, 0.6, { w: 0.5, h: 0.24, grund: W.senf });
   schaukelstuhl(b, 1.05, B + 1.38, 0.95, -0.3, W.holzDunkel);
   // Klavier rechts, die Noten tanzen
@@ -1168,12 +1169,12 @@ const bank: Bauer = (b) => {
   b.teil(zylinder(0.15, 0.15, 0.04, 14), W.messing, x, B + 3.08, 0.71, { rx: PI / 2, ...METALL });
   b.teil(torus(0.1, 0.014), W.schindel, x, B + 3.08, 0.735);
   // schwere Doppeltür mit Messingnieten, Gitterfenster
-  b.teil(kasten(0.84, 1.14, 0.06, 0.012), W.weiss, x, B + 0.69, 0.61);
+  b.teil(kasten(0.84, 1.14, 0.06, 0.012), W.weiss, x, B + 0.69, H.zf + 0.01);
   for (const s of [-1, 1]) {
-    b.teil(kasten(0.35, 1.02, 0.05, 0.01), W.holzDunkel, x + s * 0.18, B + 0.63, 0.635);
-    for (const yy of [0.3, 0.63, 0.96]) b.teil(kugel(0.022, 6, 4), W.messing, x + s * 0.18, B + yy, 0.665, METALL);
-    b.teil(torus(0.04, 0.01), W.messing, x + s * 0.06, B + 0.66, 0.67, METALL);
-    b.mit(x + s * 0.86, B + 0.95, 0.6, 0, () => {
+    b.teil(kasten(0.35, 1.02, 0.05, 0.01), W.holzDunkel, x + s * 0.18, B + 0.63, H.zf + 0.035);
+    for (const yy of [0.3, 0.63, 0.96]) b.teil(kugel(0.022, 6, 4), W.messing, x + s * 0.18, B + yy, H.zf + 0.065, METALL);
+    b.teil(torus(0.04, 0.01), W.messing, x + s * 0.06, B + 0.66, H.zf + 0.07, METALL);
+    b.mit(x + s * 0.86, B + 0.95, H.zf, 0, () => {
       fenster(b, 0, 0, 0, 0, { w: 0.36, h: 0.72, rahmen: W.weiss, bogen: true, bank: true });
       for (let i = -1; i <= 1; i++) b.teil(quader(0.02, 0.86, 0.02), W.eisen, i * 0.1, 0.06, 0.065);
       for (const yy of [-0.2, 0.15]) b.teil(quader(0.36, 0.02, 0.02), W.eisen, 0, yy, 0.065);
@@ -1217,8 +1218,8 @@ const boerse: Bauer = (b) => {
   const x = -1.25;
   const H = laden(b, { w: 1.9, d: 2.0, h: 1.7, x, zv: 0.45, farbe: W.holzHell, front: W.holzHell, ecke: W.rot, gesims: W.rot, fh: 0.7 });
   veranda(b, x, 0.45, 1.9, 0.85, { h: 1.1, frei: [[-0.2, 0.75]], n: 3, stufeX: 0.3, pfosten: W.holzDunkel });
-  holztuer(b, x + 0.35, 0.45, 0, { farbe: W.rot, y0: B + 0.1, w: 0.46, h: 0.9 });
-  hausfenster(b, x - 0.45, B + 0.85, 0.45, 0, { w: 0.4, h: 0.5 });
+  holztuer(b, x + 0.35, H.zf, 0, { farbe: W.rot, y0: B + 0.1, w: 0.46, h: 0.9 });
+  hausfenster(b, x - 0.45, B + 0.85, H.zf, 0, { w: 0.4, h: 0.5 });
   tafel(b, 'GOLDANKAUF', x, B + 2.0, 0.55, 1.6, 0.26, W.schwarz, W.senf);
   // Tisch mit Goldwaage und Nuggets
   b.mit(x - 0.45, B + 0.1, 0.95, 0, () => {
@@ -1272,8 +1273,8 @@ const einkaufsladen: Bauer = (b) => {
   const H = laden(b, { w: 3.2, d: 2.4, h: 1.9, zv: 0.6, farbe: W.senf, ecke: W.gruen, gesims: W.gruen, fh: 0.8 });
   veranda(b, 0, 0.6, 3.2, 1.0, { h: 1.15, frei: [[-0.5, 0.5]], dach: false, pfosten: W.gruen });
   markise(b, 0, B + 1.5, 0.66, 3.3, 1.2, W.gruen, W.tuch, 0.25);
-  holztuer(b, 0, 0.6, 0, { glas: true, farbe: W.gruen, y0: B + 0.1, w: 0.56 });
-  for (const s of [-1, 1]) fenster(b, s * 1.02, B + 0.86, 0.6, 0, { w: 0.8, h: 0.58, rahmen: W.weiss, kreuz: true, bank: true });
+  holztuer(b, 0, H.zf, 0, { glas: true, farbe: W.gruen, y0: B + 0.1, w: 0.56 });
+  for (const s of [-1, 1]) fenster(b, s * 1.02, B + 0.86, H.zf, 0, { w: 0.8, h: 0.58, rahmen: W.weiss, kreuz: true, bank: true });
   tafel(b, 'GEMISCHTWAREN', 0, B + 2.26, 0.7, 2.6, 0.32, W.gruen, W.tuch);
   aushang(b, 'TABAK', 1.42, B + 2.1, 0.69, { w: 0.5, h: 0.22, grund: W.weiss });
   // Töpfe und Pfannen am Balken klappern
@@ -1397,8 +1398,8 @@ const codehaus: Bauer = (b) => {
   const x = -0.5;
   const H = laden(b, { w: 2.6, d: 2.3, h: 1.9, x, zv: 0.55, farbe: W.holzGrau, ecke: W.holzDunkel, gesims: W.holzDunkel, fh: 0.7, form: 'stufe', dach: W.blech });
   veranda(b, x, 0.55, 2.6, 0.92, { h: 1.15, frei: [[-0.45, 0.45]], dach: W.blech, pfosten: W.holzDunkel });
-  holztuer(b, x, 0.55, 0, { farbe: W.holzDunkel, y0: B + 0.1 });
-  for (const s of [-1, 1]) hausfenster(b, x + s * 0.85, B + 0.88, 0.55, 0, { w: 0.46, h: 0.52 });
+  holztuer(b, x, H.zf, 0, { farbe: W.holzDunkel, y0: B + 0.1 });
+  for (const s of [-1, 1]) hausfenster(b, x + s * 0.85, B + 0.88, H.zf, 0, { w: 0.46, h: 0.52 });
   tafel(b, 'TELEGRAF', x, B + 2.2, 0.65, 1.7, 0.3, W.eisen, W.licht);
   // Zahnräder im Giebelfeld greifen ineinander
   drehend(b, x - 0.22, B + 2.84, 0.68, (u) => zahnrad(u, 0.24), { tempo: 0.7 });
@@ -1497,8 +1498,8 @@ const atelier: Bauer = (b) => {
   b.teil(kasten(0.86, 0.035, 1.3, 0.01), W.weiss, x + 0.66, B + 2.22, H.zm - 0.1, { rz: -a });
   for (const dz of [-0.31, 0.31]) b.teil(quader(0.74, 0.02, 0.56), glas(), x + 0.66, B + 2.245, H.zm - 0.1 + dz, { rz: -a });
   veranda(b, x, 0.55, 2.5, 0.88, { h: 1.15, frei: [[-0.45, 0.45]], pfosten: W.weiss });
-  holztuer(b, x, 0.55, 0, { glas: true, farbe: W.blau, y0: B + 0.1 });
-  for (const s of [-1, 1]) fenster(b, x + s * 0.82, B + 0.86, 0.55, 0, { w: 0.5, h: 0.56, rahmen: W.weiss, kreuz: true, bank: true });
+  holztuer(b, x, H.zf, 0, { glas: true, farbe: W.blau, y0: B + 0.1 });
+  for (const s of [-1, 1]) fenster(b, x + s * 0.82, B + 0.86, H.zf, 0, { w: 0.5, h: 0.56, rahmen: W.weiss, kreuz: true, bank: true });
   tafel(b, 'FOTOGRAF', x, B + 2.2, 0.65, 1.7, 0.3, W.weiss);
   // Malerpalette im Giebel, Farbmuster an der Fassade
   b.teil(zylinder(0.17, 0.17, 0.03, 12), W.holzHell, x, B + 2.84, 0.66, { rx: PI / 2, sx: 1.25 });
@@ -1803,8 +1804,8 @@ const haus: Bauer = (b, g, rnd) => {
     const w = 2.5 + rnd() * 0.5;
     const H = laden(b, { w, d: 2.3, h: 1.85, zv: 0.6, farbe: f1, ecke: trim, fh: 0.75, form });
     veranda(b, 0, 0.6, w, 0.92, { h: 1.15, frei: [[-0.45, 0.45]], pfosten: trim });
-    holztuer(b, 0, 0.6, 0, { farbe: W.holzDunkel, y0: B + 0.1, glas: rnd() < 0.5 });
-    for (const s of [-1, 1]) hausfenster(b, s * 0.85, B + 0.86, 0.6, 0, { w: 0.46, h: 0.54 });
+    holztuer(b, 0, H.zf, 0, { farbe: W.holzDunkel, y0: B + 0.1, glas: rnd() < 0.5 });
+    for (const s of [-1, 1]) hausfenster(b, s * 0.85, B + 0.86, H.zf, 0, { w: 0.46, h: 0.54 });
     tafel(b, name, 0, B + 2.18, 0.7, Math.min(w - 0.7, 2.0), 0.28, W.tuch);
     schaukelstuhl(b, -0.85, B + 0.1, 1.05, 0.3);
     fass(b, 0.95, B + 0.1, 1.0, 0.9);
@@ -1856,13 +1857,13 @@ const haus: Bauer = (b, g, rnd) => {
     // Pension: zweistöckig mit Balkon und Wäsche
     const H = laden(b, { w: 2.9, d: 2.3, h: 2.45, zv: 0.5, farbe: f1, ecke: trim, fh: 0.6, form, rohr: 'kamin' });
     veranda(b, 0, 0.5, 2.9, 0.95, { balkon: true, h: 1.2, frei: [[-0.5, 0.5]], pfosten: trim });
-    holztuer(b, 0, 0.5, 0, { farbe: W.holzDunkel, y0: B + 0.1, glas: true, w: 0.54 });
+    holztuer(b, 0, H.zf, 0, { farbe: W.holzDunkel, y0: B + 0.1, glas: true, w: 0.54 });
     const lf = trim === W.weiss ? W.holzDunkel : trim;
     for (const s of [-1, 1]) {
-      hausfenster(b, s * 0.9, B + 0.82, 0.5, 0, { w: 0.4, h: 0.56, laden: lf });
-      hausfenster(b, s * 0.9, B + 1.95, 0.5, 0, { w: 0.34, h: 0.5, laden: lf });
+      hausfenster(b, s * 0.9, B + 0.82, H.zf, 0, { w: 0.4, h: 0.56, laden: lf });
+      hausfenster(b, s * 0.9, B + 1.95, H.zf, 0, { w: 0.34, h: 0.5, laden: lf });
     }
-    holztuer(b, 0, 0.5, 0, { w: 0.42, h: 0.82, farbe: W.holzDunkel, y0: B + 1.38 });
+    holztuer(b, 0, H.zf, 0, { w: 0.42, h: 0.82, farbe: W.holzDunkel, y0: B + 1.38 });
     tafel(b, name, 0, B + 2.7, 0.6, 1.9, 0.26, W.tuch);
     waescheleine(b, 0.75, 1.0, 0, 1.0, B + 1.38, 0.72);
     schaukelstuhl(b, -0.95, B + 1.38, 0.95, 0.3);

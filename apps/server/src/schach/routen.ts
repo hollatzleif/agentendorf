@@ -58,6 +58,11 @@ export function schachRouten(app: FastifyInstance, s: Schachhaus) {
     const b = z.object({ fen: Fen, elo: z.number().int() }).strict().parse(req.body);
     return { zug: await s.maiaZug(b.fen, b.elo) };
   });
+  // E286: Anteil eines Zugs bei Spielern dieser Stärke (Maia-Policy)
+  app.post('/api/schach/maia/anteil', async (req) => {
+    const b = z.object({ fen: Fen, elo: z.number().int(), zug: z.string().regex(/^[a-h][1-8][a-h][1-8][qrbn]?$/) }).strict().parse(req.body);
+    return s.maiaAnteil(b.fen, b.elo, b.zug);
+  });
 
   app.get('/api/schach/repertoire', async () => s.repertoire());
   app.post('/api/schach/repertoire/:id', async (req) => {

@@ -78,6 +78,8 @@ export interface RechenraumKlient {
   bildKann(): Promise<BildKann>;
   /** E281: Zug von Maia (lc0 mit Maia-Gewichten, „go nodes 1“) – UCI */
   maia?(fen: string, elo: number): Promise<string>;
+  /** E286: Maias Wahrscheinlichkeiten (die fünf häufigsten Züge, p in Prozent) – ohne Zufall */
+  maiaPolicy?(fen: string, elo: number): Promise<{ zug: string; p: number }[]>;
 }
 
 /**
@@ -173,6 +175,9 @@ export function rechenraumKlient(url: string, geheimnis: string, antwortMax = RE
     bildKann: () => post<BildKann>('/bild/kann', {}, 10_000),
     async maia(fen, elo) {
       return (await post<{ zug: string }>('/schach/maia', { fen, elo }, 30_000)).zug;
+    },
+    async maiaPolicy(fen, elo) {
+      return (await post<{ policy?: { zug: string; p: number }[] }>('/schach/maia', { fen, elo, zufall: false }, 30_000)).policy ?? [];
     },
   };
 }

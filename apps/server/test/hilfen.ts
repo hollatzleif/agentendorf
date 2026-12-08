@@ -51,6 +51,7 @@ export async function testDorf(
     hafenHolen?: typeof fetch;
     schachHolen?: typeof fetch;
     schachMaia?: (fen: string, elo: number) => Promise<string>;
+    schachMaiaPolicy?: (fen: string, elo: number) => Promise<{ zug: string; p: number }[]>;
   } = {},
 ) {
   const daten = tempOrdner();
@@ -82,6 +83,7 @@ export async function testDorf(
     hafenHolen: opt.hafenHolen,
     schachHolen: opt.schachHolen,
     schachMaia: opt.schachMaia,
+    schachMaiaPolicy: opt.schachMaiaPolicy,
     // nie echtes Netz in Tests
     boerseFx: opt.boerseFx ?? (async (w) => ({ datum: '2026-11-13', kurs: w === 'CHF' ? 0.94 : 1.1 })),
   });

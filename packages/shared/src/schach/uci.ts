@@ -15,7 +15,7 @@ export interface AnalyseAuftrag {
   fen: string;
   /** Suchtiefe (Standard 14) */
   tiefe?: number;
-  /** oder Zeit in ms */
+  /** oder Zeit in ms (mit `tiefe` zusammen: was zuerst erreicht ist, E286) */
   ms?: number;
   /** Anzahl Varianten (Standard 3) */
   multipv?: number;
@@ -144,7 +144,9 @@ export class UciEngine {
       (a.ms ?? 0) + 60_000,
     );
     this.kanal.senden(`position fen ${a.fen}`);
-    this.kanal.senden(a.ms ? `go movetime ${Math.round(a.ms)}` : `go depth ${Math.max(1, Math.min(30, a.tiefe ?? 14))}`);
+    // E286: Tiefe UND Zeit zusammen = was zuerst erreicht ist (Stockfish beendet die Suche dann)
+    const tiefeBefehl = `depth ${Math.max(1, Math.min(30, a.tiefe ?? 14))}`;
+    this.kanal.senden(a.ms && a.tiefe ? `go ${tiefeBefehl} movetime ${Math.round(a.ms)}` : a.ms ? `go movetime ${Math.round(a.ms)}` : `go ${tiefeBefehl}`);
     const best = await p;
     const liste = [...zeilen.entries()].sort((x, y) => x[0] - y[0]).map(([, z]) => ({ zug: z.zug, wert: z.wert, pv: z.pv }));
     // Absichern: bestmove an die Spitze, falls die Engine unvollständig berichtet hat

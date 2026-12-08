@@ -119,7 +119,7 @@ export class Schachhaus {
       /** Quelle des Rätsel-Imports (Standard: database.lichess.org; die Browser-Tests nehmen eine kleine CSV) */
       raetselUrl?: string;
       /** E281: Maia im Rechenraum (lc0) */
-      maia?: { zug: (fen: string, elo: number) => Promise<string>; da: () => boolean };
+      maia?: { zug: (fen: string, elo: number) => Promise<string>; policy?: (fen: string, elo: number) => Promise<{ zug: string; p: number }[]>; da: () => boolean };
     },
   ) {}
 
@@ -623,6 +623,22 @@ export class Schachhaus {
       throw new DorfFehler(502, `Maia schlug einen ungültigen Zug vor (${zug}).`);
     }
     return zug;
+  }
+
+  /**
+   * E286: Wie oft wählen Spieler dieser Stärke den Zug `uci`? (Maias Policy, nur die fünf häufigsten; sonst null).
+   * Fürs Einordnen eines Fehlers („62 % der 1100er spielen hier e3“) – nie fürs Urteil selbst.
+   */
+  async maiaAnteil(fen: string, elo: number, uci: string): Promise<{ anteil: number | null; haeufigster: { zug: string; p: number } | null }> {
+    if (!this.o.maia?.da() || !this.o.maia.policy) throw new DorfFehler(503, 'Maia ist nicht eingerichtet (Rechenraum fehlt).');
+    if (!(MAIA_STUFEN as readonly number[]).includes(elo)) throw new DorfFehler(400, 'Maia gibt es für 1100 bis 1900 in Hunderter-Schritten.');
+    const c = new Chess(fen);
+    if (c.isGameOver()) throw new DorfFehler(400, 'Die Partie ist schon vorbei.');
+    const legal = new Set(c.moves({ verbose: true }).map((m) => m.from + m.to + (m.promotion ?? '')));
+    const liste = (await this.o.maia.policy(c.fen(), elo)).filter((x) => legal.has(x.zug) && Number.isFinite(x.p) && x.p >= 0 && x.p <= 100);
+    const eigen = liste.find((x) => x.zug === uci);
+    const top = [...liste].sort((a, b) => b.p - a.p)[0] ?? null;
+    return { anteil: eigen ? Math.round(eigen.p) : null, haeufigster: top ? { zug: top.zug, p: Math.round(top.p) } : null };
   }
 
   // ---- Repertoire (E281) ----

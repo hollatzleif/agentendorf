@@ -14,7 +14,9 @@ import {
   partieGenauigkeit,
   sanDeutsch,
   tipps as tippsBerechnen,
+  pvSan,
   uciZug,
+  varianteText,
   wertText,
   zugBeurteilen,
   zugWaehlen,
@@ -122,7 +124,10 @@ function BrettGriff({ px, setzen }: { px: number | null; setzen: (px: number | n
   );
 }
 const START = new Chess().fen();
-const ANALYSE_TIEFE = 12;
+/** E286: Tiefe 16, aber höchstens 1,5 s je Stellung (Handy); bei Fehler/Patzer einmal genauer nachrechnen */
+const ANALYSE_TIEFE = 16;
+const ANALYSE_MS = 1500;
+const NACHRECHNEN = { tiefe: 18, ms: 4000 };
 
 const neueId = () => (crypto.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
 const fenNach = (z: SchachGespeicherterZug) => {
@@ -258,7 +263,7 @@ export function SpielAnsicht({ einstellungen, maiaDa, start, onGestartet }: { ei
     setDroht(false);
     const f = aktuelleFen(partie);
     if (new Chess(f).isGameOver()) return setAnalyse(null);
-    analysieren({ fen: f, tiefe: ANALYSE_TIEFE, multipv: 3 })
+    analysieren({ fen: f, tiefe: ANALYSE_TIEFE, ms: ANALYSE_MS, multipv: 3 })
       .then((a) => !aus && setAnalyse(a))
       .catch((e) => !aus && !istAbgebrochen(e) && setFehler((e as Error).message));
     return () => {
@@ -383,9 +388,15 @@ export function SpielAnsicht({ einstellungen, maiaDa, start, onGestartet }: { ei
     setPartie(neu);
     setDenkt(true);
     try {
-      const vorher = analyse?.fen === new Chess(fv).fen() ? analyse : await analysieren({ fen: fv, tiefe: ANALYSE_TIEFE, multipv: 3 }, true);
-      const nachher = c.isGameOver() ? null : await analysieren({ fen: c.fen(), tiefe: ANALYSE_TIEFE, multipv: 1 });
-      const u = zugBeurteilen(fv, uci, vorher, nachher);
+      let vorher = analyse?.fen === new Chess(fv).fen() ? analyse : await analysieren({ fen: fv, tiefe: ANALYSE_TIEFE, ms: ANALYSE_MS, multipv: 3 }, true);
+      let nachher = c.isGameOver() ? null : await analysieren({ fen: c.fen(), tiefe: ANALYSE_TIEFE, ms: ANALYSE_MS, multipv: 1 });
+      let u = zugBeurteilen(fv, uci, vorher, nachher);
+      // E286: Ein „Fehler“/„Patzer“ wird erst gezeigt, wenn eine tiefere Suche ihn bestätigt (flache Suchen irren sich hier am ehesten)
+      if (u && (u.einstufung === 'fehler' || u.einstufung === 'patzer') && ref.current?.id === p.id) {
+        vorher = await analysieren({ fen: fv, ...NACHRECHNEN, multipv: 3 });
+        nachher = c.isGameOver() ? null : await analysieren({ fen: c.fen(), ...NACHRECHNEN, multipv: 1 });
+        u = zugBeurteilen(fv, uci, vorher, nachher);
+      }
       if (!u || ref.current?.id !== p.id) return;
       const mitUrteil: SchachGespeicherterZug = {
         ...zug,
@@ -395,6 +406,20 @@ export function SpielAnsicht({ einstellungen, maiaDa, start, onGestartet }: { ei
       neu = { ...ref.current!, zuege: [...ref.current!.zuege.slice(0, -1), mitUrteil] };
       setPartie(neu);
       setLetztesUrteil(u);
+      // E286: Bei Fehler/Patzer einordnen, wie verbreitet der Zug bei 1100ern ist (Maia) – kommt nach, hält das Spiel nicht auf
+      if (maiaDa && (u.einstufung === 'fehler' || u.einstufung === 'patzer')) {
+        const fertig = u;
+        void api<{ anteil: number | null; haeufigster: { zug: string; p: number } | null }>('/api/schach/maia/anteil', { body: { fen: fv, elo: 1100, zug: uci } })
+          .then((r) => {
+            if (r.anteil === null) return;
+            const h = r.haeufigster && r.haeufigster.zug !== uci ? (pvSan(fv, [r.haeufigster.zug])[0] ?? null) : null;
+            const satz = ` Spieler um 1100 spielen hier zu ${r.anteil} % ${sanDeutsch(fertig.san)}${h && r.haeufigster ? `, am häufigsten ${sanDeutsch(h)} (${r.haeufigster.p} %)` : ''}${r.anteil >= 30 ? ' – ein typischer Fehler' : ''}.`;
+            const ergaenzt = (x: ZugUrteil | null) => (x && x === fertig ? { ...x, text: x.text + satz } : x);
+            setLetztesUrteil(ergaenzt);
+            setWartet(ergaenzt);
+          })
+          .catch(() => undefined);
+      }
       const e = endeMitVerlauf(neu);
       if (e) return beenden(neu, e);
       if (einstellungen.lernmodus && (u.einstufung === 'fehler' || u.einstufung === 'patzer')) {
@@ -445,11 +470,23 @@ export function SpielAnsicht({ einstellungen, maiaDa, start, onGestartet }: { ei
 
   const erklaeren = async (u: ZugUrteil, fenVorher: string) => {
     setFehler('');
+    // E286: alle Fakten mitgeben (Schach, Bewertungen, beide Varianten, Motiv) – der Trainer formuliert nur
+    const wert = (w: ZugUrteil['vorher']) => (w.matt !== undefined ? `Matt in ${Math.abs(w.matt)} für ${w.matt > 0 ? 'Weiß' : 'Schwarz'}` : `${(w.cp ?? 0) > 0 ? '+' : ''}${((w.cp ?? 0) / 100).toFixed(2)}`);
+    const vor = new Chess(fenVorher);
+    const nach = new Chess(fenVorher);
+    uciZug(nach, u.uci);
     const frage = [
       `Stellung (FEN) vor meinem Zug: ${fenVorher}`,
+      vor.inCheck() ? `Ich stand im Schach. Legale Züge waren nur: ${vor.moves().map(sanDeutsch).join(', ')}.` : '',
       `Ich habe ${sanDeutsch(u.san)} gespielt. Der Code sagt: ${u.text}`,
-      'Erklär mir kurz und anschaulich, warum das (nicht) gut war und woran ich so etwas nächstes Mal erkenne.',
-    ].join('\n');
+      `Bewertung (Weiß-Sicht) vorher ${wert(u.vorher)}, nachher ${wert(u.nachher)}; Gewinnchance für mich ${u.gewinnchanceVorher} % → ${u.gewinnchanceNachher} %.`,
+      u.bester ? `Beste Variante laut Stockfish: ${varianteText(fenVorher, u.bester.pvSan)}` : '',
+      u.antwort ? `Nach meinem Zug spielt Stockfish: ${varianteText(nach.fen(), u.antwort.pvSan)}` : '',
+      u.motiv ? `Motiv (vom Code erkannt): ${u.motiv}` : '',
+      'Erklär mir kurz und anschaulich, warum das (nicht) gut war und woran ich so etwas nächstes Mal erkenne. Nenne nur Züge aus diesen Varianten oder solche, die du mit schach_zug_pruefen geprüft hast.',
+    ]
+      .filter(Boolean)
+      .join('\n');
     try {
       const r = await api<{ chatId: string }>('/api/aktionen/starten', { body: { id: 'Schachhaus/trainer', eingaben: { frage } } });
       setChatId(r.chatId);

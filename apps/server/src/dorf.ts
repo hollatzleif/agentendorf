@@ -135,6 +135,8 @@ const PFLICHT_DATEIEN = [
  * entsprechen (sha256), Leif sie also nie verändert hat. Alles andere bleibt unangetastet.
  */
 const VORLAGE_FRUEHERE_FASSUNGEN: Record<string, string[]> = {
+  // E286: Trainer bekommt Schach-Hinweis und Stockfish-Varianten
+  'Schachhaus/aktionen/trainer.md': ['35499c8f9577e653473848407d09a53baf04c9f1b4ff96a7d907bfbc7eb2e086'],
   // E260: Bibliothekar beschrieben
   'Bibliothek/gebaeude.md': ['033616f8cd973d9504fe8aeaf5f09702dda5bf36b93e8ea980846ec3e529a12e'],
   // E216: E213/E215 haben die Aktion geändert, ohne die alte Fassung hier einzutragen – jetzt alle drei
@@ -222,6 +224,8 @@ export async function dorfStarten(
     schachEngine?: ServerEngine;
     schachHolen?: typeof fetch;
     schachMaia?: (fen: string, elo: number) => Promise<string>;
+    /** E286 (Tests): Maias Wahrscheinlichkeiten */
+    schachMaiaPolicy?: (fen: string, elo: number) => Promise<{ zug: string; p: number }[]>;
     boerseFx?: (waehrung: Fremdwaehrung) => Promise<{ datum: string; kurs: number }>;
     /** Tests: Google Kalender nachgebaut */
     kalenderKlient?: KalenderKlient;
@@ -347,7 +351,9 @@ export async function dorfStarten(
     ...(opt.schachHolen ? { holen: opt.schachHolen } : {}),
     ...(konfig.schachRaetselUrl ? { raetselUrl: konfig.schachRaetselUrl } : {}),
     // Rechenraum wird erst später (bzw. in Tests nachträglich) gesetzt – darum spät binden
-    maia: opt.schachMaia ? { zug: opt.schachMaia, da: () => true } : { zug: (fen: string, elo: number) => agenten.rechenraum!.maia!(fen, elo), da: () => !!agenten.rechenraum?.maia },
+    maia: opt.schachMaia
+      ? { zug: opt.schachMaia, policy: opt.schachMaiaPolicy, da: () => true }
+      : { zug: (fen: string, elo: number) => agenten.rechenraum!.maia!(fen, elo), policy: (fen: string, elo: number) => agenten.rechenraum!.maiaPolicy!(fen, elo), da: () => !!agenten.rechenraum?.maia },
   });
   agenten.schach = schach;
   const ki = new SystemAufrufe({

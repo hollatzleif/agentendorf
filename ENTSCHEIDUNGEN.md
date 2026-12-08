@@ -3358,3 +3358,20 @@ Leif wollte die 40 Turnier-Bots über den Bürgermeister anlegen lassen. Der fan
   - **Grenze:** Nie mehr, als ein neuer Chat mit derselben Rolle oder Fähigkeit bekäme. Die Leine ändert sich nicht.
 - **Test:** Ein Bürgermeister-Chat mit „alter“ Liste ohne Turnier- und Schach-Werkzeuge ruft im nächsten Lauf `hafen_gruppe_status` und `schach_partien` auf, ohne „nicht erlaubt“. Ohne den Fix scheitert der Test.
 - **„Markt dex: 0 Pools“** ist kein Fehler: `DexMarkt.schritt` entdeckt erst, wenn mindestens ein dex-Bot läuft.
+
+## E286 – Schach-Erklärungen nachprüfbar richtig + Western-Türen (08.12.)
+
+**Anlass:** Leif bekam nach 6. e3 „Patzer – d4 hätte Läufer c5 und Springer e5 zugleich angegriffen. Besser war d4.“ und dachte, d4 sei unmöglich gewesen, weil er im Schach stand. Nachgerechnet: **d4 war legal** – der Bauer stellt sich wie e3 in die Diagonale des Lc5 und ist von der Dame gedeckt; Stockfish: d4 +5,3, e3 +1,0. Das Urteil stimmte, die Erklärung verschwieg aber das Schach und prüfte die „Gabel“ nur statisch.
+
+**Recherche – gibt es eine Schach-KI, die zuverlässig erklärt?** Nein. Stockfish liefert seit NNUE keine lesbaren Bewertungsanteile mehr (nur Bewertung, WDL, Varianten); Maia-2/3 und Lc0 liefern Zugwahrscheinlichkeiten, keine Absicht; ChessCoach (Kommentar-Netz) nennt sein Autor selbst „often wrong“; DecodeChess ist kommerziell ohne API; Forschung (Concept-guided Commentary, arXiv 2410.20811; ACT-Eval, arXiv 2608.04240) kommt zum Schluss: verlässlich nur, wenn die Fakten von Engine/Code kommen, das Sprachmodell nur formuliert und jede Behauptung gegen die Engine geprüft wird. Das Dorf macht das schon – also bessere Fakten statt neuem Modell.
+
+**Geändert (packages/shared/src/schach/erklaeren.ts):**
+- `schachHinweis`: Stand der Spieler im Schach, beginnt der Grund mit „Du standst im Schach (Läufer c5) – d4, e3, Tf2 und Kh1 wehren es ab.“ (Abwehrzüge aus chess.js, bei mehr als 6 nur „auch X wehrt es ab“).
+- Motive gegen die Variante: `materialNachPv` spielt die Engine-Variante (≤ 8 Halbzüge, nur nach geraden Halbzügen oder Matt gewertet). Gabel/Schlagen verpasst nur, wenn die beste Variante ≥ 2 Bauern gewinnt und ≥ 2 mehr als der gespielte Zug; „Figur hängt“/„Gabel zugelassen“ nur, wenn die Antwort-Variante ≥ 2 kostet – mit der Variante im Text.
+- `satzPruefen`: jede genannte Figur auf einem Feld („Läufer c5“) muss dort stehen, sonst neutraler Rückfall mit Variante.
+- Die Fesselung war entgegen der ersten Vermutung kein Fehler – unverändert.
+- Browser-Analyse Tiefe 16 mit Zeitgrenze 1,5 s (`go depth … movetime …`); bei Fehler/Patzer einmal Tiefe 18/4 s nachgerechnet.
+- „Erklär's mir“ bekommt alle Fakten (FEN, Schach + Abwehrzüge, Bewertungen, beide Varianten, Motiv); `trainer.md`: nur Züge aus Werkzeugen oder den mitgeschickten Varianten, Schach nie als „unmöglich“ behaupten (Vorlage mit altem Hash).
+- Maia-Satz: `POST /api/schach/maia/anteil` (Policy aus dem Rechenraum, nur legale Züge) – „Spieler um 1100 spielen hier zu N % e3 …“. Nur in der Anzeige, nicht in der gespeicherten Partie; ohne Maia entfällt er.
+
+**Western-Türen:** Die Scheinfassade (`fassade`) liegt bei zv + 0,04 und ist 0,1 dick – Türen und Fenster bei z = zv steckten darin (Corpshaus/Saloon, Bank, Rathaus, Post … zeigten nur Bretter). `laden()` gibt jetzt `zf` (Fassaden-Vorderseite) zurück, alle Front-Türen/-Fenster sitzen dort. Die Fassade nach hinten zu verschieben wäre ein Einzeiler gewesen, hätte aber alle Tafeln/Schilder (für die Vorderseite gebaut) schweben lassen.
