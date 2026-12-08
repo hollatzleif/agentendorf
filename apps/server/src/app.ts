@@ -7,6 +7,8 @@ import { aussehenRouten } from './aussehen.js';
 import { tastenkuerzelRouten } from './tastenkuerzel.js';
 import { ablageRouten } from './ablage.js';
 import { readerRouten } from './reader.js';
+import type { Schachhaus } from './schach/dienst.js';
+import { schachRouten } from './schach/routen.js';
 import { type Hafen, hafenRouten } from './krypto-dorf.js';
 import type { BoerseAnalyse } from '@dorf/shared';
 import type { Saxo } from './saxo.js';
@@ -132,6 +134,7 @@ export interface Abhaengigkeiten {
   googleKalender?: GoogleKalender;
   hafen?: Hafen;
   apps?: AppDienst;
+  schach?: Schachhaus;
 }
 
 /** Für Agenten-HTML: Skripte ja, aber undurchsichtiger Ursprung und kein Netz. Bilder/Schriften nur eingebettet (data:). */
@@ -795,6 +798,7 @@ export async function appBauen(a: Abhaengigkeiten): Promise<FastifyInstance> {
   paketwerkRouten(app, { konfig }); // E230
   if (a.apps) appsRouten(app, a.apps); // E262
   if (a.hafen) hafenRouten(app, a.hafen, { db: a.db, uhr: a.uhr }); // E227/E228
+  if (a.schach) schachRouten(app, a.schach); // E279–E281
 
   // ---- E65: To-do-Brett (Marktplatz) ----
   // Etappe 7: alle Listen unter /api/listen/<name>; /api/todos bleibt für die To-do-Liste

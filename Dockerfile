@@ -13,7 +13,10 @@ RUN pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm --filter @dorf/web build && pnpm --filter @dorf/server build
 # nur die Laufzeit-Abhängigkeiten des Servers (inkl. nativer Module)
-RUN pnpm --filter @dorf/server deploy --prod --legacy /laufzeit
+RUN pnpm --filter @dorf/server deploy --prod --legacy /laufzeit \
+    # E279: Stockfish bringt zwei 99-MB-Fassungen mit – der Server braucht nur die kleine Einzelkern-Fassung
+    && find /laufzeit/node_modules -path '*stockfish/bin/*' ! -name 'stockfish-19-lite-single.*' -delete \
+    && test -n "$(find /laufzeit/node_modules -path '*stockfish/bin/stockfish-19-lite-single.wasm')"
 
 # ---- Laufzeit ---------------------------------------------------------------------------------
 FROM node:24-bookworm-slim

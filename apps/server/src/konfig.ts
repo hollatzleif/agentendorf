@@ -59,6 +59,7 @@ const Schema = z.object({
   // Etappe 7: Börse – Kurse von EODHD (Leifs Schlüssel, nur .env), Wechselkurs von der EZB (ohne Schlüssel)
   EODHD_API_KEY: z.string().optional(),
   EODHD_URL: z.string().default('https://eodhd.com/api'),
+  SCHACH_RAETSEL_URL: z.string().url().optional(),
   EZB_URL: z.string().default('https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A'),
   // E73: Saxo OpenAPI (nur lesen) – App-Schlüssel/-Secret nur in .env; Live-Adressen laut developer.saxo
   SAXO_APP_KEY: z.string().optional(),
@@ -138,6 +139,8 @@ export interface Konfig {
   eodhdSchluessel?: string;
   eodhdUrl: string;
   ezbUrl: string;
+  /** E280: Quelle der Lichess-Rätsel (nur für Tests umgestellt) */
+  schachRaetselUrl?: string;
   browserGeheimnis?: string;
   renderUrl: string;
   renderGeheimnis?: string;
@@ -201,6 +204,7 @@ export function konfigLaden(env: NodeJS.ProcessEnv = process.env): Konfig {
     eodhdSchluessel: e.EODHD_API_KEY || undefined,
     eodhdUrl: e.EODHD_URL.replace(/\/$/, ''),
     ezbUrl: e.EZB_URL,
+    ...(e.SCHACH_RAETSEL_URL ? { schachRaetselUrl: e.SCHACH_RAETSEL_URL } : {}),
     browserGeheimnis: e.BROWSER_GEHEIMNIS || undefined,
     renderUrl: e.RENDER_URL,
     renderGeheimnis: e.RENDER_GEHEIMNIS && e.RENDER_GEHEIMNIS.length >= 32 ? e.RENDER_GEHEIMNIS : undefined,

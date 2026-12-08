@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./schach": "./src/schach/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
@@ -12,5 +13,8 @@
   },
   "devDependencies": {
     "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "chess.js": "1.4.0"
   }
 }

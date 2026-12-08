@@ -22,6 +22,8 @@ import { motorenBauen, type Motoren } from './agenten/motoren.js';
 import { fableEntfernen } from './agenten/modelle.js';
 import { WerkzeugRegister } from './agenten/register.js';
 import { internBauen } from './intern.js';
+import { Schachhaus } from './schach/dienst.js';
+import { ServerEngine } from './schach/engine.js';
 import { Hafen, kryptoBewertenBauen, kryptoInternRouten } from './krypto-dorf.js';
 import type { KryptoUebersicht } from '@dorf/shared';
 import { Schreibtisch } from './schreibtisch.js';
@@ -117,6 +119,10 @@ const PFLICHT_DATEIEN = [
   'Hafen/hafenmeister-logbuch.md', // E231
   'Hafen/aktionen/muster-meister.md', // E235
   'Hafen/muster-logbuch.md', // E235
+  // E279 Schachhaus
+  'Schachhaus/gebaeude.md',
+  'Schachhaus/aktionen/trainer.md',
+  'Schachhaus/aktionen/trainingsplan.md',
   // E198 Atelier
   'Atelier/gebaeude.md',
   'Atelier/aktionen/bild-bearbeiten.md',
@@ -212,6 +218,10 @@ export async function dorfStarten(
     boerse?: BoerseKlient;
     /** E227: Kryptowerk nachgebaut (Tests) */
     hafenHolen?: typeof fetch;
+    /** E279: Schach – Engine, Netz (Lichess) und Maia für Tests */
+    schachEngine?: ServerEngine;
+    schachHolen?: typeof fetch;
+    schachMaia?: (fen: string, elo: number) => Promise<string>;
     boerseFx?: (waehrung: Fremdwaehrung) => Promise<{ datum: string; kurs: number }>;
     /** Tests: Google Kalender nachgebaut */
     kalenderKlient?: KalenderKlient;
@@ -327,6 +337,19 @@ export async function dorfStarten(
     usdJeEurHolen: async () => (await (opt.boerseFx ?? ((w) => ezbKurs(konfig.ezbUrl, w)))('USD')).kurs,
     jetzt: () => uhr.jetzt(),
   });
+  // E279–E281: Schachhaus – Stockfish (eigener Kindprozess), Partien/Fehler/Rätsel, Maia im Rechenraum
+  const schach = new Schachhaus({
+    db,
+    uhr,
+    vault,
+    hub,
+    engine: opt.schachEngine ?? new ServerEngine(),
+    ...(opt.schachHolen ? { holen: opt.schachHolen } : {}),
+    ...(konfig.schachRaetselUrl ? { raetselUrl: konfig.schachRaetselUrl } : {}),
+    // Rechenraum wird erst später (bzw. in Tests nachträglich) gesetzt – darum spät binden
+    maia: opt.schachMaia ? { zug: opt.schachMaia, da: () => true } : { zug: (fen: string, elo: number) => agenten.rechenraum!.maia!(fen, elo), da: () => !!agenten.rechenraum?.maia },
+  });
+  agenten.schach = schach;
   const ki = new SystemAufrufe({
     db,
     uhr,
@@ -689,7 +712,7 @@ export async function dorfStarten(
   const dorfplan = new Dorfplan({ db, uhr, hub, vault, uni, wetter, todos, kirchturm });
   // E227: Hafen – Kryptowerk (eigener Container) + LLM-Bewertung für Prompt-Bots auf dem internen Port
   kryptoInternRouten(intern, konfig.kryptoGeheimnis, kryptoBewertenBauen({ db, uhr, ...(ki ? { ki } : {}), ...(konfig.turnierLlmTagUsd ? { turnierTagUsd: konfig.turnierLlmTagUsd } : {}) }));
-  const app = await appBauen({ konfig, ki, lernziele, db, uhr, vault, suche, hub, agenten, schreibtisch, buergermeister, telegram, uni, postbote, morgenzeitung, aufwachen, dorfplan, automatik, listen, bank, corps, boerse, saxo, kirchturm, googleKalender, wochenrueckblick, karten, gewohnheiten, wochenziele, notizen, noten, hafen, apps });
+  const app = await appBauen({ konfig, ki, lernziele, db, uhr, vault, suche, hub, agenten, schreibtisch, buergermeister, telegram, uni, postbote, morgenzeitung, aufwachen, dorfplan, automatik, listen, bank, corps, boerse, saxo, kirchturm, googleKalender, wochenrueckblick, karten, gewohnheiten, wochenziele, notizen, noten, hafen, apps, schach });
   // Abhaken in Obsidian kommt ohne Ereignis an → zusätzlich alle 10 Minuten abgleichen
   const uniTodoTakt = opt.beobachten !== false ? setInterval(() => uniTodosAnstossen(), 600_000) : undefined;
   uniTodoTakt?.unref();
@@ -699,6 +722,7 @@ export async function dorfStarten(
     if (uniTodoTakt) clearInterval(uniTodoTakt);
     if (saxoTakt) clearInterval(saxoTakt);
     kirchturm.stoppen();
+    schach.engine.beenden(); // E279
     if (uniTodosZeitgeber) clearTimeout(uniTodosZeitgeber);
     uni.stoppen();
     postbote.stoppen();

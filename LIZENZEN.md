@@ -60,3 +60,15 @@ Abgerufen nur auf Wunsch eines Agenten, ohne Schlüssel, mit Kennung `Agentendor
 | Transitous (MOTIS 2) | `verbindung_suchen` | nur nicht kommerziell, quelloffene Projekte, wenig Last; Daten: https://transitous.org/sources/ (u. a. OpenStreetMap, ODbL) – Quellenangabe im Werkzeug-Ergebnis |
 | Open-Meteo (Forecast, Geocoding) | `wetter_vorhersage` | frei für nicht kommerzielle Nutzung; Daten CC BY 4.0 |
 | Europäische Zentralbank, Referenzkurse | `umrechnen` | frei |
+
+## Schachhaus (E279–E281)
+
+| Komponente | Wofür | Lizenz |
+|---|---|---|
+| Stockfish 19 (npm `stockfish`, lite-single WASM) | Engine im Browser und auf dem Server | GPL-3.0 |
+| chessground 9.2.1 | Schachbrett in der App | GPL-3.0-or-later |
+| chess.js 1.4.0 | Regeln, SAN/FEN/PGN | BSD-2-Clause |
+| lc0 v0.32.1 (im Rechenraum-Image, Lizenztext unter /opt/maia/LIZENZ-GPL3.txt) | Maia-Gegner | GPL-3.0 |
+| Maia-Gewichte 1100–1900 (CSSLab, maia-chess) | menschlich spielender Gegner | GPL-3.0 |
+| Lichess-Rätseldatenbank | Rätsel | CC0 |
+| Lichess Opening Explorer (Masters), Lichess Tablebase | Eröffnungsnamen und -züge, Endspiel-Ergebnis | freie öffentliche Schnittstellen von lichess.org, zwischengespeichert |

@@ -27,6 +27,7 @@ import { BoerseUebersicht } from '../komponenten/BoerseUebersicht';
 import { KirchturmUhr } from '../komponenten/KirchturmUhr';
 import { CodehausEditorStart, CodehausUebersicht, CodehausVsCodeStart } from '../komponenten/CodehausUebersicht';
 import { AtelierUebersicht } from '../komponenten/AtelierUebersicht';
+import { SchachUebersicht } from '../komponenten/SchachUebersicht';
 import { KartenLernen } from '../komponenten/KartenLernen';
 import { WochenrueckblickAnsicht } from '../komponenten/WochenrueckblickAnsicht';
 import { StatistikAnsicht } from '../komponenten/StatistikAnsicht';
@@ -78,6 +79,7 @@ const CODEHAUS_VORNE = [
 ] as const;
 const ATELIER_VORNE = [['bilder', 'Bilder']] as const;
 const HAFEN_VORNE = [['flotte', 'Flotte']] as const;
+const SCHACH_VORNE = [['schach', 'Schach']] as const;
 const CORPS_VORNE = [
   ['termine', 'Termine'],
   ['aemter', 'Ämter & Aufgaben'],
@@ -97,11 +99,11 @@ const RATHAUS_REITER = [
 
 /** Alle Reiter eines Gebäudes (Schlüssel, Titel) – auch für die Knöpfe im Dorf */
 export function reiterFuer(id: string): readonly (readonly [string, string])[] {
-  return id === 'Rathaus' ? [...RATHAUS_VORNE, ...REITER, ...RATHAUS_REITER] : id === 'Uni' ? [...UNI_VORNE, ...REITER] : id === 'Post' ? [...POST_VORNE, ...REITER] : id === 'Marktplatz' ? [...MARKT_VORNE, ...REITER] : id === 'Einkaufsladen' ? [...EINKAUF_VORNE, ...REITER] : id === 'Bank' ? [...BANK_VORNE, ...REITER] : id === 'Corpshaus' ? [...CORPS_VORNE, ...REITER] : id === 'Boerse' ? [...BOERSE_VORNE, ...REITER] : id === 'Kirchturm' ? [...KIRCHTURM_VORNE, ...REITER] : id === 'Codehaus' ? [...CODEHAUS_VORNE, ...REITER] : id === 'Atelier' ? [...ATELIER_VORNE, ...REITER] : id === 'Hafen' ? [...HAFEN_VORNE, ...REITER] : REITER;
+  return id === 'Rathaus' ? [...RATHAUS_VORNE, ...REITER, ...RATHAUS_REITER] : id === 'Uni' ? [...UNI_VORNE, ...REITER] : id === 'Post' ? [...POST_VORNE, ...REITER] : id === 'Marktplatz' ? [...MARKT_VORNE, ...REITER] : id === 'Einkaufsladen' ? [...EINKAUF_VORNE, ...REITER] : id === 'Bank' ? [...BANK_VORNE, ...REITER] : id === 'Corpshaus' ? [...CORPS_VORNE, ...REITER] : id === 'Boerse' ? [...BOERSE_VORNE, ...REITER] : id === 'Kirchturm' ? [...KIRCHTURM_VORNE, ...REITER] : id === 'Codehaus' ? [...CODEHAUS_VORNE, ...REITER] : id === 'Atelier' ? [...ATELIER_VORNE, ...REITER] : id === 'Hafen' ? [...HAFEN_VORNE, ...REITER] : id === 'Schachhaus' ? [...SCHACH_VORNE, ...REITER] : REITER;
 }
 
 export function standardReiter(id: string) {
-  return id === 'Rathaus' ? 'schreibtisch' : id === 'Uni' ? 'studium' : id === 'Post' ? 'eingang' : id === 'Marktplatz' ? 'todo' : id === 'Einkaufsladen' ? 'einkauf' : id === 'Bank' ? 'konto' : id === 'Corpshaus' ? 'termine' : id === 'Boerse' ? 'depot' : id === 'Kirchturm' ? 'uhr' : id === 'Codehaus' ? 'code' : id === 'Atelier' ? 'bilder' : id === 'Hafen' ? 'flotte' : 'aktionen';
+  return id === 'Rathaus' ? 'schreibtisch' : id === 'Uni' ? 'studium' : id === 'Post' ? 'eingang' : id === 'Marktplatz' ? 'todo' : id === 'Einkaufsladen' ? 'einkauf' : id === 'Bank' ? 'konto' : id === 'Corpshaus' ? 'termine' : id === 'Boerse' ? 'depot' : id === 'Kirchturm' ? 'uhr' : id === 'Codehaus' ? 'code' : id === 'Atelier' ? 'bilder' : id === 'Hafen' ? 'flotte' : id === 'Schachhaus' ? 'schach' : 'aktionen';
 }
 
 export function GebaeudeSeite({ id }: { id: string }) {
@@ -200,6 +202,7 @@ export function GebaeudeInhalt({ id, reiter, reiterWaehlen, kompakt }: { id: str
         {reiter === 'editor' && <CodehausEditorStart />}
         {reiter === 'vscode' && <CodehausVsCodeStart />}
         {reiter === 'bilder' && <AtelierUebersicht />}
+        {reiter === 'schach' && id === 'Schachhaus' && <SchachUebersicht />}
         {reiter === 'karten' && <KartenLernen />}
         {reiter === 'noten' && <NotenAnsicht />}
         {reiter === 'kalender' && <MarktKalender />}

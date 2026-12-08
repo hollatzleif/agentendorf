@@ -44,6 +44,7 @@ const VsCodeSeite = lazy(() => import('./seiten/VsCodeSeite'));
 const MusterKielwasserSeite = lazy(() => import('./hafen/MusterKielwasser').then((m) => ({ default: m.MusterKielwasserSeite })));
 const KielwasserSeite = lazy(() => import('./hafen/Terminal').then((m) => ({ default: m.KielwasserSeite })));
 const PaketwerkSeite = lazy(() => import('./seiten/Paketwerk').then((m) => ({ default: m.PaketwerkSeite })));
+const SchachSeite = lazy(() => import('./schach/Schach').then((m) => ({ default: m.SchachSeite })));
 const AtelierSeite = lazy(() => import('./atelier/Atelier').then((m) => ({ default: m.AtelierSeite })));
 // E216: Schriftprobe – Leifs Hand für handschrift_schreiben
 const Schriftprobe = lazy(() => import('./seiten/Schriftprobe').then((m) => ({ default: m.Schriftprobe })));
@@ -169,7 +170,7 @@ function Rahmen() {
           <img src="/favicon.svg" alt="" width={28} height={28} /> Agentendorf
         </a>
         <nav>
-          {nav('/', 'Dorf', pfad === '/' || pfad.startsWith('/gebaeude') || pfad.startsWith('/chats') || pfad.startsWith('/codehaus') || pfad === '/atelier' || pfad === '/schriftprobe' || pfad.startsWith('/hafen/'))}
+          {nav('/', 'Dorf', pfad === '/' || pfad.startsWith('/gebaeude') || pfad.startsWith('/chats') || pfad.startsWith('/codehaus') || pfad === '/atelier' || pfad === '/schach' || pfad === '/schriftprobe' || pfad.startsWith('/hafen/'))}
           <a href="/wartet" onClick={linkKlick} className={pfad === '/wartet' ? 'aktiv' : ''} data-testid="nav-wartet">
             Wartet{nw > 0 && <span className="ungelesen-zahl" aria-label={`${nw} warten`}>{nw}</span>}
           </a>
@@ -214,6 +215,7 @@ function seiteFuer(pfad: string): React.ReactNode {
   if (pfad === '/wartet') return <WartetSeite />;
   if (pfad === '/fokus') return <FokusVollbild />;
   if (pfad === '/atelier') return <AtelierSeite />;
+  if (pfad === '/schach') return <SchachSeite />;
   if (pfad === '/hafen/muster') return <MusterKielwasserSeite />;
   if (/^\/hafen\/[0-9a-f-]{36}$/.test(pfad)) return <KielwasserSeite botId={pfad.slice('/hafen/'.length)} />;
   if (pfad === '/schriftprobe') return <Schriftprobe />;

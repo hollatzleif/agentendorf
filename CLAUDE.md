@@ -95,6 +95,13 @@ apps/server     Node + Fastify + SQLite (better-sqlite3). Einstieg: src/start.ts
                   /pakete nur lesend ein (PYTHONUSERBASE). Nur Leifs Klick (App /paketwerk) – Agenten schlagen Befehle vor (Link /paketwerk?befehl=…)
   agenten/renderer.ts E275: Klient für den Renderer-Container (web_rendern in werkzeuge-extra.ts, nur mit web; apps/browser/src/rendern.ts +
                   netzsperre.ts: nur öffentliche Adressen nach DNS-Auflösung, nur GET, kein Moodle-Zugang; RENDER_GEHEIMNIS legt dorf deploy an)
+  src/schach/     E279–E281 Schachhaus: dienst.ts (Partien → PGN in Schachhaus/partien/ + Kennzahlen, Fehlerkatalog, Rätsel: eigene
+                  `eigen_<n>` + Lichess-Import (zstd-Strom, CC0, ≤ 400 000), SM-2 in schach_stand, Rätsel-Elo, Masters-Explorer/Tablebase mit
+                  schach_cache, Maia über den Rechenraum), engine.ts (Stockfish-Kindprozess ≤ Tiefe 20/5 s), repertoire.ts, routen.ts (/api/schach/*);
+                  Fakten (Urteil, Motiv, Tipps, Drohungen, Genauigkeit, PGN, UCI-Klient) in packages/shared/src/schach/ – das Modell erfindet
+                  keine Züge; Werkzeuge schach_* (agenten/werkzeuge-schach.ts, leine-schach.ts) nur mit werkzeuge: [schach] + Bürgermeister;
+                  App apps/web/src/schach/ (/schach, lazy: Stockfish-WASM im Worker, chessground – Maße bei pointerdown neu messen);
+                  Rechenraum /schach/maia (runner.py: lc0 + Maia 1100–1900, Zug nach Policy gezogen, ≤ 2 Prozesse)
   src/ablage.ts   E258 Zwischenablage: dorf_stand 'zwischenablage' (≤ 50, Live), Datei/Ordner/Chat (gespiegelt)/Text; pfadePruefen –
                   Anhängen bleibt ein Vault-Pfad (JSON anhaenge an Chat-Nachricht, Aktion starten, Schreibtisch)
   src/reader.ts   E259 Reader: /api/reader/info|aendern, dokumentAendern (PDF/Word → Rechenraum dorfwerk.py pdf_aendern/docx_aendern mit
@@ -374,6 +381,7 @@ Lokal: `COOKIE_SICHER=false` setzen, wenn ohne HTTPS getestet wird (Dev-Server �
 - [x] E213 (22.11.): Handschrift kann Mathe – Formeln ($…$ oder schlicht), Rechenwege am „=“ ausgerichtet, Brüche/Wurzeln/∑∫, Markdown-Tabellen mit Handgitter (handformel.py + Hershey); „=“ wird nicht mehr zu „-“
 - [x] E214 (22.11.): Handschrift realistischer – gerade Linien wie GoodNotes (Tabellen, Bruchstriche), ruhigere Formeln, gleichmäßiger Stift, Logik-Zeichen (∧ ∨ ¬ ↔ ⊢ ⊨ ⊤ ⊥ □), Wahrheitstafeln mittig
 - [x] E215 (22.11.): Handschrift `stil: einheitlich` (Standard) – EINE Hand für Text, Formeln und Tabellen (Schreiber-Profil je Dokument, jedes Zeichen einmalig verformt, Wortgrundlinien, Unterschneiden); `stil: ki` = KI-Modell für freien Fließtext
+- [x] E279–E281 (08.12.): Schachhaus – Spielen gegen Stockfish (im Browser) oder Maia (menschlich, 1100–1900, im Rechenraum) mit Urteil je Zug, gestuften Tipps, „Was droht?“, Lernmodus, Nachbesprechung + Trainer-Chat; alle Partien als PGN; Fehlerkatalog, Rätsel aus eigenen Fehlern (SM-2) + Lichess-Rätsel mit Rätsel-Elo; Eröffnungen/Repertoire, Endspiel-Trainer mit Tablebase, Trainingsplan montags – Rechenraum-Image mit Maia kommt mit dem Deploy, Lichess-Import und echte Läufe auf dem Server abzunehmen
 - [x] E275–E278 (08.12.): „Letzte Chats“ repariert; web_rendern (eigener Renderer-Container, Netzsperre, eingebettetes JSON → Ablage); Hafen-Markt dex (DexScreener + GeckoTerminal, Bausteine wie im Turnier „Grok Arena“, Backtest im Worker); X-Buzz (X-API Counts, `dorf krypto-x-einrichten`); Gruppe turnier (≤ 50 Paper-Bots, `hafen_bots_anlegen`, Brief → LLM in der Persönlichkeit, 0,10 $/Bot/Tag) – echte dex-Läufe, X-Schlüssel und das Nachbauen der 40 Bots auf dem Server abzunehmen
 - [x] E274 (07.12.): Fable nirgends mehr – groß = Opus xhigh (Vorlage, Leifs modelle.md einmal umgestellt, bestehende Chats per Migration); Modell-Limit → einmal eine Stufe tiefer weitermachen, Fehlertext deutsch statt „success: …“; Deploy prüft vorher den Platz, schreibt Geheimnis-Dateien nie halb, behält 2 Versionen und räumt ungenutzte Images auf
 - [x] E273 (06.12.): Parakeet v3 schreibt ab (Cardputer, Telegram-Sprachnachrichten, Audio/Video) – schneller, ohne „* Musik *“ bei Stille, 25 Sprachen von selbst; whisper als Rückfall; Rechenraum 2 GB – Image (+~700 MB) kommt mit dem Deploy, Abnahme mit echten Aufnahmen steht aus

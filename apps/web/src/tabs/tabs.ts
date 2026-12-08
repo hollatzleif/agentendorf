@@ -20,7 +20,7 @@ export const MAX_TABS = 12;
 export const GEMOUNTET = 6;
 const SPEICHER = 'dorf-tabs';
 /** diese Seiten werden beim Verlassen abgebaut (eigene globale Tasten, WebGL, Polling) */
-const NICHT_HALTEN = [/^\/$/, /^\/atelier/, /^\/codehaus\//, /^\/fokus$/, /^\/schriftprobe$/, /^\/hafen\//];
+const NICHT_HALTEN = [/^\/$/, /^\/atelier/, /^\/schach$/, /^\/codehaus\//, /^\/fokus$/, /^\/schriftprobe$/, /^\/hafen\//];
 export const haltbar = (url: string) => !NICHT_HALTEN.some((r) => r.test(new URL(url, location.origin).pathname));
 
 const hier = () => location.pathname + location.search;

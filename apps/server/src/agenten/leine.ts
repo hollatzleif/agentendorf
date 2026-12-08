@@ -4,6 +4,7 @@ import { normalisieren } from '../vault/pfade.js';
 import { DorfFehler } from '../fehler.js';
 import { EXTRA_ALLTAG, EXTRA_NETZ, EXTRA_POST, EXTRA_RECHENRAUM, type ExtraWerkzeug } from './leine-extra.js';
 import { HAFEN_WERKZEUGE, type HafenWerkzeug } from './leine-hafen.js';
+import { SCHACH_WERKZEUGE, type SchachWerkzeug } from './leine-schach.js';
 
 /**
  * Die Leine: EINE Stelle im Code, die festlegt, was Agenten dürfen – für beide Motoren.
@@ -76,6 +77,8 @@ export type DorfWerkzeug =
   | ExtraWerkzeug
   // E231: Hafen (Paper-Bots, Auswertung, Backtest, Not-Aus – nie scharf/auszahlen)
   | HafenWerkzeug
+  // E279: Schach (Stellung/Zug mit der Engine prüfen, Partien, Fehlerkatalog – nur lesen)
+  | SchachWerkzeug
   | 'bild_bearbeiten'; // E198
 export const LESE_WERKZEUGE: DorfWerkzeug[] = ['vault_lesen', 'vault_liste', 'vault_suchen'];
 /**
@@ -109,6 +112,8 @@ export const BUERGERMEISTER_WERKZEUGE: DorfWerkzeug[] = [
   ...EXTRA_NETZ,
   // E231: Hafen – Flotte auswerten, Paper-Bots anlegen/ändern, Not-Aus (leine-hafen.ts)
   ...HAFEN_WERKZEUGE,
+  // E279: Schach – Leif fragt auch im Rathaus nach seinen Partien
+  ...SCHACH_WERKZEUGE,
 ];
 /**
  * Nur Aktionen mit werkzeuge: [rechenraum]. Der Rechenraum hat weder Internet noch Vault. Heraus kommt nur, was
@@ -219,6 +224,7 @@ export function werkzeugprofil(a: { werkzeuge: AktionsWerkzeug[]; fremdinhalte: 
   if (a.werkzeuge.includes('moodle')) dorf.push(...MOODLE_WERKZEUGE);
   if (a.werkzeuge.includes('kalender')) dorf.push(...KALENDER_WERKZEUGE);
   if (a.werkzeuge.includes('hafen')) dorf.push(...HAFEN_WERKZEUGE); // E231
+  if (a.werkzeuge.includes('schach')) dorf.push(...SCHACH_WERKZEUGE); // E279
   if (a.werkzeuge.includes('bibliothekar')) dorf.push('stelle_aendern'); // E260
   if (a.werkzeuge.includes('sortieren')) dorf.push('bibliothek_verschieben', 'vault_liste'); // E260
   // E199: Werkzeuge, die frei gewählten Text nach draußen schicken (Suchwörter, Orte), nur mit Web – wie die Websuche

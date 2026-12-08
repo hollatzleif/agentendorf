@@ -3239,3 +3239,49 @@ Leif: Die Kopien sollen „möglichst so wie ein Grok-Bot funktionieren“.
   - Der Kopf zeigt Pools im Blick und den X-Buzz-Stand.
   - Das Formular hat Markt-Auswahl und DEX-Bausteine. Der Backtest-Knopf erscheint auch für Turnier-Bots, mit dem dex-Zeitraum.
 - **Nicht hier geprüft:** echte dex-Läufe und echter X-Schlüssel. Die Abnahme auf dem Server braucht ein paar Stunden Aufzeichnung, bevor der Backtest Sinn ergibt.
+
+## E279 – Schachhaus: Spielen und Lernen (08.12.)
+
+Leif: Er will einen Trainer, der wirklich hilft, nicht bloß einen Gegner. Er spielt etwa 1000 Elo. Alle Partien werden gespeichert. Der Text vom Code erscheint sofort, das LLM erklärt nur auf Klick.
+- **Engine:** Stockfish 19 lite-single (npm `stockfish`, GPL-3).
+  - Im Browser läuft sie als Web Worker mit WebAssembly. Sie rechnet auf Leifs Gerät, kostet nichts und hängt nicht am Server.
+  - Auf dem Server läuft dieselbe Engine als Kindprozess (`schach/engine.ts`, höchstens Tiefe 20 / 5 s). Sie dient den Agenten-Werkzeugen und `/api/schach/analyse`.
+- **Fakten vom Code, nicht vom Modell** (`packages/shared/src/schach/`):
+  - Urteil je Zug nach Gewinnchancen-Verlust, wie bei Lichess: bester / gut / ungenau / Fehler / Patzer.
+  - Motiv (Figur hängt, Matt zugelassen, Gabel verpasst …), gestufte Tipps (erst Figur, dann Feld, dann Zug), „Was droht?“ und Genauigkeit.
+  - Das Modell bekommt diese Fakten und rechnet über `schach_zug_pruefen` nach, statt Züge zu erfinden.
+- **Lernmodus:** Bei Fehler oder Patzer fragt das Brett „Nochmal versuchen?“, bevor der Gegner zieht.
+- **Nachbesprechung:** Kurve, entscheidende Momente zum Anklicken, Trainer-Chat (Aktion `Schachhaus/trainer`, klein, ohne Fremdinhalte).
+- **Speicherung:** Jede Partie liegt als PGN mit Kommentaren in `Schachhaus/partien/`. Die DB hält nur Kennzahlen (Migration 32).
+- **Brett:** chessground 9.2.1 (GPL-3) und chess.js 1.4.0.
+  - Chessground merkt sich die Brettmaße. Verschiebt sich das Layout (Urteil-Karte, Rätsel-Kopf), landeten Klicks auf dem falschen Feld. Darum werden die Maße bei jedem `pointerdown` neu gemessen, und ein ResizeObserver zeichnet neu.
+- **3D-Dorf:** Das Schachhaus nutzt in allen Stilen das allgemeine Haus-Modell. Ein eigenes Modell kann später kommen.
+
+## E280 – Fehlerkatalog und Rätsel (08.12.)
+
+- **Fehlerkatalog:** Jeder Fehler und Patzer aus Leifs gespeicherten Partien landet mit Motiv und Phase in `schach_fehler`. „Meine Fehler“ zeigt die Schwächen der letzten 30 Tage und den Trend.
+- **Rätsel aus eigenen Fehlern:** Die Stellung vor dem Fehler, gesucht ist der beste Zug. Sie werden mit SM-2 wiederholt (`schach_stand`).
+  - Die IDs heißen `eigen_<n>`. Vorher erkannte das Dorf eigene Rätsel am Anfangsbuchstaben „e“. Lichess-IDs dürfen aber auch mit „e“ beginnen und wären dann als eigene behandelt worden. Ein Regressionstest prüft das.
+- **Lichess-Rätsel** (CC0):
+  - Die Rätseldatenbank kommt einmal auf Leifs Klick als Strom (zstd an den Anfangsbytes erkannt).
+  - Behalten werden nur beliebte, oft gespielte Rätsel (höchstens 400 000).
+  - Vorgegeben wird die Rätsel-Elo ± Spanne, wahlweise ein Thema. Den ersten Zug im Rätsel macht der Gegner von selbst.
+- **Rätsel-Elo:** startet bei Leifs Elo und folgt einer Elo-Rechnung je Versuch.
+- **Werkzeuge** `schach_stellung`, `schach_zug_pruefen`, `schach_partien`, `schach_fehler` gibt es nur mit `werkzeuge: [schach]` und für den Bürgermeister.
+
+## E281 – Maia, Eröffnungen, Endspiele, Trainingsplan (08.12.)
+
+- **Maia** (Leif: „Maia ja“): Menschlich spielender Gegner auf Elo-Stufen 1100–1900. lc0 v0.32.1 mit den neun Maia-Gewichten, alle mit Prüfsumme, GPL-3, gebaut im Rechenraum-Image (`maiabau`).
+  - Der Runner fragt die Policy (`go nodes 1` mit VerboseMoveStats) und **zieht zufällig nach dieser Verteilung** (P ≥ 1 %). So spielt Maia wie ein Mensch dieser Stärke und nicht jede Partie gleich. Mit `zufall: false` kommt der wahrscheinlichste Zug.
+  - Gemessen im echten Container: 4 ms je Zug, rund 107 MB je lc0-Prozess.
+  - Höchstens 2 Prozesse, nach 10 min Ruhe beendet, 15 s und 1 GB je Prozess.
+  - Ohne Maia im Image zeigt die App nur Stockfish an.
+- **Eröffnungen:**
+  - Lichess-Masters-Explorer (ohne Anmeldung; der `/lichess`-Explorer verlangt inzwischen eine), zwischengespeichert in `schach_cache`.
+  - Im Spiel steht der Eröffnungsname für die ersten 24 Halbzüge; Fehler bleiben still.
+  - Repertoire als PGN in `Schachhaus/repertoire/`, Stellungen mit SM-2.
+- **Endspiele:** Trainer-Stellungen gegen Stockfish. Die Lichess-Endspieldatenbank (bis 7 Steine) sagt, ob die Stellung gewonnen, remis oder verloren ist.
+- **Trainingsplan:** Aktion `Schachhaus/trainingsplan`, montags 06:45, Abo. Sie liest Fehler und Partien und schreibt `Schachhaus/00_Trainingsplan.md`: höchstens zwei Schwerpunkte, Tabelle Tag | Was | Dauer, keine erfundenen Züge.
+  - Das Gebäude-Fenster zeigt „Heute dran“, ohne KI vom Code zusammengestellt.
+- **Migration 32** ist mit `IF NOT EXISTS` geschrieben, weil ein Test Migrationen ab Stand 30 erneut einspielt.
+- **Nicht hier geprüft:** Der volle Lichess-Import (≈ 300 MB) lief nur gegen eine kleine Test-CSV. Das Rechenraum-Image mit Maia baut die CI, weil hier `git clone` am Proxy scheitert. Maia selbst lief echt in einem Ersatz-Image mit denselben Gewichten und demselben Runner.

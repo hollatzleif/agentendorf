@@ -440,6 +440,31 @@ const MIGRATIONEN: string[] = [
   UPDATE chats SET modell = 'claude-opus-5-5' WHERE modell LIKE 'claude-fable%';
   ALTER TABLE laeufe ADD COLUMN ausweich_von TEXT;
   `,
+  // 32: E279–E281 Schachhaus – Partien (PGN liegt im Vault, hier die Kennzahlen), Fehlerkatalog, Rätsel (Lichess-Auszug + eigene
+  // Fehler), Wiederholungs-Stand (SM-2) für Rätsel und Repertoire, Zwischenspeicher für Lichess-Explorer/Endspieldatenbank
+  // (IF NOT EXISTS: Tests spielen Migrationen ab einem älteren Stand erneut ein)
+  `
+  CREATE TABLE IF NOT EXISTS schach_partien (
+    id TEXT PRIMARY KEY, erstellt INTEGER NOT NULL, pfad TEXT NOT NULL, gegner TEXT NOT NULL, farbe TEXT NOT NULL, ergebnis TEXT NOT NULL,
+    modus TEXT NOT NULL, zuege INTEGER NOT NULL, genauigkeit REAL, ungenau INTEGER NOT NULL, fehler INTEGER NOT NULL, patzer INTEGER NOT NULL, daten TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS schach_fehler (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, partie_id TEXT NOT NULL, erstellt INTEGER NOT NULL, zug_nr INTEGER NOT NULL, fen TEXT NOT NULL,
+    gespielt TEXT NOT NULL, bester TEXT NOT NULL, bester_uci TEXT NOT NULL, verlust REAL NOT NULL, einstufung TEXT NOT NULL, motiv TEXT NOT NULL, phase TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS schach_fehler_partie ON schach_fehler (partie_id);
+  CREATE INDEX IF NOT EXISTS schach_fehler_zeit ON schach_fehler (erstellt);
+  CREATE TABLE IF NOT EXISTS schach_raetsel (id TEXT PRIMARY KEY, fen TEXT NOT NULL, zuege TEXT NOT NULL, rating INTEGER NOT NULL, themen TEXT NOT NULL, beliebtheit INTEGER NOT NULL);
+  CREATE INDEX IF NOT EXISTS schach_raetsel_rating ON schach_raetsel (rating);
+  CREATE TABLE IF NOT EXISTS schach_stand (
+    id TEXT PRIMARY KEY, art TEXT NOT NULL, faellig INTEGER NOT NULL, intervall REAL NOT NULL, leichtigkeit REAL NOT NULL, wiederholungen INTEGER NOT NULL,
+    versuche INTEGER NOT NULL, geloest INTEGER NOT NULL, zuletzt INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS schach_stand_faellig ON schach_stand (art, faellig);
+  CREATE TABLE IF NOT EXISTS schach_versuche (id INTEGER PRIMARY KEY AUTOINCREMENT, zeit INTEGER NOT NULL, raetsel TEXT NOT NULL, quelle TEXT NOT NULL, geloest INTEGER NOT NULL, rating INTEGER NOT NULL);
+  CREATE INDEX IF NOT EXISTS schach_versuche_zeit ON schach_versuche (zeit);
+  CREATE TABLE IF NOT EXISTS schach_cache (schluessel TEXT PRIMARY KEY, wert TEXT NOT NULL, zeit INTEGER NOT NULL);
+  `,
 ];
 
 export function dbOeffnen(datei: string): DB {

@@ -22,6 +22,7 @@ const PLANEN: Ziel[] = [
 ];
 const WERKZEUGE: Ziel[] = [
   { href: '/atelier', text: 'Atelier', symbol: 'pinsel' },
+  { href: '/schach', text: 'Schachhaus', symbol: 'bauer' },
   { href: '/codehaus/editor', text: 'Code-Editor', symbol: 'terminal' },
   { href: '/schriftprobe', text: 'Schriftprobe', symbol: 'feder' },
   { href: '/paketwerk', text: 'Paketwerk', symbol: 'paket' },
@@ -38,7 +39,7 @@ import { AblageKnopf } from '../ablage/Ablage';
 import { useAusgeblendet } from '../nutzung';
 
 const istRathaus = (pfad: string) => pfad === '/gebaeude/Rathaus';
-const istDorf = (pfad: string) => pfad === '/' || (pfad.startsWith('/gebaeude') && !istRathaus(pfad)) || pfad.startsWith('/chats') || pfad.startsWith('/codehaus') || pfad === '/atelier' || pfad === '/schriftprobe' || pfad.startsWith('/hafen/');
+const istDorf = (pfad: string) => pfad === '/' || (pfad.startsWith('/gebaeude') && !istRathaus(pfad)) || pfad.startsWith('/chats') || pfad.startsWith('/codehaus') || pfad === '/atelier' || pfad === '/schach' || pfad === '/schriftprobe' || pfad.startsWith('/hafen/');
 
 export function AppleSchale({ pfad, freigaben, konflikte, live, wartet = 0, children }: { pfad: string; freigaben: number; konflikte: number; live: string; wartet?: number; children: ReactNode }) {
   const gebaeude = useQuery({ queryKey: ['gebaeude'], queryFn: () => api<Gebaeude[]>('/api/gebaeude') });
@@ -229,7 +230,7 @@ function Tab({ href, text, symbol, aktiv, zahl = 0 }: { href: string; text: stri
 }
 
 const FARBE: Record<string, string> = {
-  '/planen': 'indigo', '/abschluss': 'lila', '/fokus': 'rot', '/atelier': 'pink', '/codehaus/editor': 'grau', '/schriftprobe': 'braun', '/paketwerk': 'orange', '/anleitung': 'tuerkis', '/einstellungen': 'grau',
+  '/planen': 'indigo', '/abschluss': 'lila', '/fokus': 'rot', '/atelier': 'pink', '/schach': 'braun', '/codehaus/editor': 'grau', '/schriftprobe': 'braun', '/paketwerk': 'orange', '/anleitung': 'tuerkis', '/einstellungen': 'grau',
 };
 
 function MehrListe({ titel, ziele, pfad }: { titel: string; ziele: Ziel[]; pfad: string }) {

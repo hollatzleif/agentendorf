@@ -49,6 +49,8 @@ export async function testDorf(
     saxoHolen?: typeof fetch;
     kalenderKlient?: import('../src/kalender-google.js').KalenderKlient;
     hafenHolen?: typeof fetch;
+    schachHolen?: typeof fetch;
+    schachMaia?: (fen: string, elo: number) => Promise<string>;
   } = {},
 ) {
   const daten = tempOrdner();
@@ -78,6 +80,8 @@ export async function testDorf(
     saxoHolen: opt.saxoHolen,
     kalenderKlient: opt.kalenderKlient,
     hafenHolen: opt.hafenHolen,
+    schachHolen: opt.schachHolen,
+    schachMaia: opt.schachMaia,
     // nie echtes Netz in Tests
     boerseFx: opt.boerseFx ?? (async (w) => ({ datum: '2026-11-13', kurs: w === 'CHF' ? 0.94 : 1.1 })),
   });

@@ -14,6 +14,7 @@
 # Tabellen von Hand (handformel.py + hershey/glyphen.json, Hershey-Einstrichzeichen).
 # E217: handbewegung.py schreibt jeden Strich mit einem Bewegungsmodell (Sigma-Lognormal) neu – nur NumPy.
 # E273: Parakeet v3 (sprache.py über sherpa-onnx) schreibt Gesprochenes ab, whisper bleibt als Rückfall.
+# E281: Maia (lc0 + Gewichte 1100–1900) – menschenähnlicher Schachgegner, /schach/maia in runner.py.
 
 # ---- whisper.cpp (Transkription) – feste Version, Modell mit Prüfsumme ------------------------------------------------
 # Gebaut für x86-64 mit AVX2/FMA (jede Server-CPU seit 2013); ohne AVX2 wäre es ~10× langsamer. Fehlt AVX2 auf dem Server,
@@ -116,6 +117,48 @@ RUN mkdir /handschrift && Q=https://raw.githubusercontent.com/X-rayLaser/pytorch
       && echo "f41b79c57cec88a12132c678006fec1844470a9232471d21371ad21d5a91087e  /handschrift/LICENSE" | sha256sum -c -; \
     else echo "WARNUNG: Handschrift-Modell nicht geladen – handschrift_schreiben fehlt in diesem Image"; rm -f /handschrift/*; fi
 
+# ---- E281: Maia – lc0 (Leela Chess Zero, GPL-3) mit den Maia-Gewichten (CSSLab, GPL-3) ------------------------------
+# Feste Version (Tag + Commit geprüft), nur CPU über OpenBLAS, ohne native Optimierung (läuft auf jeder x86-64-CPU).
+# Gewichte mit Prüfsumme; Lizenztext und Quellen liegen bei (/opt/maia/LIZENZ-GPL3.txt, QUELLEN.txt).
+FROM debian:bookworm-slim AS maiabau
+ARG LC0_TAG=v0.32.1
+ARG LC0_COMMIT=fd71a2d921b689c5f479d3227c3806c8e272d9c5
+ARG LCZERO_COMMON_COMMIT=b326b154221a6eb91977bdccf11d6f89e8547875
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates curl git g++ meson ninja-build pkg-config python3 \
+      zlib1g-dev libopenblas-dev libeigen3-dev \
+    && rm -rf /var/lib/apt/lists/*
+RUN git clone --depth 1 --branch ${LC0_TAG} --recurse-submodules --shallow-submodules \
+      https://github.com/LeelaChessZero/lc0.git /src/lc0 \
+    && test "$(git -C /src/lc0 rev-parse HEAD)" = "${LC0_COMMIT}" \
+    && test "$(git -C /src/lc0/libs/lczero-common rev-parse HEAD)" = "${LCZERO_COMMON_COMMIT}"
+WORKDIR /src/lc0
+RUN meson setup build --buildtype=release -Dnative_arch=false -Dgtest=false -Dlc0=true \
+      -Dblas=true -Dopenblas=true -Dispc=false -Donnx=false -Dplain_cuda=false -Dcudnn=false \
+      -Dopencl=false -Ddnnl=false -Donednn=false -Dmkl=false -Dxla=false \
+    && ninja -C build lc0 && strip build/lc0 \
+    && install -D -m 0755 build/lc0 /opt/maia/lc0 \
+    && install -m 0644 COPYING /opt/maia/LIZENZ-GPL3.txt
+RUN set -e; cd /opt/maia; \
+    for e in \
+      "maia-1100 e1cf1cd0c96b8a4fa6a275f4b9fd54ed1ffebf9fe44641b9fceded310e9619c4" \
+      "maia-1200 ead4ba953f233ae732999ebc1e2b675378148527ebcfad2f0acbc5e4c224d98e" \
+      "maia-1300 36195f87bf4761834baa0bf87472b18509a7261a9d7d6f1a8443261369a733f2" \
+      "maia-1400 d5353ea6766356dad2d28920c6692f37a5f30963767f1a3105d33b4d0af011e8" \
+      "maia-1500 35ab6f20421d59e1df3b17c5a5016947af4c6761368ef84044a9a9c7619a9a00" \
+      "maia-1600 d2c9e5948581acf4b9fc0b1e720c5dc0fe64ce80cfc4a239d3f8a42e1176c876" \
+      "maia-1700 d277eacd792d340a30abb464dc65127254e65cac57abca17facc469889b96478" \
+      "maia-1800 0031ad7c4256b1fd09fbebd28418d644d68b26cd2a45df4967ccf5c7ec9c4965" \
+      "maia-1900 e2f565f42d7cd9f122557e6dc4eb84e5bbaedceda1d404dc485d3611c7c97a12" ; do \
+      set -- $e; \
+      curl -fsSL --retry 3 -o "$1.pb.gz" "https://github.com/CSSLab/maia-chess/releases/download/v1.0/$1.pb.gz"; \
+      echo "$2  $1.pb.gz" | sha256sum -c -; \
+    done; \
+    printf '%s\n' \
+      "lc0 ${LC0_TAG} (Commit ${LC0_COMMIT}), GPL-3.0: https://github.com/LeelaChessZero/lc0" \
+      "Maia-Gewichte v1.0 (maia-1100 … maia-1900), GPL-3.0: https://github.com/CSSLab/maia-chess" \
+      "Quelltext beider Projekte unter den Adressen oben; Lizenztext: LIZENZ-GPL3.txt" > QUELLEN.txt
+
 # ---- Rechenraum ---------------------------------------------------------------------------------------------------
 FROM debian:bookworm-slim
 ENV DEBIAN_FRONTEND=noninteractive
@@ -128,7 +171,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       python3-docx python3-openpyxl python3-xlsxwriter python3-lxml python3-odf \
       tesseract-ocr tesseract-ocr-deu tesseract-ocr-eng \
       graphviz ghostscript python3-pandas python3-yaml \
-      python3-pip \
+      python3-pip libopenblas0-pthread \
     && rm -rf /var/lib/apt/lists/* /usr/share/doc/* /usr/share/man/*
 COPY --from=whisper /whisper-cli /usr/local/bin/whisper-cli
 COPY --from=whisper /ggml-base-q5_1.bin /opt/whisper/ggml-base-q5_1.bin
@@ -139,6 +182,7 @@ COPY --from=whisper /bild /opt/bild
 COPY --from=whisper /handschrift /opt/handschrift
 COPY --from=whisper /sherpa/ /usr/local/lib/python3.11/dist-packages/
 COPY --from=whisper /parakeet /opt/parakeet
+COPY --from=maiabau /opt/maia /opt/maia
 RUN useradd -u 1000 -m rechner && mkdir -p /arbeit && chown rechner:rechner /arbeit
 COPY apps/rechenraum/runner.py /app/runner.py
 COPY apps/rechenraum/dorfwerk.py /app/dorfwerk.py

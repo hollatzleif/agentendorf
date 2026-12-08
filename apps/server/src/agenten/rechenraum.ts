@@ -76,6 +76,8 @@ export interface RechenraumKlient {
   /** E198: Bild bearbeiten (Schritte nacheinander, eigener Kindprozess mit Grenzen wie umwandeln) */
   bild(name: string, inhalt: Buffer, schritte: BildSchritt[], format: BildFormat, qualitaet?: number): Promise<BildErgebnis>;
   bildKann(): Promise<BildKann>;
+  /** E281: Zug von Maia (lc0 mit Maia-Gewichten, „go nodes 1“) – UCI */
+  maia?(fen: string, elo: number): Promise<string>;
 }
 
 /**
@@ -169,6 +171,9 @@ export function rechenraumKlient(url: string, geheimnis: string, antwortMax = RE
       return { inhalt: Buffer.from(r.inhalt_b64, 'base64'), breite: r.breite, hoehe: r.hoehe, eingang: r.eingang, format: r.format, mime: r.mime, transparenz: !!r.transparenz, hinweise: r.hinweise ?? [] };
     },
     bildKann: () => post<BildKann>('/bild/kann', {}, 10_000),
+    async maia(fen, elo) {
+      return (await post<{ zug: string }>('/schach/maia', { fen, elo }, 30_000)).zug;
+    },
   };
 }
 

@@ -2,6 +2,7 @@ import type { ListenName, TodoDienst } from '../todos.js';
 import type { Noten } from '../uni/noten.js';
 import type { Saxo } from '../saxo.js';
 import type { Hafen } from '../krypto-dorf.js';
+import type { Schachhaus } from '../schach/dienst.js';
 import crypto from 'node:crypto';
 import type { Ausloeser, ChatDetail, ChatNachricht, DateiKarte, ChatInfo, LaufInfo, LaufStatus, LetzterChat, Motor as MotorName, Stufe } from '@dorf/shared';
 import type { DB } from '../db.js';
@@ -215,6 +216,8 @@ export class AgentenDienst {
   saxo?: Saxo;
   /** E231: Hafen (hafen_*), wird in dorf.ts gesetzt */
   hafen?: Hafen;
+  /** E279: Schachhaus (schach_*), wird in dorf.ts gesetzt */
+  schach?: Schachhaus;
   /** E262: Leifs Apps über MCP (Einstellungen → Apps) */
   apps?: AppDienst;
   /** E192: die eigene To-do-Liste des Bürgermeisters (nur seine Läufe bekommen sie) */
@@ -709,6 +712,7 @@ Erledige genau diesen Auftrag. Lege Ergebnisse als Notiz in ${o.gebaeude}/ ab un
           noten: this.noten,
           saxo: this.saxo,
           hafen: profil.dorf.includes('hafen_uebersicht') ? this.hafen : undefined,
+          schach: profil.dorf.includes('schach_stellung') ? this.schach : undefined,
           kirchturm: this.kirchturm,
           notizen: this.notizen,
           fremdinhalte: !!c.fremdinhalte,

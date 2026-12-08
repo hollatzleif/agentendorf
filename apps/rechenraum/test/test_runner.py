@@ -715,3 +715,87 @@ class BildAusgabeGrenzeTest(RunnerTest):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+FALSCHES_LC0 = r'''#!/usr/bin/env python3
+# Nachbau von lc0 für die Tests: antwortet wie lc0 v0.32.1 mit VerboseMoveStats (echtes Ausgabeformat, gemessen)
+import os, sys
+stufe = [a for a in sys.argv if a.startswith("--weights=")][0]
+assert "--threads=1" in sys.argv and os.environ.get("OPENBLAS_NUM_THREADS") == "1"
+for z in sys.stdin:
+    z = z.strip()
+    if z == "uci":
+        print("id name Lc0 v0.32.1"); print("uciok")
+    elif z == "isready":
+        print("readyok")
+    elif z.startswith("position"):
+        fen = z
+    elif z == "go nodes 1":
+        if "8/8/8/8/8/8/8/K6k" in fen:
+            sys.exit(3)  # Absturz
+        print("info depth 1 seldepth 1 time 32 nodes 1 score cp -115 tbhits 0 pv e7e5")
+        print("info string b8a6  (34  ) N:       0 (+ 0) (P:  0.15%) (WL:  -.-----) (D: -.---) (M:  -.-) (Q: -0.04624) (U: 0.00263) (S: -0.04360) (V:  -.----) ")
+        print("info string c7c5  (264 ) N:       0 (+ 0) (P: 30.00%) (WL:  -.-----) (D: -.---) (M:  -.-) (Q: -0.04624) (U: 0.21686) (S:  0.17062) (V:  -.----) ")
+        print("info string e7e5  (322 ) N:       0 (+ 0) (P: 69.85%) (WL:  -.-----) (D: -.---) (M:  -.-) (Q: -0.04624) (U: 0.73813) (S:  0.69190) (V:  -.----) ")
+        print("info string node  (  20) N:       1 (+ 0) (P:  0.00%) (WL: -0.04391) (D: 0.038) (M:  0.0) (Q: -0.04391) (V: -0.0462) ")
+        print("bestmove e7e5")
+    elif z == "quit":
+        break
+    sys.stdout.flush()
+'''
+
+
+class MaiaTest(RunnerTest):
+    """E281: Maia (lc0) – Stufe nach Elo, Zug aus der Policy gezogen (Züge unter 1 % nie), Eingaben geprüft, Absturz/Hänger."""
+
+    MAIA = tempfile.mkdtemp()
+    ENV_EXTRA = {"MAIA_DIR": MAIA}
+
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(cls.MAIA, "lc0"), "w") as f:
+            f.write(FALSCHES_LC0)
+        os.chmod(os.path.join(cls.MAIA, "lc0"), 0o755)
+        for n in (1100, 1500, 1900):
+            open(os.path.join(cls.MAIA, f"maia-{n}.pb.gz"), "wb").close()
+        super().setUpClass()
+
+    START = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1"
+
+    def test_stufen_und_zug(self):
+        self.assertEqual(self.post("/schach/maia/stufen", {}), (200, {"stufen": [1100, 1500, 1900]}))
+        s, r = self.post("/schach/maia", {"fen": self.START, "elo": 1000})
+        self.assertEqual(s, 200)
+        self.assertEqual(r["stufe"], 1100)
+        self.assertIn(r["zug"], ("e7e5", "c7c5"))
+        self.assertEqual(r["policy"][0], {"zug": "e7e5", "p": 69.85})
+        self.assertEqual(self.post("/schach/maia", {"fen": self.START, "elo": 1700})[1]["stufe"], 1500)  # gleich weit: die tiefere
+        self.assertEqual(self.post("/schach/maia", {"fen": self.START, "elo": 2400})[1]["stufe"], 1900)
+
+    def test_zufall_aus_policy(self):
+        zuege = [self.post("/schach/maia", {"fen": self.START, "elo": 1100})[1]["zug"] for _ in range(60)]
+        self.assertNotIn("b8a6", zuege)  # unter 1 %
+        self.assertGreater(zuege.count("e7e5"), zuege.count("c7c5"))
+        self.assertGreater(zuege.count("c7c5"), 0)
+        ohne = {self.post("/schach/maia", {"fen": self.START, "elo": 1100, "zufall": False})[1]["zug"] for _ in range(5)}
+        self.assertEqual(ohne, {"e7e5"})
+
+    def test_eingaben_geprueft(self):
+        for fen in ("", "startpos", self.START + "\ngo infinite", "x" * 100, self.START.replace(" b ", " w ; quit ")):
+            self.assertEqual(self.post("/schach/maia", {"fen": fen, "elo": 1100})[0], 400, fen)
+        for elo in ("1100", 100, 5000, True, None):
+            self.assertEqual(self.post("/schach/maia", {"fen": self.START, "elo": elo})[0], 400, elo)
+
+    def test_absturz_wird_gemeldet_und_neu_gestartet(self):
+        s, r = self.post("/schach/maia", {"fen": "8/8/8/8/8/8/8/K6k w - - 0 1", "elo": 1900})
+        self.assertEqual((s, r["fehler"]), (502, "Maia ist abgestürzt."))
+        self.assertEqual(self.post("/schach/maia", {"fen": self.START, "elo": 1900})[0], 200)
+
+
+class MaiaFehltTest(RunnerTest):
+    ENV_EXTRA = {"MAIA_DIR": tempfile.mkdtemp()}
+
+    def test_ohne_maia_503(self):
+        self.assertEqual(self.post("/schach/maia/stufen", {}), (200, {"stufen": []}))
+        s, r = self.post("/schach/maia", {"fen": MaiaTest.START, "elo": 1100})
+        self.assertEqual((s, r["fehler"]), (503, "Maia ist in diesem Image nicht eingebaut."))

@@ -38,7 +38,7 @@ export const AktionKopf = z
     werkzeuge: z
       .array(
         z.union([
-          z.enum(['vault_lesen', 'vault_suchen', 'vault_schreiben', 'web', 'rechenraum', 'post', 'moodle', 'kalender', 'hafen', 'bibliothekar', 'sortieren']),
+          z.enum(['vault_lesen', 'vault_suchen', 'vault_schreiben', 'web', 'rechenraum', 'post', 'moodle', 'kalender', 'hafen', 'schach', 'bibliothekar', 'sortieren']),
           // E262: eine von Leifs Apps (Einstellungen → Apps), z. B. app:notion
           z.custom<`app:${string}`>((v) => typeof v === 'string' && /^app:[a-z][a-z0-9-]{0,23}$/.test(v), 'App-Werkzeug: app:<name> (Kleinbuchstaben)'),
         ]),

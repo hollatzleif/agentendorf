@@ -2177,6 +2177,157 @@ def aufraeumen_alt():
         time.sleep(600)
 
 
+# ---- E281: Maia (lc0) – menschenähnlicher Gegner in Leifs Stärke ------------------------------------------------------
+# lc0 v0.32.1 (GPL-3) mit den Maia-Gewichten (CSSLab, GPL-3) aus /opt/maia, gebaut im Image (Stufe maiabau). Ein lc0-Prozess je
+# Stufe, höchstens MAIA_PROZESSE gleichzeitig, nach MAIA_RUHE_S ohne Zug beendet. „go nodes 1“ = reine Policy (so wurde Maia
+# gemessen); damit Partien nicht immer gleich laufen, zieht der Runner aus der Policy (VerboseMoveStats, „P: 42.30%“) – Züge
+# unter MAIA_MIN_P fallen weg. Kein Netz, kein Vault; nur FEN rein, ein UCI-Zug raus.
+MAIA_DIR = os.environ.get("MAIA_DIR", "/opt/maia")
+MAIA_PROZESSE = 2
+MAIA_RUHE_S = 600
+MAIA_ZEIT_S = 15
+MAIA_SPEICHER = 1024 * 1024 * 1024
+MAIA_MIN_P = 1.0
+FEN_MUSTER = re.compile(r"^[1-8pnbrqkPNBRQK/]{15,92} [wb] (-|[KQkq]{1,4}) (-|[a-h][36]) \d{1,3} \d{1,4}$")
+UCI_ZUG = re.compile(r"^[a-h][1-8][a-h][1-8][qrbn]?$")
+POLICY_ZEILE = re.compile(r"^info string ([a-h][1-8][a-h][1-8][qrbn]?)\s.*\(P:\s*([0-9.]+)%\)")
+
+
+def maia_stufen():
+    """verfügbare Stufen (Elo) aus /opt/maia/maia-<elo>.pb.gz"""
+    try:
+        namen = os.listdir(MAIA_DIR)
+    except OSError:
+        return []
+    if not os.access(os.path.join(MAIA_DIR, "lc0"), os.X_OK):
+        return []
+    return sorted(int(m.group(1)) for m in (re.match(r"^maia-(\d{4})\.pb\.gz$", n) for n in namen) if m)
+
+
+def maia_grenzen():
+    import resource
+    resource.setrlimit(resource.RLIMIT_AS, (MAIA_SPEICHER, MAIA_SPEICHER))
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    os.setsid()
+
+
+class MaiaProzess:
+    def __init__(self, stufe):
+        self.stufe = stufe
+        self.sperre = threading.Lock()
+        self.zuletzt = time.monotonic()
+        umgebung = {"PATH": "/usr/bin:/bin", "OPENBLAS_NUM_THREADS": "1", "HOME": "/tmp"}
+        self.p = subprocess.Popen(
+            [os.path.join(MAIA_DIR, "lc0"), f"--weights={os.path.join(MAIA_DIR, f'maia-{stufe}.pb.gz')}", "--threads=1"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1,
+            cwd="/tmp" if os.path.isdir("/tmp") else None, env=umgebung, preexec_fn=maia_grenzen,
+        )
+        self.zeilen = []
+        self.bereit = threading.Condition()
+        threading.Thread(target=self._lesen, daemon=True).start()
+        self._senden("uci")
+        self._warten("uciok")
+        self._senden("setoption name VerboseMoveStats value true")
+        self._senden("isready")
+        self._warten("readyok")
+
+    def _lesen(self):
+        for z in self.p.stdout:
+            with self.bereit:
+                self.zeilen.append(z.rstrip("\n"))
+                self.bereit.notify_all()
+        with self.bereit:
+            self.zeilen.append(None)
+            self.bereit.notify_all()
+
+    def _senden(self, befehl):
+        self.p.stdin.write(befehl + "\n")
+        self.p.stdin.flush()
+
+    def _warten(self, anfang):
+        ende = time.monotonic() + MAIA_ZEIT_S
+        gesammelt = []
+        with self.bereit:
+            while True:
+                while self.zeilen:
+                    z = self.zeilen.pop(0)
+                    if z is None:
+                        raise Fehler(502, "Maia ist abgestürzt.")
+                    gesammelt.append(z)
+                    if z.startswith(anfang):
+                        return gesammelt
+                rest = ende - time.monotonic()
+                if rest <= 0:
+                    raise Fehler(504, "Maia antwortet nicht.")
+                self.bereit.wait(rest)
+
+    def zug(self, fen, zufall):
+        with self.sperre:
+            self.zuletzt = time.monotonic()
+            self._senden("ucinewgame")
+            self._senden(f"position fen {fen}")
+            self._senden("go nodes 1")
+            zeilen = self._warten("bestmove")
+            self.zuletzt = time.monotonic()
+        best = zeilen[-1].split()[1] if len(zeilen[-1].split()) > 1 else ""
+        policy = [(m.group(1), float(m.group(2))) for m in (POLICY_ZEILE.match(z) for z in zeilen) if m]
+        kandidaten = [(z, p) for z, p in policy if p >= MAIA_MIN_P]
+        if zufall and kandidaten:
+            summe = sum(p for _, p in kandidaten)
+            r = secrets.randbelow(10**6) / 10**6 * summe
+            for z, p in kandidaten:
+                r -= p
+                if r <= 0:
+                    best = z
+                    break
+            else:
+                best = kandidaten[-1][0]
+        if not UCI_ZUG.match(best or ""):
+            raise Fehler(502, "Maia hat keinen Zug geliefert.")
+        return best, sorted(policy, key=lambda x: -x[1])[:5]
+
+    def beenden(self):
+        try:
+            self.p.kill()
+            self.p.wait(timeout=5)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+MAIA = {}
+MAIA_SPERRE = threading.Lock()
+
+
+def maia_zug(fen, elo, zufall=True):
+    if not isinstance(fen, str) or not FEN_MUSTER.match(fen.strip()):
+        raise Fehler(400, "Ungültige Stellung (FEN).")
+    if not isinstance(elo, int) or isinstance(elo, bool) or not 400 <= elo <= 3000:
+        raise Fehler(400, "Ungültige Elo.")
+    stufen = maia_stufen()
+    if not stufen:
+        raise Fehler(503, "Maia ist in diesem Image nicht eingebaut.")
+    stufe = min(stufen, key=lambda s: (abs(s - elo), s))
+    with MAIA_SPERRE:
+        jetzt = time.monotonic()
+        for k in [k for k, v in MAIA.items() if jetzt - v.zuletzt > MAIA_RUHE_S or v.p.poll() is not None]:
+            MAIA.pop(k).beenden()
+        proz = MAIA.get(stufe)
+        if proz is None:
+            while len(MAIA) >= MAIA_PROZESSE:
+                alt = min(MAIA.values(), key=lambda v: v.zuletzt)
+                MAIA.pop(alt.stufe).beenden()
+            proz = MaiaProzess(stufe)
+            MAIA[stufe] = proz
+    try:
+        zug, policy = proz.zug(fen.strip(), zufall)
+    except Fehler:
+        with MAIA_SPERRE:
+            if MAIA.get(stufe) is proz:
+                MAIA.pop(stufe).beenden()
+        raise
+    return {"zug": zug, "stufe": stufe, "policy": [{"zug": z, "p": p} for z, p in policy]}
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "rechenraum"
     sys_version = ""
@@ -2227,6 +2378,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, bild(b.get("name"), inhalt, b.get("schritte"), b.get("format") or "png", b.get("qualitaet")))
             if weg == "/bild/kann":  # E198
                 return self.antwort(200, bild_faehigkeiten())
+            if weg == "/schach/maia":  # E281
+                return self.antwort(200, maia_zug(b.get("fen"), b.get("elo"), b.get("zufall", True) is not False))
+            if weg == "/schach/maia/stufen":
+                return self.antwort(200, {"stufen": maia_stufen()})
             if weg == "/umwandeln":
                 inhalt = base64.b64decode(b.get("inhalt_b64") or "", validate=True)
                 return self.antwort(200, umwandeln(b.get("name"), inhalt))

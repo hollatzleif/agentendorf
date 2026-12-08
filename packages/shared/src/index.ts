@@ -98,6 +98,7 @@ export type LiveEreignis =
   | { typ: 'tastenkuerzel.geaendert' }
   | { typ: 'vorlagen.geaendert' }
   | { typ: 'wochenreview.geaendert' }
+  | { typ: 'schach.geaendert' }
   | { typ: 'ausgeblendet.geaendert' }
   | { typ: 'apps.geaendert' }
   | { typ: 'ablage.geaendert' }
@@ -286,7 +287,7 @@ export type Aufwand = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 export type LaufStatus = 'wartet_freigabe' | 'wartend' | 'laeuft' | 'fertig' | 'fehler' | 'abgebrochen';
 /** klick = Leif; zeitplan = Bürgermeister von selbst (api, Budget); buergermeister = seine Helfer; automatik = Aktion nach eigenem Zeitplan (Motor der Aktion) */
 export type Ausloeser = 'klick' | 'zeitplan' | 'buergermeister' | 'automatik';
-export type AktionsWerkzeug = 'vault_lesen' | 'vault_suchen' | 'vault_schreiben' | 'web' | 'rechenraum' | 'post' | 'moodle' | 'kalender' | 'hafen' | 'bibliothekar' | 'sortieren' | `app:${string}`;
+export type AktionsWerkzeug = 'vault_lesen' | 'vault_suchen' | 'vault_schreiben' | 'web' | 'rechenraum' | 'post' | 'moodle' | 'kalender' | 'hafen' | 'schach' | 'bibliothekar' | 'sortieren' | `app:${string}`;
 
 export interface AktionEingabe {
   name: string;

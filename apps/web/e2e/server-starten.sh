@@ -14,6 +14,7 @@ MOODLE_PID=$!
 trap 'kill $MOODLE_PID 2>/dev/null || true' EXIT
 # wie bei Leif: Google-Kalender (Fristen aus seinem Skript + JKU Pflicht); der Moodle-App-Zugang ist an der JKU gesperrt
 export GOOGLE_FRISTEN_ICS="http://127.0.0.1:$MOODLE_PORT/calendar/ical/fristen/private-e2e/basic.ics"
+export SCHACH_RAETSEL_URL="http://127.0.0.1:$MOODLE_PORT/lichess/raetsel.csv"
 export GOOGLE_PFLICHT_ICS="http://127.0.0.1:$MOODLE_PORT/calendar/ical/pflicht/private-e2e/basic.ics"
 # Nachgebauter Coding-Container (Codehaus, E191): Projektliste + Zielseite für „VS Code öffnen“
 CODING_PORT=${E2E_CODING_PORT:-$((MOODLE_PORT - 2))}

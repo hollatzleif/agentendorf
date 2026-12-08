@@ -35,6 +35,9 @@ import { istExtra } from './leine-extra.js';
 import { EXTRA_DEFINITIONEN, extraAufrufen, type ExtraNetz } from './werkzeuge-extra.js';
 import { istHafen } from './leine-hafen.js';
 import { HAFEN_DEFINITIONEN, hafenAufrufen } from './werkzeuge-hafen.js';
+import { istSchach } from './leine-schach.js';
+import { SCHACH_DEFINITIONEN, schachAufrufen } from './werkzeuge-schach.js';
+import type { Schachhaus } from '../schach/dienst.js';
 import type { Hafen } from '../krypto-dorf.js';
 import type { AppDienst, AppWerkzeug } from '../apps/dienst.js';
 
@@ -778,6 +781,7 @@ export const WERKZEUG_DEFINITIONEN: Record<DorfWerkzeug, WerkzeugDefinition> = {
   // ---- E199: Werkzeuge aus der Ideen-Liste (werkzeuge-extra.ts) ----
   ...EXTRA_DEFINITIONEN,
   ...HAFEN_DEFINITIONEN,
+  ...SCHACH_DEFINITIONEN,
 };
 
 /** Führt die Sonder-Werkzeuge einer Rolle aus (Bürgermeister). */
@@ -838,6 +842,8 @@ export interface LaufKontext {
   netz?: ExtraNetz;
   /** E231: Hafen (Kryptowerk) für hafen_* */
   hafen?: Hafen;
+  /** E279: Schachhaus für schach_* */
+  schach?: Schachhaus;
   /** E260: Rechenraum für stelle_aendern (PDF/Word) – auch ohne die rechenraum_*-Werkzeuge */
   rechenraumKlient?: RechenraumKlient;
   /** E262: Werkzeuge aus Leifs Apps (MCP) für diesen Lauf – Liste beim Start geholt */
@@ -997,6 +1003,8 @@ export class WerkzeugKiste {
           lesen: (p) => this.lesen(p),
           merken: (art, titel, daten, leise) => this.merken(art, titel, daten, leise),
         });
+      // E279: Schach-Werkzeuge (werkzeuge-schach.ts) – nur lesen/rechnen
+      if (istSchach(name)) return await schachAufrufen(name, eingabe, { schach: this.k.schach, log: (...a) => this.log(...a) });
       // E231: Hafen-Werkzeuge (werkzeuge-hafen.ts) – nur Paper, nie scharf/auszahlen
       if (istHafen(name))
         return await hafenAufrufen(name, eingabe, {
