@@ -73,7 +73,8 @@ export function useLiveVerbindung(qc: QueryClient, aktiv: boolean) {
             void qc.invalidateQueries({ queryKey: ['aussehen'] });
             break;
           case 'schach.geaendert':
-            void qc.invalidateQueries({ queryKey: ['schach'] });
+            // ein offenes Rätsel nicht austauschen – sonst springt nach dem Lösen sofort das nächste herein (leer = neu laden, z. B. nach dem Import)
+            void qc.invalidateQueries({ queryKey: ['schach'], predicate: (q) => q.queryKey[2] !== 'naechstes' || !(q.state.data as { raetsel?: unknown } | undefined)?.raetsel });
             break;
           case 'apps.geaendert':
             void qc.invalidateQueries({ queryKey: ['apps'] });
