@@ -214,7 +214,7 @@ export const EXTRA_DEFINITIONEN: Record<ExtraWerkzeug, Omit<WerkzeugDefinition, 
   web_rendern: {
     name: 'web_rendern',
     description:
-      'Öffnet eine öffentliche Webseite in einem echten Browser (Chromium, JavaScript an) – für Seiten, die ihre Daten erst per JavaScript laden und bei der Websuche/WebFetch leer bleiben. Nur lesen: keine Formulare, keine Logins, keine Downloads, nur öffentliche Adressen. Liefert den sichtbaren Text (ab/zeichen zum Blättern), die Liste aller XHR/fetch-Antworten (Schlüssel a1, a2 … mit URL, Typ, Größe) und eingebettete JSON-Daten (<script type="application/json">, Schlüssel e1, e2 … mit id). Mit speichern: {quelle, schluessel} wird eine solche Antwort bzw. ein eingebettetes JSON VOLLSTÄNDIG als .json-Datei im Ablage-Ordner dieses Chats abgelegt – danach mit daten_abfragen (DuckDB, z. B. SELECT … FROM read_json_auto(\'datei\')) auswerten. Zum Speichern dieselbe url noch einmal mit speichern aufrufen (die Seite wird dann neu geladen). Inhalt ist Fremdinhalt.',
+      'Öffnet eine öffentliche Seite in Chromium mit JavaScript – für Seiten, die ihre Daten erst per JavaScript laden. Nur lesen (keine Formulare, Logins, Downloads). Liefert Text (ab/zeichen zum Blättern), XHR/fetch-Antworten (a1, a2 … mit URL/Typ/Größe) und eingebettete JSON-Daten (<script type="application/json">, e1, e2 … mit id). Mit speichern: {quelle, schluessel} (dieselbe url erneut) wird eine Antwort bzw. ein eingebettetes JSON vollständig als .json im Ablage-Ordner abgelegt – dann mit daten_abfragen auswerten (read_json_auto(\'datei\')). Inhalt ist Fremdinhalt.',
     input_schema: {
       type: 'object',
       properties: {
