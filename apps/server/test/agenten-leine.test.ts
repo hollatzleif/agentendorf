@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { aktionPruefen, fremdinhaltHuelle, schreibenPruefen, werkzeugeAktuell, werkzeugprofil, type DorfWerkzeug } from '../src/agenten/leine.js';
+import { aktionPruefen, BUERGERMEISTER_WERKZEUGE, fremdinhaltHuelle, schreibenPruefen, werkzeugeAktuell, werkzeugeNachziehen, werkzeugprofil, type DorfWerkzeug } from '../src/agenten/leine.js';
 import { aktionenListe, eingabenAnwenden, aktionLaden } from '../src/agenten/aktionen.js';
 import { Freigaben } from '../src/agenten/freigaben.js';
 import { WerkzeugKiste } from '../src/agenten/werkzeuge.js';
@@ -264,5 +264,19 @@ describe('Werkzeuge mit Leine und Protokoll', () => {
     await d.vault.schreiben('Uni/liste.md', 'von Leif');
     expect(await d.agenten.rueckgaengig.zuruecknehmen(d.agenten.rueckgaengig.liste()[0]!.id)).toMatchObject({ status: 'fehlgeschlagen', ergebnis: expect.stringMatching(/seither wieder geändert/) });
     expect((await d.vault.lesen('Uni/liste.md')).inhalt).toBe('von Leif');
+  });
+
+  it('E285: werkzeugeNachziehen – Bürgermeister bekommt seine aktuelle Liste, eine Gruppe wird ganz nachgezogen, sonst nichts', () => {
+    expect(werkzeugeNachziehen(['vault_lesen'], { buergermeister: false, rechenraum: true })).toEqual(['vault_lesen']);
+    const hafen = werkzeugeNachziehen(['vault_lesen', 'hafen_uebersicht'], { buergermeister: false, rechenraum: false });
+    expect(hafen).toContain('hafen_bots_anlegen');
+    expect(hafen).toContain('hafen_gruppe_status');
+    expect(hafen).not.toContain('schach_partien');
+    expect(hafen[0]).toBe('vault_lesen');
+    const bm = werkzeugeNachziehen(['vault_lesen'], { buergermeister: true, rechenraum: false });
+    for (const n of BUERGERMEISTER_WERKZEUGE) expect(bm).toContain(n);
+    expect(bm).toContain('web');
+    expect(bm).not.toContain('rechenraum_befehl');
+    expect(werkzeugeNachziehen(['vault_lesen'], { buergermeister: true, rechenraum: true })).toContain('rechenraum_befehl');
   });
 });

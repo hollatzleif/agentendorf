@@ -22,7 +22,6 @@ test('Apple: „Aus Ablage“ als runder Knopf neben „+“, Zahl am „Letzte 
   await appleAn(page);
   await anmelden(page);
   const origin = new URL(page.url()).origin;
-  await page.request.post('/api/ablage/leeren', { headers: { origin }, data: {} });
   const pfad = `Apple-Darstellung-${info.project.name}/notiz-${Date.now()}.md`;
   expect((await page.request.put('/api/vault/datei', { headers: { origin }, data: { pfad, inhalt: '# Notiz', neu: true } })).ok()).toBe(true);
   expect((await page.request.post('/api/ablage', { headers: { origin }, data: { art: 'datei', pfad } })).ok()).toBe(true);
@@ -34,7 +33,12 @@ test('Apple: „Aus Ablage“ als runder Knopf neben „+“, Zahl am „Letzte 
   await page.getByRole('button', { name: 'Auf den Schreibtisch' }).click();
   await page.locator('.chatliste li').filter({ hasText: kennung }).first().getByRole('link').first().click();
   // der Lauf muss nicht fertig sein (in der CI steht er manchmal in der Warteschlange) – die Eingabe genügt
-  await expect(page.getByTestId('aus-ablage').filter({ visible: true })).toBeVisible({ timeout: 30_000 });
+  // Die Ablage ist für alle Tests gemeinsam, und andere Tests leeren sie parallel. Deshalb den Eintrag notfalls neu ablegen.
+  await expect(async () => {
+    if (!(await page.getByTestId('aus-ablage').filter({ visible: true }).count()))
+      await page.request.post('/api/ablage', { headers: { origin }, data: { art: 'datei', pfad } });
+    await expect(page.getByTestId('aus-ablage').filter({ visible: true })).toBeVisible({ timeout: 3_000 });
+  }).toPass({ timeout: 30_000 });
 
   const eingabe = page.locator('.chat-eingabe').filter({ visible: true }).first();
   const plus = (await eingabe.locator('.anhang-knopf').first().boundingBox())!;

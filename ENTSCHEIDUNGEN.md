@@ -3347,3 +3347,14 @@ Leif wollte für das Schachhaus ein eigenes Modell statt des allgemeinen Hauses,
   - Ägypten: Kapelle mit Pyramidendach und Senet-Tisch
 - **Leistung:** Jeder Stil bleibt unter 1100 Zeichenaufrufen (Grenze 1500).
 - **Test:** `dorf-stile.spec.ts` prüft je Stil über die Testhilfe `__dorf.modellArten()`, dass das Schachhaus als `schachhaus` gebaut wird und nicht als `haus`.
+
+## E285 – Alte Chats bekommen neue Werkzeuge (08.12.)
+
+Leif wollte die 40 Turnier-Bots über den Bürgermeister anlegen lassen. Der fand `hafen_bots_anlegen` (E278) nicht, auch nicht nach „nochmal“.
+- **Ursache:** Ein Chat merkt sich seine Werkzeugliste beim Anlegen (`chats.werkzeuge_json`), und jeder spätere Lauf im selben Chat nutzt genau diese Liste. Leifs Bürgermeister-Chat ist älter als E278, deshalb kannte er die Turnier-Werkzeuge nie. Neue Chats, zum Beispiel ein frisch gestarteter Hafen-Helfer, hatten sie.
+- **Fix:** `werkzeugeNachziehen` (`leine.ts`) wird in `dienst.ts` vor jedem Lauf aufgerufen.
+  - **Bürgermeister:** bekommt seine aktuelle Liste, wie ein neuer Bürgermeister-Chat (mit Rechenraum, wenn eingerichtet, und Web).
+  - **Gruppen (Hafen, Schach):** Wer schon ein Werkzeug der Gruppe hat, hat die Fähigkeit und bekommt die ganze aktuelle Gruppe.
+  - **Grenze:** Nie mehr, als ein neuer Chat mit derselben Rolle oder Fähigkeit bekäme. Die Leine ändert sich nicht.
+- **Test:** Ein Bürgermeister-Chat mit „alter“ Liste ohne Turnier- und Schach-Werkzeuge ruft im nächsten Lauf `hafen_gruppe_status` und `schach_partien` auf, ohne „nicht erlaubt“. Ohne den Fix scheitert der Test.
+- **„Markt dex: 0 Pools“** ist kein Fehler: `DexMarkt.schritt` entdeckt erst, wenn mindestens ein dex-Bot läuft.

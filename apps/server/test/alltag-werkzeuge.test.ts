@@ -204,6 +204,26 @@ describe('Alltags-Werkzeuge der Agenten (E183)', () => {
     expect(hw).not.toContain('web');
   });
 
+  it('E285: alter Bürgermeister-Chat bekommt später hinzugekommene Werkzeuge beim nächsten Lauf', async () => {
+    const x = await aufbau();
+    const { d } = x;
+    const a = await d.schreibtisch.anlegen({ text: 'Hallo', quelle: 'app' });
+    await d.buergermeister.starten(a.id);
+    await d.agenten.leerlauf();
+    const chatId = d.schreibtisch.holen(a.id).chatId!;
+    // so sah die Liste vor E278/E279 aus: ohne Turnier- und Schach-Werkzeuge
+    const alt = (JSON.parse((d.db.prepare('SELECT werkzeuge_json FROM chats WHERE id = ?').get(chatId) as { werkzeuge_json: string }).werkzeuge_json) as string[]).filter(
+      (n) => !['hafen_bots_anlegen', 'hafen_gruppe_status'].includes(n) && !n.startsWith('schach_'),
+    );
+    d.db.prepare('UPDATE chats SET werkzeuge_json = ? WHERE id = ?').run(JSON.stringify(alt), chatId);
+    d.agenten.nachrichtSenden(chatId, `nochmal ${w('hafen_gruppe_status', { gruppe: 'turnier', status: 'pausiert' })} ${w('schach_partien', {})}`);
+    await d.agenten.leerlauf();
+    const t = x.texte(chatId);
+    const z = t.filter((y) => /^(hafen_gruppe_status|schach_partien):/.test(y));
+    expect(z).toHaveLength(2);
+    for (const y of z) expect(y).not.toMatch(/nicht erlaubt/);
+  });
+
   it('Systemkontext: Bürgermeister erledigt Kurzes selbst – Termine direkt, Mail in einem Lauf, bestätigt wird nur ein gewünschter Plan', async () => {
     const { systemPromptBauen } = await import('../src/agenten/kontext.js');
     const d = await testDorf();

@@ -17,7 +17,7 @@ import { ablageOrdner, type RechenraumKlient } from './rechenraum.js';
 import type { RendererKlient } from './renderer.js';
 import type { MoodleBrowserKlient } from './moodle-browser.js';
 import type { GmailKlient } from '../post/gmail.js';
-import { BUERGERMEISTER_WERKZEUGE, istHochgeladen, RECHENRAUM_WERKZEUGE, werkzeugeAktuell, werkzeugprofil, type DorfWerkzeug, type HelferFaehigkeit } from './leine.js';
+import { BUERGERMEISTER_WERKZEUGE, istHochgeladen, RECHENRAUM_WERKZEUGE, werkzeugeAktuell, werkzeugeNachziehen, werkzeugprofil, type DorfWerkzeug, type HelferFaehigkeit } from './leine.js';
 import { Rueckgaengig } from './rueckgaengig.js';
 import type { Kontakte } from '../kontakte.js';
 import type { GoogleKalender } from '../kalender-google.js';
@@ -675,7 +675,7 @@ Erledige genau diesen Auftrag. Lege Ergebnisse als Notiz in ${o.gebaeude}/ ab un
       // Das Modell steht im Chat fest; der Aufwand kommt aus der aktuellen Stufe.
       this.db.prepare('UPDATE laeufe SET aufwand = ?, modell = ? WHERE id = ?').run(s.aufwand, c.modell, laufId);
       const motor = this.motoren[l.motor] ?? motorFehlt(l.motor, CODING_FEHLT);
-      const werkzeugListe = werkzeugeAktuell(JSON.parse(c.werkzeuge_json) as string[], (n) => n in WERKZEUG_DEFINITIONEN);
+      const werkzeugListe = werkzeugeAktuell(werkzeugeNachziehen(JSON.parse(c.werkzeuge_json) as string[], { buergermeister: c.rolle === 'buergermeister', rechenraum: !!this.rechenraum }), (n) => n in WERKZEUG_DEFINITIONEN);
       const profil = { dorf: werkzeugListe.filter((w) => w !== 'web' && !w.startsWith('app:')) as DorfWerkzeug[], web: werkzeugListe.includes('web') };
       // E262: Apps – die in der Aktion genannten (werkzeuge: [app:notion]) und beim Bürgermeister alle mit Schalter „Bürgermeister“.
       // Die Werkzeugliste wird beim Start geholt; eine App, die nicht antwortet, fehlt nur in diesem Lauf (Hinweis im Chat).

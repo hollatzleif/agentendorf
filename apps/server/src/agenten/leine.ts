@@ -238,6 +238,19 @@ export function werkzeugeAktuell(liste: string[], bekannt: (n: string) => boolea
   return [...new Set(liste.map((n) => FRUEHERE_NAMEN[n] ?? n))].filter((n) => n === 'web' || /^app:[a-z][a-z0-9-]{0,23}$/.test(n) || bekannt(n));
 }
 
+/**
+ * E285: Ein Chat merkt sich seine Werkzeugliste beim Anlegen (werkzeuge_json). Kommen später Werkzeuge dazu, sah ein
+ * alter Chat sie nie – der Bürgermeister-Chat kannte hafen_bots_anlegen (E278) auch nach dem Deploy nicht. Darum zieht
+ * jeder Lauf nach: der Bürgermeister bekommt seine aktuelle Liste (wie ein neuer Chat), und wer schon ein Werkzeug einer
+ * Gruppe hat (Hafen, Schach – also die Fähigkeit), bekommt die ganze aktuelle Gruppe. Nie mehr als ein neuer Chat bekäme.
+ */
+export function werkzeugeNachziehen(liste: string[], o: { buergermeister: boolean; rechenraum: boolean }): string[] {
+  const dazu: string[] = [];
+  if (o.buergermeister) dazu.push(...BUERGERMEISTER_WERKZEUGE, ...(o.rechenraum ? RECHENRAUM_WERKZEUGE : []), 'web');
+  for (const gruppe of [HAFEN_WERKZEUGE, SCHACH_WERKZEUGE] as readonly (readonly string[])[]) if (gruppe.some((n) => liste.includes(n))) dazu.push(...gruppe);
+  return [...new Set([...liste, ...dazu])];
+}
+
 /** Namensschema für Dateien, die Agenten anlegen: JJJJ-MM-TT_HHMM_kurztitel.endung */
 export const AGENTEN_DATEINAME = /^\d{4}-\d{2}-\d{2}_\d{4}_[a-z0-9]+(?:-[a-z0-9]+)*\.(md|txt|csv|json|html)$/;
 
