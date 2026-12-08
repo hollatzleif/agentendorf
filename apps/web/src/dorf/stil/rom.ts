@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { DekoArt } from '@dorf/shared';
 import { Bausatz, canvasTextur, giebel, halbkugel, ikosaeder, kasten, kegel, kugel, pyramide, quader, scheibe, torus, zylinder } from '../bausatz';
-import { BODEN, FELD, PLATZ } from '../modelle';
+import { BODEN, FELD, PLATZ, schachfigur } from '../modelle';
 import type { Jahreszeit } from '../jahreszeit';
 import type { Bauer, DekoBauer, DorfStil, FigurTeil, FigurTeile, GebaeudeArt, Kostuem, Umland, UmlandKontext } from './typ';
 import { beweglich, drehend, dunkler, fahrzeugAus, fenster, flamme, grundplatte, kleintier, kreisend, kuppel, pendelnd, pulsierend, schild, turmUhr, umlandAus, wehend, wippend } from './teile';
@@ -1643,6 +1643,110 @@ const hafen: Bauer = (b) => {
   return { rauch: [V(lx, ly + 2.8, lz - 0.2)], hoehe: 3.6 };
 };
 
+/**
+ * E284: Schachhaus = Ludus latrunculorum: ein Tempelchen mit Schachbrett-Fries und goldenem Springer als Akroter (dreht sich),
+ * daneben die Turris – ein Signalturm in Form der Turm-Figur mit Feuerschale –, vorn ein Mosaik-Brett mit Marmor- und
+ * Basaltfiguren, eine Wasseruhr als Schachuhr und eine Marmorbank für die Zuschauer.
+ */
+const schachhaus: Bauer = (b, _g, rnd) => {
+  platz(b, 'pflaster');
+  const basalt = '#2f2a28';
+  // Tempelchen hinten links: Podium, Cella, vier ionische Säulen, Giebel nach vorn
+  const tx = -0.8;
+  const P = BODEN + 0.3;
+  b.teil(quader(2.35, 0.3, 1.95), F.travertin, tx, BODEN + 0.15, -1.2);
+  b.teil(quader(2.41, 0.05, 2.01), F.marmorHell, tx, P - 0.02, -1.2);
+  stufen(b, tx, -0.22, 1.3, 2, BODEN, P, 0.15);
+  const cz = -1.55;
+  const W = 1.85;
+  const H = 1.3;
+  b.teil(quader(W, H, 1.05), F.marmor, tx, P + H / 2, cz);
+  b.teil(quader(W + 0.02, 0.4, 1.07), F.pompeji, tx, P + 0.2, cz);
+  b.teil(quader(W + 0.04, 0.04, 1.09), F.marmorHell, tx, P + 0.41, cz);
+  const vz = cz + 0.525;
+  tor(b, tx, vz + 0.005, 0, { w: 0.46, h: 0.88, y0: P, bogen: true });
+  for (const s of [-1, 1]) {
+    fensterR(b, tx + s * 0.62, P + 0.82, vz, 0, { w: 0.22, h: 0.4 });
+    fensterR(b, tx + s * (W / 2 + 0.005), P + 0.82, cz, (s * Math.PI) / 2, { w: 0.22, h: 0.4 });
+  }
+  haengelampe(b, tx, P + 1.22, vz + 0.3, 0.12);
+  for (let i = 0; i < 4; i++) saeule(b, tx - 0.87 + i * 0.58, -0.45, H, { y0: P, r: 0.085, art: 'ionisch' });
+  const gz = -1.28;
+  const gd = 1.82;
+  const yG = gebaelk(b, 2.15, gd, P + H, { x: tx, z: gz, fries: F.pompeji, zahn: false });
+  // Schachbrett-Fries vorn
+  for (let i = 0; i < 14; i++) b.teil(quader(0.145, 0.11, 0.02), i % 2 ? basalt : F.marmorHell, tx - 0.94 + i * 0.145, P + H + 0.17, gz + gd / 2 - 0.012);
+  ziegeldach(b, gd, 2.15, 0.5, yG, { x: tx, z: gz, quer: true, ueber: 0.08 });
+  const tz = gz + gd / 2 - 0.02;
+  tympanon(b, 2.15, 0.5, yG, tz, { x: tx, relief: 'keins', akroter: false, grund: F.blau });
+  b.teil(giebel(2.15, 0.5, 0.08), F.marmor, tx, yG, gz - gd / 2 + 0.06);
+  // im Giebelfeld ein kleines Brett aus Gold und Marmor
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) b.teil(quader(0.09, 0.09, 0.02), (i + j) % 2 ? F.gold : F.marmorHell, tx - 0.135 + i * 0.09, yG + 0.11 + j * 0.09, tz + 0.06, (i + j) % 2 ? M : {});
+  for (const s of [-1, 1]) b.teil(kegel(0.045, 0.15, 5), F.gold, tx + s * 1.09, yG + 0.12, tz, M);
+  // Akroter: ein goldener Springer, der sich langsam dreht
+  b.teil(zylinder(0.06, 0.08, 0.08, 8), F.marmorHell, tx, yG + 0.54, tz);
+  drehend(b, tx, yG + 0.58, tz, (u) => schachfigur(u, 'springer', 0, 0, 0, F.gold, 0.85), { achse: 'y', tempo: 0.35 });
+  inschrift(b, 'LATRVNCVLI', tx, P + 1.13, vz + 0.02, 0, 0.82, 0.12);
+
+  // Turris hinten rechts: Signalturm in Form der Turm-Figur, oben brennt die Feuerschale
+  const rx = 1.45;
+  const rz = -1.2;
+  b.mit(rx, BODEN, rz, 0, () => {
+    b.teil(zylinder(0.64, 0.7, 0.16, 16), F.travertin, 0, 0.08, 0);
+    b.teil(zylinder(0.56, 0.62, 0.12, 16), F.marmorDunkel, 0, 0.22, 0);
+    b.teil(zylinder(0.43, 0.52, 1.7, 16), F.marmorHell, 0, 1.13, 0);
+    b.teil(zylinder(0.5, 0.53, 0.36, 16), F.pompeji, 0, 0.46, 0);
+    for (const y of [0.65, 1.3]) b.teil(zylinder(0.5, 0.5, 0.05, 16), F.marmorDunkel, 0, y, 0, K);
+    b.teil(zylinder(0.6, 0.44, 0.26, 16), F.marmorHell, 0, 2.11, 0);
+    b.teil(zylinder(0.55, 0.55, 0.06, 16), F.ziegel, 0, 2.25, 0, { name: 'dach' });
+    for (let k = 0; k < 8; k++) {
+      const a = (k * TAU) / 8;
+      b.teil(quader(0.24, 0.22, 0.15), F.marmorHell, Math.cos(a) * 0.51, 2.36, Math.sin(a) * 0.51, { ry: -a });
+      b.teil(quader(0.25, 0.03, 0.16), F.ziegelDunkel, Math.cos(a) * 0.51, 2.485, Math.sin(a) * 0.51, { ry: -a, name: 'dach2' });
+    }
+    tor(b, 0, 0.48, 0, { w: 0.32, h: 0.55, y0: 0.18, bogen: true });
+    fensterR(b, 0, 1.6, 0.44, 0, { w: 0.2, h: 0.36 });
+    fensterR(b, -0.44, 1.0, 0, -Math.PI / 2, { w: 0.18, h: 0.32 });
+    feuerschale(b, 0, 2.28, 0, 0.18, 2.2);
+  });
+  banner(b, rx - 0.3, BODEN + 1.95, rz + 0.43, -0.6, F.rot, 0.7, 0.22);
+
+  // Mosaik-Brett vorn: 8 × 8 Steine, roter Rand, Marmor gegen Basalt
+  const feld = 0.2;
+  const bx = -0.55;
+  const bz = 1.15;
+  b.teil(quader(feld * 8 + 0.3, 0.01, feld * 8 + 0.3), F.marmorDunkel, bx, BODEN + 0.004, bz, K);
+  mosaik(b, bx, bz, feld * 8, feld * 8, ['#efe3c6', F.pompeji], { n: 8, muster: 'schach', rand: F.ocker });
+  const auf = (i: number, j: number) => [bx - 0.7 + i * feld, BODEN + 0.022, bz - 0.7 + j * feld] as const;
+  const stellung: [Parameters<typeof schachfigur>[1], number, number, string][] = [
+    ['koenig', 6, 7, F.marmorHell], ['turm', 5, 7, F.marmorHell], ['bauer', 5, 6, F.marmorHell], ['bauer', 6, 6, F.marmorHell], ['bauer', 7, 5, F.marmorHell], ['springer', 2, 5, F.marmorHell], ['dame', 3, 4, F.marmorHell],
+    ['koenig', 6, 0, basalt], ['turm', 0, 0, basalt], ['bauer', 0, 1, basalt], ['bauer', 5, 1, basalt], ['bauer', 6, 1, basalt], ['laeufer', 4, 2, basalt], ['springer', 5, 2, basalt],
+  ];
+  for (const [art, i, j, f] of stellung) {
+    const [x, y, z] = auf(i, j);
+    schachfigur(b, art, x, y, z, f, 0.62, f === basalt ? Math.PI : 0);
+  }
+  // geschlagene Figur neben dem Brett, ein Spieler in Toga denkt nach
+  b.teil(zylinder(0.035, 0.06, 0.1, 8), basalt, bx - 1.05, BODEN + 0.035, bz + 0.55, { rz: Math.PI / 2 });
+  figuerchen(b, bx + 1.08, BODEN, bz - 0.2, { hemd: F.tuch, ry: -Math.PI / 2, kopf: 'kranz', arm: 'vor', umhang: F.purpur });
+  // Wasseruhr als Schachuhr, Marmorbank für Zuschauer, Lorbeer, Zypresse, Taube
+  wasseruhr(b, 1.25, BODEN, 1.55, 0.55, -0.35);
+  b.mit(1.92, BODEN, 0.55, -Math.PI / 2, () => {
+    b.teil(quader(1.0, 0.07, 0.32), F.marmorHell, 0, 0.36, 0);
+    for (const q of [-1, 1]) {
+      b.teil(quader(0.1, 0.33, 0.28), F.marmor, q * 0.4, 0.165, 0);
+      b.teil(kugel(0.06, 6, 5), F.marmorDunkel, q * 0.4, 0.25, 0.15);
+    }
+    b.teil(quader(1.0, 0.3, 0.06), F.marmor, 0, 0.55, -0.14);
+  });
+  lorbeer(b, -1.95, BODEN, 0.15, 1.0);
+  zypresse(b, 0.55, BODEN, -0.3, 0.75 + rnd() * 0.1);
+  kleintier(b, bx - 0.95, bz - 0.55, 'taube', '#cfd3d8', { y0: BODEN, ry: 0.8 });
+  amphore(b, -1.75, BODEN, 1.95, 0.75);
+  vogel(b, rx, BODEN + 3.1, rz, 1.2, F.tuch, { tempo: 0.5 });
+  return { rauch: [V(rx, BODEN + 2.75, rz)], hoehe: 3.4 };
+};
+
 /** Jedes weitere Gebäude: Domus mit Atrium, Insula, Villa mit Turm, Rundtempel oder Handwerkerhaus – aus rnd */
 const haus: Bauer = (b, g, rnd) => {
   const form = Math.floor(rnd() * 5);
@@ -1911,7 +2015,7 @@ const baustelle: Bauer = (b) => {
   return { rauch: [], hoehe: 3.2 };
 };
 
-const gebaeude: Record<GebaeudeArt, Bauer> = { rathaus, uni, bibliothek, post, marktplatz, corpshaus, bank, boerse, einkaufsladen, kirchturm, codehaus, atelier, hafen, haus, baustelle };
+const gebaeude: Record<GebaeudeArt, Bauer> = { rathaus, uni, bibliothek, post, marktplatz, corpshaus, bank, boerse, einkaufsladen, kirchturm, codehaus, atelier, hafen, schachhaus, haus, baustelle };
 
 // ---- Deko -----------------------------------------------------------------------------------------------
 

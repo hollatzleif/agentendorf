@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { DekoArt } from '@dorf/shared';
 import { Bausatz, canvasTextur, giebel, glas, halbkugel, ikosaeder, kasten, kegel, kugel, quader, scheibe, torus, zylinder } from '../bausatz';
-import { BODEN, FELD, PLATZ } from '../modelle';
+import { BODEN, FELD, PLATZ, schachfigur } from '../modelle';
 import type { Bauer, DekoBauer, DorfStil, Fahrzeug, FigurTeil, FigurTeile, GebaeudeArt, Kostuem, Umland, UmlandKontext } from './typ';
 import { beweglich, drehend, dunkler, fass, fenster, flamme, grundplatte, kiste, kleintier, kreisend, pendelnd, pendler, pulsierend, pyramide, schild, tuer, turmUhr, umlandAus, wehend, wippend } from './teile';
 
@@ -1765,6 +1765,97 @@ const hafen: Bauer = (b) => {
   return { rauch: [V(-0.75, 0.9, 1.15)], hoehe: 4.0 };
 };
 
+/** E284: Schachhaus = gestrandeter Schiffsbug als Klubhaus: Springer als Galionsfigur, Ausguck in Form der Turm-Figur, Partie auf einem Fass */
+const schachhaus: Bauer = (b, _g, rnd) => {
+  platz(b, rnd);
+  const hell = P.kalk;
+  const dunkel = P.pech;
+  // Rumpf (Bug nach +x), liegt im Sand; die Bordwand ist die Hauswand
+  const rx = -0.55;
+  const rz = -1.0;
+  const rw = 2.3;
+  const rd = 1.3;
+  const rh = 1.05;
+  const yd = BODEN + rh; // Deck
+  b.teil(kasten(rw, rh, rd, 0.12), P.holz, rx, BODEN + rh / 2, rz);
+  bug(b, rx + rw / 2, BODEN + rh / 2, rz, rd, 1.0, rh, P.holz);
+  b.teil(kasten(rw + 0.02, 0.1, rd + 0.03, 0.02), P.rot, rx, BODEN + 0.62, rz);
+  bug(b, rx + rw / 2 + 0.01, BODEN + 0.62, rz, rd + 0.03, 1.02, 0.1, P.rot);
+  b.teil(kasten(rw + 0.04, 0.1, rd + 0.06, 0.03), P.holzDunkel, rx, yd, rz);
+  bug(b, rx + rw / 2 + 0.02, yd, rz, rd + 0.06, 1.04, 0.1, P.holzDunkel);
+  for (let i = 1; i < 6; i++) b.teil(quader(rw, 0.012, 0.012), P.holzDunkel, rx, BODEN + i * 0.17, rz + rd / 2 + 0.002, { keinSchatten: true });
+  // Schachbrett-Band am Bug statt Namen
+  for (let i = 0; i < 12; i++) for (let r = 0; r < 2; r++) b.teil(quader(0.1, 0.09, 0.012), (i + r) % 2 ? dunkel : hell, rx - 1.0 + i * 0.1, BODEN + 0.84 - r * 0.09, rz + rd / 2 + 0.01, { keinSchatten: true });
+  const vorn = rz + rd / 2;
+  tuer(b, rx + 0.55, vorn, 0, P.tuerkis, { w: 0.44, h: 0.8, rahmen: P.holzHell, beschlag: P.eisen, stufen: 1, stufe: P.treib });
+  for (const fx of [-0.75, -0.2]) bullauge(b, rx + fx, BODEN + 0.42, vorn, 0, 0.24);
+  bullauge(b, rx + rw / 2 + 0.35, BODEN + 0.5, rz + 0.25, 0.5, 0.2);
+  bohlenweg(b, vorn + 0.35, rx + 0.55, 0.6);
+  // Deck: Reling, Kajüte mit Strohdach und Ofenrohr
+  for (let i = 0; i < 9; i++) for (const q of [-1, 1]) b.teil(quader(0.03, 0.22, 0.03), P.holzDunkel, rx - rw / 2 + 0.1 + i * ((rw - 0.2) / 8), yd + 0.16, rz + q * (rd / 2 - 0.04));
+  for (const q of [-1, 1]) b.teil(quader(rw - 0.1, 0.035, 0.04), P.holzDunkel, rx, yd + 0.28, rz + q * (rd / 2 - 0.04));
+  const kx = rx - 0.5;
+  plankenwand(b, 1.05, 0.62, 0.85, P.treib, { x: kx, z: rz - 0.05, y0: yd + 0.05 });
+  fensterLaden(b, kx, yd + 0.38, rz - 0.05 + 0.425, 0, P.rot, 0.26, 0.28);
+  strohdach(b, 1.05, 0.85, 0.42, yd + 0.67, { x: kx, z: rz - 0.05, giebel: P.treib, u: 0.18 });
+  const rohr = ofenrohr(b, kx + 0.32, yd + 0.75, rz - 0.3, 0.55);
+  // Mast mit Ausguck in Form der Turm-Figur, oben weht die Flagge
+  const mx = rx + 0.6;
+  b.teil(zylinder(0.05, 0.07, 2.1, 7), P.holzDunkel, mx, yd + 1.05, rz);
+  b.mit(mx, yd + 1.55, rz, 0, () => {
+    b.teil(zylinder(0.36, 0.24, 0.1, 12), P.holzDunkel, 0, 0, 0);
+    b.teil(zylinder(0.27, 0.32, 0.42, 12), P.holzHell, 0, 0.26, 0);
+    for (const yy of [0.12, 0.4]) b.teil(zylinder(0.3, 0.3, 0.03, 12), P.eisen, 0, yy, 0);
+    b.teil(zylinder(0.38, 0.28, 0.12, 12), P.holzHell, 0, 0.53, 0);
+    b.teil(zylinder(0.34, 0.34, 0.03, 12), P.rot, 0, 0.6, 0, { name: 'dach2' });
+    for (let k = 0; k < 6; k++) {
+      const a = (k * TAU) / 6;
+      b.teil(quader(0.15, 0.14, 0.08), P.holzHell, Math.cos(a) * 0.32, 0.68, Math.sin(a) * 0.32, { ry: -a });
+    }
+  });
+  b.teil(zylinder(0.012, 0.012, 0.35, 4), P.holzDunkel, mx, yd + 2.25, rz);
+  wehend(b, mx, yd + 2.38, rz, (f) => {
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) f.teil(quader(0.1, 0.08, 0.012), (i + j) % 2 ? P.pech : P.kalk, -0.06 - i * 0.1, -0.04 - j * 0.08, 0);
+  }, { achse: 'y', staerke: 0.3, tempo: 2.2 });
+  seil(b, [mx, yd + 1.5, rz], [rx + rw / 2 + 1.0, yd + 0.3, rz], { hang: 0.05, n: 3 });
+  seil(b, [mx, yd + 1.5, rz], [rx - rw / 2 + 0.05, yd + 0.3, rz], { hang: 0.05, n: 3 });
+  // Bugspriet; darunter als Galionsfigur ein großer goldener Springer
+  const bx = rx + rw / 2 + 1.0;
+  stab(b, P.holzDunkel, [bx - 0.3, yd - 0.05, rz], [bx + 0.45, yd + 0.35, rz], 0.06);
+  b.teil(kasten(0.36, 0.12, 0.36, 0.03), P.holzDunkel, bx + 0.1, BODEN + 0.06, rz);
+  schachfigur(b, 'springer', bx + 0.1, BODEN + 0.12, rz, P.gold, 2.2, H);
+  // Schanzkleid-Laterne über der Tür
+  laterne(b, rx + 0.95, yd - 0.12, vorn + 0.2);
+  b.teil(quader(0.04, 0.04, 0.24), P.eisen, rx + 0.95, yd - 0.1, vorn + 0.1);
+  // Partie auf dem Fass: Brett als Deckel, zwei kleine Fässer als Hocker, die Sanduhr dreht sich
+  const tx = 0.75;
+  const tz = 1.05;
+  fass(b, tx, BODEN, tz, 2.0, P.holz, P.eisen);
+  const ty = BODEN + 0.69;
+  b.teil(kasten(0.56, 0.04, 0.56, 0.01), P.holzDunkel, tx, ty, tz);
+  const f = 0.06;
+  for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) b.teil(quader(f, 0.012, f), (i + j) % 2 ? P.holzDunkel : P.segel, tx - 0.21 + i * f, ty + 0.026, tz - 0.21 + j * f, { keinSchatten: true });
+  for (const [art, i, j, fa] of [['koenig', 6, 7, hell], ['turm', 5, 7, hell], ['springer', 2, 5, hell], ['dame', 3, 4, hell], ['bauer', 6, 6, hell], ['koenig', 1, 0, dunkel], ['turm', 0, 0, dunkel], ['laeufer', 4, 2, dunkel], ['bauer', 2, 1, dunkel]] as const)
+    schachfigur(b, art, tx - 0.21 + i * f, ty + 0.032, tz - 0.21 + j * f, fa, 0.18, fa === dunkel ? Math.PI : 0);
+  for (const s of [-1, 1]) fass(b, tx + s * 0.62, BODEN, tz + s * 0.05, 1.1, P.holzHell, P.eisen);
+  papagei(b, tx + 0.62, BODEN + 0.38, tz + 0.05, Math.PI, P.rot, P.blau);
+  // Sanduhr statt Schachuhr
+  drehend(b, tx + 0.36, ty + 0.13, tz + 0.2, (u) => {
+    for (const q of [-1, 1]) u.teil(kegel(0.045, 0.08, 7), P.segel, 0, q * 0.045, 0, { rz: q > 0 ? Math.PI : 0, transparent: 0.75 });
+    for (const q of [-1, 1]) u.teil(zylinder(0.055, 0.055, 0.015, 7), P.holzDunkel, 0, q * 0.09, 0);
+    u.teil(kegel(0.03, 0.035, 6), P.gold, 0, -0.06, 0);
+  }, { achse: 'z', tempo: 0.6 });
+  b.teil(kasten(0.18, 0.04, 0.12, 0.01), P.holzDunkel, tx + 0.36, ty + 0.02, tz + 0.2);
+  // geschlagene Figuren liegen im Sand, Schatztruhe, Taurolle, Fackel, Palme
+  b.teil(zylinder(0.035, 0.06, 0.1, 8), dunkel, tx - 0.15, BODEN + 0.03, tz + 0.6, { rz: H });
+  b.teil(zylinder(0.035, 0.06, 0.1, 8), hell, tx + 0.25, BODEN + 0.03, tz + 0.58, { rz: H, ry: 0.8 });
+  truhe(b, -1.55, BODEN, 0.75, 0.4, { s: 0.9, offen: true });
+  taurolle(b, -0.35, BODEN, 0.85, 1.1);
+  fackel(b, 1.95, BODEN, 0.35, 1.0);
+  palme(b, -2.0, 1.75, 0.85, rnd, BODEN);
+  return { rauch: [rohr], hoehe: yd + 2.6 };
+};
+
 /** Hängematte zwischen zwei Punkten */
 function haengematte(b: Bausatz, a: V3, c: V3, farbe = P.segel) {
   const pts = seil(b, a, c, { hang: 0.3, n: 6, dick: 0.02 });
@@ -1959,7 +2050,7 @@ const baustelle: Bauer = (b, _g, rnd) => {
   return { rauch: [], hoehe: 2.8 };
 };
 
-const gebaeude: Record<GebaeudeArt, Bauer> = { rathaus, uni, bibliothek, post, marktplatz, corpshaus, bank, boerse, einkaufsladen, kirchturm, codehaus, atelier, hafen, haus, baustelle };
+const gebaeude: Record<GebaeudeArt, Bauer> = { rathaus, uni, bibliothek, post, marktplatz, corpshaus, bank, boerse, einkaufsladen, kirchturm, codehaus, atelier, hafen, schachhaus, haus, baustelle };
 
 // ---- Deko -----------------------------------------------------------------------------------------------
 

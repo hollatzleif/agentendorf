@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { DekoArt } from '@dorf/shared';
 import { Bausatz, canvasTextur, halbkugel, ikosaeder, kasten, kegel, kugel, quader, scheibe, torus, zylinder } from '../bausatz';
-import { BODEN, FELD, PLATZ } from '../modelle';
+import { BODEN, FELD, PLATZ, schachfigur } from '../modelle';
 import { bodenFarbe, laubFarben, nadelFarben } from '../jahreszeit';
 import type { Bauer, DekoBauer, DorfStil, FigurTeil, FigurTeile, GebaeudeArt, Kostuem } from './typ';
 import { drehend, dunkler, fachwerk, fahrzeugAus, fass, felsen, fenster, flamme, grundplatte, kegeldach, kiste, kreisend, pendelnd, pendler, pulsierend, pyramide, rad, ringsum, rundturm, satteldach, schild, tuer, turmUhr, umlandAus, wand, wehend, wippend, zinnen } from './teile';
@@ -1905,6 +1905,99 @@ const hafen: Bauer = (b) => {
   return { rauch: [ofen], hoehe: 3.4 };
 };
 
+/** E284 – Schachhaus: Burgturm geformt wie die Turm-Figur (Fuß, Schaft, Kragen, Zinnen), Wachstube, Gartenschach auf dem Burghof */
+const schachhaus: Bauer = (b) => {
+  platz(b, F.pflaster, true);
+  // Burgmauer hinten mit Zinnen und Wehrgang
+  b.teil(kasten(4.1, 1.05, 0.34, 0.03), F.stein, -0.15, BODEN + 0.525, -1.95);
+  steine(b, 4.0, 1.0, -0.15, BODEN, -1.77, 0, { saat: 284 });
+  for (let i = 0; i < 10; i++) b.teil(kasten(0.22, 0.22, 0.34, 0.015), F.steinHell, -2.0 + i * 0.41, BODEN + 1.16, -1.95, { name: i % 2 ? 'dach2' : undefined });
+  efeu(b, -1.75, BODEN, -1.76, 0, 0.6, 0.9, 284);
+  // Wachstube an der Mauer, mit Esse
+  b.mit(-1.35, 0, -1.25, 0, () => {
+    b.teil(kasten(1.25, 0.95, 0.9, 0.02), F.putz, 0, BODEN + 0.475, 0);
+    fachwerk(b, 1.25, 0.95, BODEN, 0.45, 0, F.holzDunkel, { felder: 3, streben: true });
+    satteldach(b, 1.25, 0.9, 0.5, BODEN + 0.95, F.ziegel, { giebel: F.putz, ueberstand: 0.12 });
+    butzen(b, -0.3, BODEN + 0.55, 0.46, 0, { w: 0.28, h: 0.32, laeden: F.rot });
+    tuer(b, 0.3, 0.46, 0, F.holz, { w: 0.32, h: 0.66, rahmen: F.holzDunkel, bogen: true });
+  });
+  const esse = schlot(b, -1.75, BODEN + 1.0, -1.45, 0.75);
+  // Der Turm: wie eine Turm-Figur, aus Stein
+  const tx = 1.15;
+  const tz = -0.85;
+  b.mit(tx, BODEN, tz, 0, () => {
+    b.teil(zylinder(0.95, 1.02, 0.22, 16), F.steinDunkel, 0, 0.11, 0);
+    b.teil(zylinder(0.86, 0.92, 0.14, 16), F.stein, 0, 0.29, 0);
+    b.teil(zylinder(0.74, 0.8, 0.1, 16), F.steinHell, 0, 0.41, 0);
+    b.teil(zylinder(0.6, 0.7, 2.3, 16), F.stein, 0, 1.6, 0);
+    rundSteine(b, 0, 0, 0.66, 0.4, 2.2, 26, 284);
+    b.teil(zylinder(0.64, 0.64, 0.06, 16), F.steinDunkel, 0, 1.55, 0, K);
+    b.teil(zylinder(0.86, 0.6, 0.36, 16), F.steinHell, 0, 2.93, 0);
+    b.teil(zylinder(0.78, 0.78, 0.06, 16), F.schiefer, 0, 3.12, 0, { name: 'dach' });
+    for (let k = 0; k < 8; k++) {
+      const a = (k * TAU) / 8;
+      b.teil(kasten(0.34, 0.32, 0.2, 0.015), F.steinHell, Math.cos(a) * 0.75, 3.27, Math.sin(a) * 0.75, { ry: -a + Math.PI / 2 });
+      b.teil(quader(0.36, 0.04, 0.22), F.schiefer, Math.cos(a) * 0.75, 3.45, Math.sin(a) * 0.75, { ry: -a + Math.PI / 2, name: 'dach2' });
+    }
+    // Tor, Fenster, Schießscharten, Banner
+    tuer(b, 0, 0.66, 0, F.holz, { w: 0.42, h: 0.72, rahmen: F.steinDunkel, bogen: true, y0: 0.08 });
+    b.teil(kasten(0.7, 0.08, 0.3, 0.01), F.steinDunkel, 0, 0.04, 0.82);
+    gotik(b, 0, 1.95, 0.6, 0, 0.24, 0.42);
+    gotik(b, 0.6, 1.25, 0, Math.PI / 2, 0.2, 0.36);
+    gotik(b, -0.6, 2.1, 0, -Math.PI / 2, 0.2, 0.36);
+    scharte(b, -0.32, 1.15, 0.52, -0.55);
+    b.licht(0, 1.95, 0.85, 1.1);
+    banner(b, 0.42, 2.55, 0.45, 0.6, F.rot, 0.62, 0.26);
+    wandfackel(b, -0.36, 0.78, 0.55, -0.5);
+    // Fahne mit dem Schachbrett, darunter der goldene Springer als Wetterfahne
+    b.teil(zylinder(0.02, 0.025, 1.05, 6), F.holzDunkel, 0, 3.6, 0);
+    b.lebendig(0, 4.0, 0, (f) => {
+      for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) f.teil(quader(0.11, 0.11, 0.014), (i + j) % 2 ? F.dunkel : F.tuch, 0.06 + i * 0.11, 0.055 - j * 0.11, 0, K);
+    }, (obj, t) => {
+      obj.rotation.y = Math.sin(t * 2.1) * 0.35 + Math.sin(t * 5.3) * 0.08;
+    });
+    drehend(b, 0, 3.32, 0, (u) => {
+      schachfigur(u, 'springer', 0.32, 0, 0, F.gold, 0.55, Math.PI / 2);
+    }, { achse: 'y', tempo: 0.25 });
+  });
+  // Gartenschach: 8 × 8 Steinplatten, geschnitzte Holzfiguren in einer Partie
+  const feld = 0.2;
+  const bx = -0.8;
+  const bz = 0.85;
+  b.teil(kasten(feld * 8 + 0.16, 0.05, feld * 8 + 0.16, 0.02), F.steinDunkel, bx, BODEN + 0.025, bz);
+  for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) b.teil(quader(feld - 0.014, 0.02, feld - 0.014), (i + j) % 2 ? F.holzDunkel : F.putz, bx - 0.7 + i * feld, BODEN + 0.055, bz - 0.7 + j * feld, K);
+  const auf = (i: number, j: number) => [bx - 0.7 + i * feld, BODEN + 0.065, bz - 0.7 + j * feld] as const;
+  const weiss = '#e9dcbc';
+  const schwarz = '#3a2616';
+  const stellung: [Parameters<typeof schachfigur>[1], number, number, string][] = [
+    ['koenig', 6, 7, weiss], ['turm', 5, 7, weiss], ['bauer', 5, 6, weiss], ['bauer', 6, 6, weiss], ['bauer', 7, 5, weiss], ['springer', 2, 5, weiss], ['laeufer', 3, 4, weiss],
+    ['koenig', 6, 0, schwarz], ['dame', 3, 1, schwarz], ['turm', 0, 0, schwarz], ['bauer', 0, 1, schwarz], ['bauer', 5, 1, schwarz], ['bauer', 6, 1, schwarz], ['springer', 5, 2, schwarz],
+  ];
+  for (const [art, i, j, f] of stellung) {
+    const [x, y, z] = auf(i, j);
+    schachfigur(b, art, x, y, z, f, 0.68, f === schwarz ? Math.PI : 0);
+  }
+  // geschlagene Figuren am Rand, ein Bauer wippt ungeduldig
+  b.teil(zylinder(0.04, 0.065, 0.11, 8), schwarz, bx - 1.0, BODEN + 0.05, bz + 0.6, { rz: Math.PI / 2 });
+  schachfigur(b, 'bauer', bx - 0.98, BODEN, bz + 0.25, weiss, 0.6);
+  wippend(b, bx + 1.02, BODEN, bz - 0.5, (u) => schachfigur(u, 'bauer', 0, 0, 0, weiss, 0.75), { hub: 0.04, tempo: 1.6, schaukel: 0.08 });
+  // Sanduhr statt Schachuhr: auf einem Fass, sie dreht sich langsam
+  fass(b, 0.55, BODEN, 1.62, 1.0, F.holz, F.eisen);
+  drehend(b, 0.55, BODEN + 0.52, 1.62, (u) => {
+    for (const s of [-1, 1]) u.teil(zylinder(0.09, 0.09, 0.025, 8), F.holzDunkel, 0, s * 0.13, 0, K);
+    for (const s of [-1, 1]) u.teil(kegel(0.07, 0.11, 8), F.stahl, 0, s * 0.06, 0, { rx: s > 0 ? 0 : Math.PI, transparent: 0.55, ...K });
+    u.teil(kegel(0.045, 0.06, 8), F.gold, 0, -0.085, 0, K);
+    for (const q of [-1, 1]) u.teil(quader(0.02, 0.27, 0.02), F.holzDunkel, q * 0.08, 0, 0, K);
+  }, { achse: 'z', tempo: 0.35 });
+  tischBank(b, 1.55, BODEN, 0.95, Math.PI / 2);
+  feuerkorb(b, -2.0, BODEN, 1.85, 0.85);
+  katze(b, 0.45, BODEN, 0.15, -0.6, F.dunkel);
+  huhn(b, 1.0, 1.85, 2.2);
+  huhn(b, 0.95, 0.4, -0.6, F.holzHell);
+  wiese(b, 1.2, 1.6, 2.0, 1.95, 3, 284);
+  return { rauch: [esse], hoehe: BODEN + 4.2 };
+};
+
 /** Jedes weitere Gebäude: Bürgerhaus, Giebelhaus mit Schuppen, Bauernkate, Wohnturm, Schmiede oder Mühle mit Wasserrad (fest aus rnd) */
 const haus: Bauer = (b, g, rnd) => {
   platz(b);
@@ -2146,7 +2239,7 @@ const baustelle: Bauer = (b) => {
   return { rauch: [], hoehe: 3.2 };
 };
 
-const gebaeude: Record<GebaeudeArt, Bauer> = { rathaus, uni, bibliothek, post, marktplatz, corpshaus, bank, boerse, einkaufsladen, kirchturm, codehaus, atelier, hafen, haus, baustelle };
+const gebaeude: Record<GebaeudeArt, Bauer> = { rathaus, uni, bibliothek, post, marktplatz, corpshaus, bank, boerse, einkaufsladen, kirchturm, codehaus, atelier, hafen, schachhaus, haus, baustelle };
 
 // ---- Deko -----------------------------------------------------------------------------------------------
 

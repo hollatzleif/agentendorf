@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { DekoArt } from '@dorf/shared';
 import { Bausatz, giebel, glas, halbkugel, ikosaeder, kasten, kegel, kugel, quader, scheibe, torus, zylinder } from '../bausatz';
-import { BODEN, FELD, PLATZ } from '../modelle';
+import { BODEN, FELD, PLATZ, schachfigur } from '../modelle';
 import type { Bauer, DekoBauer, DorfStil, Fahrzeug, GebaeudeArt, Kostuem, Umland } from './typ';
 import { drehend, dunkler, fahrzeugAus, fenster, flamme, grundplatte, kleintier, kreisend, pendelnd, pulsierend, satteldach, schild, turmUhr, wehend, wippend , pendler, pyramide, umlandAus } from './teile';
 
@@ -1667,6 +1667,99 @@ const hafen: Bauer = (b) => {
   return { rauch: [V(0.55 + 0.85, sy + 2.0, -1.0), V(0.55 + 0.85, sy + 2.0, -1.4)], hoehe: 2.9 };
 };
 
+/** E284: Schachhaus = Saloon „CHESS CLUB“: Partie auf der Veranda, Wasserturm in Form der Turm-Figur, Springer als Wetterfahne, geschnitzter Springer am Weg */
+const schachhaus: Bauer = (b) => {
+  platz(b);
+  const hell = W.tuch;
+  const dunkel = W.holzDunkel;
+  const x = -0.55;
+  const H = laden(b, { w: 2.7, d: 2.1, h: 1.8, x, zv: 0.25, farbe: W.holz, front: W.holzHell, ecke: W.weiss, gesims: W.schwarz, fh: 0.8, form: 'stufe' });
+  // Schachbrett-Fries zweireihig unter dem Gesims der Scheinfassade
+  for (let r = 0; r < 2; r++) for (let i = 0; i < 16; i++) b.teil(quader(0.15, 0.12, 0.02), (i + r) % 2 ? W.schwarz : hell, x - 1.2 + i * 0.16, B + 2.36 - r * 0.12, 0.35, { keinSchatten: true });
+  tafel(b, 'CHESS CLUB', x, B + 2.0, 0.36, 1.9, 0.3, W.schwarz, W.tuch);
+  veranda(b, x, 0.25, 2.7, 1.05, { h: 1.15, frei: [[-0.45, 0.45]], dach: false, pfosten: W.weiss, stufeX: 0 });
+  // Tür und Fenster sitzen vor der Scheinfassade (deren Vorderseite liegt bei zv + 0,09)
+  b.teil(quader(2.7, 0.06, 0.06), W.weiss, x, B + 1.25, 1.22);
+  schwingtuer(b, x, 0.33, { y0: B + 0.1, w: 0.56, h: 0.9 });
+  for (const s of [-1, 1]) hausfenster(b, x + s * 0.92, B + 0.88, 0.345, 0, { w: 0.46, h: 0.5 });
+  haengelampe(b, x - 0.45, B + 1.25, 1.12, 1.4);
+  // Partie auf der Veranda: Tischchen mit Brett, zwei Stühle, Schachuhr, deren Knopf drückt
+  const ty = B + 0.1;
+  b.mit(x - 0.85, ty, 0.82, 0, () => {
+    b.teil(zylinder(0.035, 0.07, 0.36, 7), dunkel, 0, 0.18, 0);
+    b.teil(kasten(0.6, 0.04, 0.6, 0.01), W.holz, 0, 0.38, 0);
+    const f = 0.065;
+    for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) b.teil(quader(f, 0.012, f), (i + j) % 2 ? dunkel : hell, -0.2275 + i * f, 0.406, -0.2275 + j * f, { keinSchatten: true });
+    for (const [art, i, j, fa] of [['koenig', 6, 7, W.weiss], ['turm', 5, 7, W.weiss], ['springer', 2, 5, W.weiss], ['bauer', 4, 4, W.weiss], ['koenig', 6, 0, W.schwarz], ['dame', 3, 2, W.schwarz], ['laeufer', 5, 2, W.schwarz], ['bauer', 4, 3, W.schwarz]] as const)
+      schachfigur(b, art, -0.2275 + i * f, 0.412, -0.2275 + j * f, fa, 0.2, fa === W.schwarz ? PI : 0);
+    // Schachuhr auf der Tischkante
+    b.teil(quader(0.14, 0.06, 0.05), W.holzDunkel, 0.0, 0.43, 0.27);
+    for (const sx of [-1, 1]) b.teil(zylinder(0.022, 0.022, 0.01, 8), hell, sx * 0.035, 0.435, 0.297, { rx: PI / 2 });
+    pulsierend(b, 0.035, 0.46, 0.27, (u) => u.teil(zylinder(0.01, 0.01, 0.025, 5), W.rot, 0, 0.0125, 0), { von: 0.5, bis: 1, tempo: 2.4, nurY: true });
+    // Stühle links und rechts
+    for (const s of [-1, 1])
+      b.mit(s * 0.44, 0, 0, (-s * PI) / 2, () => {
+        b.teil(kasten(0.26, 0.03, 0.24, 0.006), W.holz, 0, 0.26, 0);
+        for (const lx of [-0.1, 0.1]) for (const lz of [-0.09, 0.09]) b.teil(quader(0.03, 0.26, 0.03), W.holz, lx, 0.13, lz);
+        for (const lx of [-0.1, 0.1]) b.teil(quader(0.03, 0.34, 0.03), W.holz, lx, 0.43, -0.105);
+        b.teil(quader(0.24, 0.08, 0.02), W.holz, 0, 0.54, -0.105);
+      });
+  });
+  // Spucknapf und Whiskeyflasche gehören dazu
+  b.teil(zylinder(0.06, 0.08, 0.09, 8), W.messing, x + 0.35, ty + 0.045, 0.95, METALL);
+  // Wasserturm hinten rechts: geformt wie die Turm-Figur (Fuß auf Stelzen, Fass-Schaft, Kragen, Zinnen)
+  b.mit(1.5, B, -1.25, 0, () => {
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.teil(quader(0.09, 1.25, 0.09), dunkel, sx * 0.42, 0.62, sz * 0.42, { rz: -sx * 0.05, rx: sz * 0.05 });
+    for (const yy of [0.4, 0.9]) {
+      for (const s of [-1, 1]) {
+        b.teil(quader(0.88, 0.04, 0.04), dunkel, 0, yy, s * 0.42);
+        b.teil(quader(0.04, 0.04, 0.88), dunkel, s * 0.42, yy, 0);
+      }
+    }
+    b.teil(zylinder(0.6, 0.6, 0.08, 14), dunkel, 0, 1.28, 0);
+    b.teil(zylinder(0.5, 0.56, 0.12, 14), W.holzHell, 0, 1.38, 0);
+    b.teil(zylinder(0.44, 0.5, 1.0, 14), W.holz, 0, 1.94, 0);
+    for (const yy of [1.6, 1.95, 2.3]) b.teil(zylinder(0.485 - (yy - 1.6) * 0.08, 0.485 - (yy - 1.6) * 0.08, 0.04, 14), W.eisen, 0, yy, 0, METALL);
+    for (let k = 0; k < 14; k++) {
+      const a = (k * 2 * PI) / 14;
+      linie(b, quader(0.012, 0.98, 0.012), Math.cos(a) * 0.465, 1.94, Math.sin(a) * 0.465, { ry: -a });
+    }
+    b.teil(zylinder(0.6, 0.45, 0.22, 14), W.holzHell, 0, 2.55, 0);
+    b.teil(zylinder(0.55, 0.55, 0.05, 14), W.schindel, 0, 2.66, 0, { name: 'dach' });
+    for (let k = 0; k < 7; k++) {
+      const a = (k * 2 * PI) / 7;
+      b.teil(quader(0.24, 0.22, 0.14), W.holzHell, Math.cos(a) * 0.5, 2.77, Math.sin(a) * 0.5, { ry: -a });
+      b.teil(quader(0.25, 0.03, 0.15), W.schindel, Math.cos(a) * 0.5, 2.895, Math.sin(a) * 0.5, { ry: -a, name: 'dach2' });
+    }
+    // Rohr mit Auslauf zum Trog
+    b.teil(zylinder(0.035, 0.035, 0.9, 6), W.eisen, -0.3, 0.95, 0.4, METALL);
+    b.teil(zylinder(0.035, 0.035, 0.25, 6), W.eisen, -0.3, 0.5, 0.52, { rx: PI / 2, ...METALL });
+    // Leiter
+    for (const s of [-1, 1]) b.teil(quader(0.03, 2.3, 0.03), W.holzHell, 0.42 + s * 0.12, 1.15, 0.5, { rx: -0.08 });
+    for (let i = 0; i < 9; i++) b.teil(quader(0.24, 0.025, 0.025), W.holzHell, 0.42, 0.15 + i * 0.25, 0.51 - i * 0.02);
+    // Wetterfahne: goldener Springer dreht sich
+    b.teil(zylinder(0.015, 0.02, 0.5, 5), W.eisen, 0, 2.9, 0);
+    drehend(b, 0, 3.12, 0, (u) => {
+      schachfigur(u, 'springer', 0, 0, 0, W.messing, 0.75);
+      u.teil(quader(0.42, 0.015, 0.015), W.messing, 0, 0.04, 0);
+    }, { achse: 'y', tempo: 0.4 });
+  });
+  trog(b, 1.2, -0.55, 0, 0.6);
+  // geschnitzter Springer auf einer Kiste am Weg, daneben ein großer Turm aus einem Fass und ein Bauer
+  b.mit(1.55, B, 0.95, 0, () => {
+    b.teil(kasten(0.6, 0.18, 0.6, 0.015), W.holzHell, 0, 0.09, 0);
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) b.teil(quader(0.14, 0.012, 0.14), (i + j) % 2 ? dunkel : hell, -0.21 + i * 0.14, 0.186, -0.21 + j * 0.14, { keinSchatten: true });
+    schachfigur(b, 'springer', 0, 0.19, 0, W.holzHell, 2.2, -0.35);
+  });
+  schachfigur(b, 'bauer', 0.85, B, 1.75, W.holzDunkel, 1.3);
+  fassLiegend(b, 2.0, B, 0.0, 0.3);
+  haengelampe(b, x + 0.95, B + 1.25, 1.12, 1.2);
+  saguaro(b, -2.05, 1.7, 0.75, B, 0.6);
+  gestruepp(b, 2.05, 1.85, 0.8);
+  kleintier(b, x + 0.45, 0.85, 'hund', W.fels, { y0: ty, ry: -0.6 });
+  return { rauch: [H.rauch], hoehe: 3.8 };
+};
+
 /** Wäscheleine zwischen zwei Pfosten (entlang lokal x), die Wäsche flattert */
 function waescheleine(b: Bausatz, x: number, z: number, ry: number, lang = 1.2, y0 = B, h = 1.0) {
   b.mit(x, y0, z, ry, () => {
@@ -1928,7 +2021,7 @@ const baustelle: Bauer = (b) => {
   return { rauch: [], hoehe: 2.9 };
 };
 
-const gebaeude: Record<GebaeudeArt, Bauer> = { rathaus, uni, bibliothek, post, marktplatz, corpshaus, bank, boerse, einkaufsladen, kirchturm, codehaus, atelier, hafen, haus, baustelle };
+const gebaeude: Record<GebaeudeArt, Bauer> = { rathaus, uni, bibliothek, post, marktplatz, corpshaus, bank, boerse, einkaufsladen, kirchturm, codehaus, atelier, hafen, schachhaus, haus, baustelle };
 
 // ---- Deko -----------------------------------------------------------------------------------------------
 

@@ -3255,7 +3255,7 @@ Leif: Er will einen Trainer, der wirklich hilft, nicht bloß einen Gegner. Er sp
 - **Speicherung:** Jede Partie liegt als PGN mit Kommentaren in `Schachhaus/partien/`. Die DB hält nur Kennzahlen (Migration 32).
 - **Brett:** chessground 9.2.1 (GPL-3) und chess.js 1.4.0.
   - Chessground merkt sich die Brettmaße. Verschiebt sich das Layout (Urteil-Karte, Rätsel-Kopf), landeten Klicks auf dem falschen Feld. Darum werden die Maße bei jedem `pointerdown` neu gemessen, und ein ResizeObserver zeichnet neu.
-- **3D-Dorf:** Das Schachhaus nutzt in allen Stilen das allgemeine Haus-Modell. Ein eigenes Modell kann später kommen.
+- **3D-Dorf:** Das Schachhaus hat ein eigenes Modell in allen Stilen, siehe E284.
 
 ## E280 – Fehlerkatalog und Rätsel (08.12.)
 
@@ -3324,3 +3324,26 @@ Leif wollte Töne bei Zügen, Schach und Matt.
 - **Ein/aus** gilt je Gerät (`localStorage` `schach-ton`, Standard an). Der Schalter steht bei den Einstellungen vor der Partie.
 - Der AudioContext entsteht erst beim ersten Ton, also nach Leifs Geste, sonst würde der Browser ihn sperren.
 - Testhilfe: `window.__schachKlang` zählt die gespielten Töne mit (e2e).
+
+## E284 – Eigenes 3D-Modell für das Schachhaus in allen Stilen (08.12.)
+
+Leif wollte für das Schachhaus ein eigenes Modell statt des allgemeinen Hauses, und zwar in allen 14 Stilen.
+- **Weg wie bei Hafen und Atelier:** `'schachhaus'` steht in `GebaeudeArt` (`stil/typ.ts`). Damit verlangt TypeScript in jedem Stil einen Bauer, und keiner kann fehlen. Klassisch steht in `modelle.ts` (`BAUER`), dazu die Hilfsfunktion `schachfigur(b, art, …)` für Bauer, Turm, Springer, Läufer, Dame und König aus Grundformen. Die anderen Stile nutzen sie oder eigene Figuren.
+- **Gemeinsam in jedem Stil:** ein Brett-Muster (8×8-Gartenschach oder Fassadenband), mindestens eine große Figur (meist der Turm als Gebäude oder Statue, ein Springer als drehende Wetterfahne), ein bewegliches Teil, Fenster aus dem gemeinsamen Glas sowie `dach` für Frist und Schnee.
+- **Je Welt:**
+  - Klassisch: Klubhaus mit Turm-Figur
+  - Mittelalter: Burgturm mit Burghof-Schach
+  - Wikinger: Langhaus mit Brett-Tisch und geschnitztem König
+  - Märchen: Pilzhaus mit Riesenfiguren aus Holz
+  - Neonstadt: Würfel mit leuchtender Brett-Fassade und Holo-König
+  - Raumstation: Modul mit schwebendem Holo-Brett
+  - Planeten: Kuppel mit Kristallfiguren
+  - Steampunk: Schachklub und Messing-Turm mit Zahnrad-Springer
+  - Western: Saloon „Chess Club“ mit Wasserturm-Figur
+  - Piraten: Schiffsbug mit Brett auf einem Fass und Springer als Galionsfigur
+  - Atlantis: Muschelhalle mit Korallenfiguren und Seepferd-Springer
+  - Rom: Tempelchen mit Mosaik-Brett
+  - Japan: Pavillon im Steingarten mit Shishi-odoshi als Uhr
+  - Ägypten: Kapelle mit Pyramidendach und Senet-Tisch
+- **Leistung:** Jeder Stil bleibt unter 1100 Zeichenaufrufen (Grenze 1500).
+- **Test:** `dorf-stile.spec.ts` prüft je Stil über die Testhilfe `__dorf.modellArten()`, dass das Schachhaus als `schachhaus` gebaut wird und nicht als `haus`.

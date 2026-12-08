@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { DekoArt } from '@dorf/shared';
 import { Bausatz, halbkugel, ikosaeder, kasten, kegel, kugel, pyramide, quader, scheibe, torus, zylinder } from '../bausatz';
-import { BODEN, FELD, PLATZ } from '../modelle';
+import { BODEN, FELD, PLATZ, schachfigur } from '../modelle';
 import type { Bauer, DekoBauer, DorfStil, Fahrzeug, FigurTeil, GebaeudeArt, Kostuem, Umland, UmlandKontext } from './typ';
 import { drehend, dunkler, felsen, fenster, flamme, grundplatte, heller, kleintier, kreisend, palme, pendelnd, pendler, pulsierend, rad, schild, tier, turmUhr, umlandAus, wehend, wippend } from './teile';
 
@@ -1271,6 +1271,79 @@ const hafen: Bauer = (b, _g, rnd) => {
   return { rauch: [r], hoehe: 3.0 };
 };
 
+/**
+ * E284: Schachhaus = Grabkapelle mit Pyramide wie in Deir el-Medina: Kalkhaus mit Brett-Fries (wie ein Senet-Brett), auf dem
+ * Dach eine kleine Pyramide mit goldener Spitze und einem goldenen Springer, der sich dreht. Daneben eine große Turm-Figur
+ * aus Sandstein, vorn der Brett-Hof aus Lapis und Kalk mit Figuren aus Gold und Granit, ein Senet-Tisch mit Spieler und
+ * Fächerträger, Feuerschale, Palme und Katze.
+ */
+const schachhaus: Bauer = (b, _g, rnd) => {
+  platz(b);
+  const granit = F.dunkel;
+  // Kapelle hinten links mit Pyramide auf dem Dach
+  const kx = -0.85;
+  const kz = -1.3;
+  const h = 1.15;
+  const dy = lehmhaus(b, { w: 2.1, d: 1.45, h, x: kx, z: kz, farbe: F.kalk, band: F.lapis, tuerX: 0, fenster: [-0.62, 0.62], dach: ['dach2', 'dach2'] });
+  // Brett-Fries auf der Brüstung: zwei Reihen wie ein Senet-Brett
+  const fz = kz + (1.45 - 0.1) / 2 + 0.025;
+  for (let i = 0; i < 12; i++) for (let j = 0; j < 2; j++) b.teil(quader(0.145, 0.07, 0.012), (i + j) % 2 ? F.gold : F.lapis, kx - 0.8 + i * 0.145, B + h + 0.035 + j * 0.075, fz, { keinSchatten: true, ...((i + j) % 2 ? { metall: true } : {}) });
+  const py = B + h + 0.03;
+  b.teil(pyramide(1.45, 1.05), F.sandHell, kx, py + 0.525, kz, { name: 'dach' });
+  b.teil(pyramide(0.33, 0.24), F.gold, kx, py + 1.05 - 0.12 + 0.005, kz, { metall: true });
+  drehend(b, kx, py + 1.04, kz, (u) => schachfigur(u, 'springer', 0, 0, 0, F.gold, 0.75), { achse: 'y', tempo: 0.3 });
+  // große Turm-Figur aus Sandstein hinten rechts, mit goldenen Bändern auf einem Sockel
+  const tx = 1.45;
+  const tz = -1.2;
+  b.teil(kasten(1.15, 0.2, 1.15, 0.03), F.sandDunkel, tx, B + 0.1, tz);
+  b.teil(kasten(1.0, 0.05, 1.0, 0.01), F.sand, tx, B + 0.22, tz);
+  schild(b, 'SCHACH', tx, B + 0.1, tz + 0.58, 0, 0.8, 0.15, { grund: F.gold, schrift: F.dunkel, rahmen: F.holzDunkel });
+  for (const s of [-1, 1]) hieroBand(b, tx + s * 0.58, B + 0.1, tz, s * Math.PI / 2, 0.8, { s: 0.8 });
+  schachfigur(b, 'turm', tx, B + 0.245, tz, F.sand, 3.3);
+  for (const y of [0.55, 0.95]) b.teil(zylinder(0.32 - y * 0.06, 0.33 - y * 0.06, 0.06, 12), F.gold, tx, B + 0.245 + y, tz, { metall: true });
+  b.teil(zylinder(0.34, 0.34, 0.03, 12), F.lapis, tx, B + 0.245 + 0.37 * 3.3, tz, { keinSchatten: true });
+  // Brett-Hof vorn: 8 × 8 Platten aus Lapis und Kalk, Rand aus Sandstein
+  const feld = 0.2;
+  const bx = -0.55;
+  const bz = 1.15;
+  b.teil(kasten(feld * 8 + 0.2, 0.05, feld * 8 + 0.2, 0.02), F.sandDunkel, bx, B + 0.025, bz);
+  for (let i = 0; i < 8; i++)
+    for (let j = 0; j < 8; j++) b.teil(quader(feld - 0.012, 0.016, feld - 0.012), (i + j) % 2 ? F.lapis : F.kalk, bx - 0.7 + i * feld, B + 0.055, bz - 0.7 + j * feld, { keinSchatten: true });
+  for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) b.teil(pyramide(0.14, 0.12), F.gold, bx + x * 0.86, B + 0.11, bz + z * 0.86, { metall: true });
+  const auf = (i: number, j: number) => [bx - 0.7 + i * feld, B + 0.063, bz - 0.7 + j * feld] as const;
+  const stellung: [Parameters<typeof schachfigur>[1], number, number, string][] = [
+    ['koenig', 6, 7, F.gold], ['turm', 5, 7, F.gold], ['bauer', 5, 6, F.gold], ['bauer', 6, 6, F.gold], ['bauer', 7, 5, F.gold], ['springer', 2, 5, F.gold], ['dame', 3, 4, F.gold],
+    ['koenig', 6, 0, granit], ['turm', 0, 0, granit], ['bauer', 0, 1, granit], ['bauer', 5, 1, granit], ['bauer', 6, 1, granit], ['laeufer', 4, 2, granit], ['springer', 5, 2, granit],
+  ];
+  for (const [art, i, j, f] of stellung) {
+    const [x, y, z] = auf(i, j);
+    schachfigur(b, art, x, y, z, f, 0.62, f === granit ? Math.PI : 0);
+  }
+  // Senet-Tisch: 3 × 10 Felder, Spielsteine als Spulen und Kegel; ein Spieler sitzt davor, ein Diener fächelt
+  b.mit(1.3, B, 0.95, -Math.PI / 2, () => {
+    b.teil(kasten(0.72, 0.05, 0.3, 0.01), F.holz, 0, 0.26, 0);
+    for (const q of [-1, 1]) b.teil(quader(0.05, 0.24, 0.24), F.holzDunkel, q * 0.3, 0.12, 0);
+    for (let i = 0; i < 10; i++) for (let j = 0; j < 3; j++) b.teil(quader(0.062, 0.008, 0.075), (i + j) % 2 ? F.leinen : F.sandDunkel, -0.29 + i * 0.065, 0.29, -0.08 + j * 0.08, { keinSchatten: true });
+    for (const [i, j] of [[1, 0], [3, 2], [4, 1], [8, 0]] as const) b.teil(zylinder(0.022, 0.026, 0.05, 6), F.lapis, -0.29 + i * 0.065, 0.32, -0.08 + j * 0.08);
+    for (const [i, j] of [[2, 2], [6, 1], [7, 2]] as const) b.teil(kegel(0.026, 0.07, 6), F.gold, -0.29 + i * 0.065, 0.33, -0.08 + j * 0.08, { metall: true });
+  });
+  maennchen(b, 0.95, B, 0.95, Math.PI / 2, F.leinen, { sitzt: true, s: 1.25 });
+  maennchen(b, 1.75, B, 1.45, -2.4, F.tuerkis, { s: 1.2 });
+  pendelnd(b, 1.68, B + 0.62, 1.38, (u) => {
+    u.teil(zylinder(0.012, 0.012, 0.6, 4), F.holzDunkel, 0, 0.3, 0);
+    u.teil(halbkugel(0.17, 8), F.gruen, 0, 0.62, 0, { rx: Math.PI / 2, sy: 0.25 });
+    u.teil(kugel(0.03, 5, 4), F.gold, 0, 0.6, 0, { metall: true });
+  }, { achse: 'z', winkel: 0.35, tempo: 1.4 });
+  // Weihrauch vor der Kapelle, Feuerschale, Palme, Krüge, Katze
+  const r = raeucherschale(b, kx + 0.75, B, kz + 1.05);
+  feuerschale(b, 1.95, B, 0.15, 0.7);
+  palme(b, -1.95, 0.15, 0.75, rnd, B);
+  krug(b, 0.55, B, 0.05, 0.85);
+  krug(b, 0.75, B, -0.05, 0.7, F.lehm, F.lapis);
+  kleintier(b, -1.65, 0.5, 'katze', '#2a2420', { y0: B, ry: 0.9, s: 0.9 });
+  return { rauch: [r], hoehe: Math.max(dy, py + 1.45) };
+};
+
 const HAUS_FARBEN = [F.lehmHell, F.kalk, F.lehm, F.sandHell];
 const BAND_FARBEN = [F.rot, F.tuerkis, F.lapis, F.gold];
 /** Namensstele am Weg */
@@ -1439,7 +1512,7 @@ const baustelle: Bauer = (b) => {
   return { rauch: [], hoehe: 2.7 };
 };
 
-const gebaeude: Record<GebaeudeArt, Bauer> = { rathaus, uni, bibliothek, post, marktplatz, corpshaus, bank, boerse, einkaufsladen, kirchturm, codehaus, atelier, hafen, haus, baustelle };
+const gebaeude: Record<GebaeudeArt, Bauer> = { rathaus, uni, bibliothek, post, marktplatz, corpshaus, bank, boerse, einkaufsladen, kirchturm, codehaus, atelier, hafen, schachhaus, haus, baustelle };
 
 // ---- Deko -----------------------------------------------------------------------------------------------
 

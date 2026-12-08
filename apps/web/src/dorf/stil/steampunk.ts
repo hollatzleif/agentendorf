@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { DekoArt } from '@dorf/shared';
 import { Bausatz, giebel, glas, halbkugel, ikosaeder, kasten, kegel, kugel, quader, scheibe, torus, zylinder } from '../bausatz';
-import { BODEN, FELD, PLATZ } from '../modelle';
+import { BODEN, FELD, PLATZ, schachfigur } from '../modelle';
 import { bodenFarbe, laubFarben, nadelFarben } from '../jahreszeit';
 import type { Bauer, DekoBauer, DorfStil, GebaeudeArt, Kostuem } from './typ';
 import { drehend, dunkler, fahrzeugAus, fass, felsen, fenster, grundplatte, kiste, kleintier, kreisend, kuppel, pendelnd, pendler, pulsierend, rad, ringsum, satteldach, schild, tuer, turmUhr, umlandAus, wehend, wippend, type FensterOpt } from './teile';
@@ -1652,6 +1652,108 @@ const hafen: Bauer = (b) => {
   return { rauch: [V(-0.1, 1.95, -1.0), rk], hoehe: 3.2 };
 };
 
+/** E284: Messing-Springer (Fuß auf y = 0, Höhe ≈ 0,5·s) mit einem Zahnrad als Mähne */
+function zahnradSpringer(u: Bausatz, s = 1) {
+  u.mit(0, 0, 0, 0, () => {
+    u.teil(zylinder(0.13, 0.15, 0.05, 12), F.messing, 0, 0.025, 0, MS);
+    u.teil(zylinder(0.07, 0.1, 0.12, 10), F.messing, 0, 0.14, 0, MS);
+    u.teil(quader(0.1, 0.24, 0.13), F.messing, 0, 0.3, -0.01, { rx: -0.25, metall: true });
+    u.teil(quader(0.09, 0.09, 0.2), F.messing, 0, 0.4, 0.05, { rx: 0.35, metall: true });
+    u.teil(quader(0.07, 0.04, 0.06), F.kupfer, 0, 0.36, 0.16, { rx: 0.35, metall: true });
+    for (const sx of [-1, 1]) {
+      u.teil(kegel(0.02, 0.07, 4), F.messing, sx * 0.03, 0.47, -0.04, MS);
+      u.teil(kugel(0.016, 6, 4), F.glut, sx * 0.047, 0.43, 0.07, LICHT);
+    }
+    u.mit(0, 0.31, -0.1, P2, () => zahnrad(u, 0.1, { farbe: F.kupfer, zaehne: 10, dick: 0.03, nabe: F.messing }));
+  }, s);
+}
+
+/** E284: Schachhaus = Schachklub mit Messing-Turm in Form der Turm-Figur, obenauf der Zahnrad-Springer, davor ein Brett mit Figuren */
+const schachhaus: Bauer = (b) => {
+  platz(b);
+  const mx = -0.85;
+  const mz = -1.15;
+  const vz = mz + 0.75;
+  weg(b, vz + 0.2, mx + 0.35, 0.7);
+  // Klubhaus mit Mansarde
+  mauerwerk(b, 2.0, 1.3, 1.5, { x: mx, z: mz, farbe: F.backsteinHell });
+  const top = mansarde(b, 2.16, 1.66, 0.55, BODEN + 1.32, { x: mx, z: mz });
+  gaube(b, mx - 0.4, BODEN + 1.35, mz + 0.62);
+  portal(b, mx + 0.35, vz, F.gruen, 2, { w: 0.46, h: 0.8 });
+  fen(b, mx - 0.5, BODEN + 0.72, vz, 0, { h: 0.5 });
+  fen(b, mx - 1.0, BODEN + 0.72, mz, -P2, { h: 0.5 });
+  tafel(b, 'SCHACHKLUB', mx - 0.05, BODEN + 1.12, vz + 0.04, 0, 1.2, 0.17);
+  wandlaterne(b, mx - 0.12, BODEN + 0.85, vz + 0.02);
+  // Brett-Fries unter dem Gesims
+  for (let i = 0; i < 14; i++) b.teil(quader(0.13, 0.1, 0.02), i % 2 ? F.eisen : F.creme, mx - 0.845 + i * 0.13, BODEN + 1.27, vz + 0.075, { keinSchatten: true });
+  const rauch = schlot(b, mx - 0.55, top - 0.1, mz - 0.35, 0.55);
+  // Messing-Turm: Fuß, Schaft mit Kupferbändern und Nieten, Kragen, Zinnen
+  const tx = 1.3;
+  const tz = -1.15;
+  b.mit(tx, BODEN, tz, 0, () => {
+    b.teil(zylinder(0.66, 0.72, 0.2, 16), F.eisen, 0, 0.1, 0);
+    b.teil(zylinder(0.58, 0.64, 0.14, 16), F.messing, 0, 0.27, 0, MS);
+    b.teil(zylinder(0.44, 0.52, 1.8, 16), F.messing, 0, 1.24, 0, MS);
+    for (const y of [0.6, 1.25, 1.9]) {
+      b.teil(zylinder(0.5 - y * 0.02, 0.5 - y * 0.02, 0.06, 16), F.kupfer, 0, y, 0, MS);
+      for (let k = 0; k < 10; k++) b.teil(kugel(0.016, 5, 4), F.messing, Math.sin((k * Math.PI) / 5) * (0.52 - y * 0.02), y, Math.cos((k * Math.PI) / 5) * (0.52 - y * 0.02), MS);
+    }
+    b.teil(zylinder(0.62, 0.46, 0.26, 16), F.messing, 0, 2.27, 0, MS);
+    b.teil(zylinder(0.56, 0.56, 0.06, 16), F.patinaDunkel, 0, 2.41, 0, { name: 'dach' });
+    for (let k = 0; k < 8; k++) {
+      const a = (k * 2 * Math.PI) / 8;
+      b.teil(quader(0.24, 0.22, 0.14), F.messing, Math.cos(a) * 0.52, 2.52, Math.sin(a) * 0.52, { ry: -a, metall: true });
+      b.teil(quader(0.25, 0.03, 0.15), F.patinaDunkel, Math.cos(a) * 0.52, 2.645, Math.sin(a) * 0.52, { ry: -a, name: 'dach2' });
+    }
+    fen(b, 0, 0.95, 0.47, 0, { rund: true, w: 0.26 });
+    fen(b, 0, 1.6, 0.46, 0, { h: 0.4, w: 0.26 });
+    fen(b, 0.47, 1.25, 0, P2, { rund: true, w: 0.22 });
+    manometer(b, -0.33, 1.5, 0.34, -0.75, 0.08, true);
+    b.licht(0, 1.6, 0.7, 1.0);
+    // Getriebe an der Seite
+    getriebe(b, -0.48, 0.85, 0, 0.22, 0.6, { ry: -P2, farbe: F.kupfer });
+    getriebe(b, -0.5, 1.18, 0.22, 0.13, -1.0, { ry: -P2 });
+    // obenauf: der Zahnrad-Springer dreht sich auf einem liegenden Zahnrad
+    b.teil(zylinder(0.03, 0.04, 0.3, 6), F.eisen, 0, 2.55, 0);
+    drehend(b, 0, 2.7, 0, (u) => {
+      zahnrad(u, 0.28, { liegend: true, zaehne: 14, dick: 0.05 });
+      u.mit(0, 0.03, 0, 0, () => zahnradSpringer(u, 1.5));
+    }, { achse: 'y', tempo: 0.3 });
+  });
+  // Brett vorn rechts: Holzrahmen mit Messing-Ecken, Felder Creme/Eisen
+  const feld = 0.17;
+  const bx = 0.9;
+  const bz = 0.85;
+  b.teil(kasten(feld * 8 + 0.14, 0.05, feld * 8 + 0.14, 0.02), F.holzDunkel, bx, BODEN + 0.025, bz);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.teil(kugel(0.04, 6, 5), F.messing, bx + sx * 0.75, BODEN + 0.05, bz + sz * 0.75, MS);
+  for (let i = 0; i < 8; i++)
+    for (let j = 0; j < 8; j++) b.teil(quader(feld - 0.012, 0.02, feld - 0.012), (i + j) % 2 ? F.eisen : F.creme, bx - 0.595 + i * feld, BODEN + 0.055, bz - 0.595 + j * feld, { keinSchatten: true });
+  const hell = F.sandstein;
+  const dunkel = F.holzDunkel;
+  const stellung: [Parameters<typeof schachfigur>[1], number, number, string][] = [
+    ['koenig', 6, 7, hell], ['turm', 5, 7, hell], ['bauer', 6, 6, hell], ['bauer', 7, 5, hell], ['springer', 2, 5, hell], ['dame', 3, 4, hell],
+    ['koenig', 6, 0, dunkel], ['turm', 0, 0, dunkel], ['bauer', 5, 1, dunkel], ['bauer', 6, 1, dunkel], ['laeufer', 4, 2, dunkel], ['springer', 5, 2, dunkel],
+  ];
+  for (const [art, i, j, f] of stellung) schachfigur(b, art, bx - 0.595 + i * feld, BODEN + 0.065, bz - 0.595 + j * feld, f, 0.55, f === dunkel ? Math.PI : 0);
+  // Tischchen mit Dampf-Schachuhr, Bank, Laterne
+  b.mit(-1.35, BODEN, 1.1, 0.3, () => {
+    b.teil(zylinder(0.035, 0.06, 0.38, 8), F.eisen, 0, 0.19, 0);
+    b.teil(zylinder(0.24, 0.24, 0.04, 12), F.holz, 0, 0.4, 0);
+    b.teil(kasten(0.24, 0.12, 0.09, 0.01), F.holzDunkel, 0, 0.48, 0);
+    for (const sx of [-1, 1]) {
+      b.teil(zylinder(0.04, 0.04, 0.012, 10), F.creme, sx * 0.06, 0.49, 0.046, { rx: P2 });
+      b.teil(torus(0.04, 0.008), F.messing, sx * 0.06, 0.49, 0.052, MS);
+    }
+    pulsierend(b, 0.06, 0.54, 0, (u) => u.teil(zylinder(0.014, 0.014, 0.04, 6), F.messing, 0, 0.02, 0, MS), { von: 0.55, bis: 1, tempo: 2, nurY: true });
+    b.teil(zylinder(0.012, 0.012, 0.08, 5), F.kupfer, -0.08, 0.57, -0.02, MS);
+  });
+  dampf(b, -1.35 - 0.08 * Math.cos(0.3), BODEN + 0.62, 1.1 + 0.08 * Math.sin(0.3) - 0.02, { s: 0.35, hub: 0.4 });
+  sitzbank(b, -1.35, BODEN, 1.75, Math.PI);
+  gaslaterne(b, 1.95, BODEN, 1.95);
+  buchs(b, 0.15, BODEN, -0.05, 0.9);
+  return { rauch: [rauch], hoehe: BODEN + 3.5 };
+};
+
 const ZIEGEL = '#8a4a3a';
 interface HausFarben {
   stein: string;
@@ -1903,7 +2005,7 @@ const baustelle: Bauer = (b) => {
   return { rauch: [], hoehe: 2.9 };
 };
 
-const gebaeude: Record<GebaeudeArt, Bauer> = { rathaus, uni, bibliothek, post, marktplatz, corpshaus, bank, boerse, einkaufsladen, kirchturm, codehaus, atelier, hafen, haus, baustelle };
+const gebaeude: Record<GebaeudeArt, Bauer> = { rathaus, uni, bibliothek, post, marktplatz, corpshaus, bank, boerse, einkaufsladen, kirchturm, codehaus, atelier, hafen, schachhaus, haus, baustelle };
 
 // ---- Deko -----------------------------------------------------------------------------------------------
 

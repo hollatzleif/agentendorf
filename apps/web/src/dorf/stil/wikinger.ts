@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { DekoArt } from '@dorf/shared';
 import { Bausatz, giebel, halbkugel, ikosaeder, kasten, kegel, kugel, quader, scheibe, torus, zylinder } from '../bausatz';
-import { BODEN, FELD, PLATZ } from '../modelle';
+import { BODEN, FELD, PLATZ, schachfigur } from '../modelle';
 import { jahreszeit, laubFarben, nadelFarben } from '../jahreszeit';
 import type { Bauer, DekoBauer, DorfStil, Fahrzeug, FigurTeil, FigurTeile, GebaeudeArt, Kostuem } from './typ';
 import { drehend, dunkler, fahrzeugAus, fass, felsen, fenster, flamme, grundplatte, heller, kiste, kleintier, kreisend, pendelnd, pulsierend, pyramide, rad, ringsum, satteldach, schild, tier, tuer, turmUhr, umlandAus, wand, wehend, wippend } from './teile';
@@ -1278,6 +1278,63 @@ const hafen: Bauer = (b) => {
   return { rauch: [l.rauch], hoehe: 3.1 };
 };
 
+/** E284 – Schachhaus = Langhaus der Brettspieler: Spieltisch mit geschnitztem Brett (wie beim Hnefatafl), ein großer geschnitzter König und Turm, Schachbrett-Banner */
+const schachhaus: Bauer = (b, _g, rnd) => {
+  platz(b);
+  const hx = -0.35;
+  const hz = -1.0;
+  const l = langhaus(b, { w: 2.8, d: 1.5, h: 1.15, dachH: 1.15, x: hx, z: hz, dach: W.gras, wandF: W.holz, tuer: 0.55, fensterVorn: [-0.75], koepfe: 1.0, rauch: -0.7, laden: W.blau, ueberstand: 0.2 });
+  rundschild(b, hx + 1.15, BODEN + 0.62, hz + 0.76, 0, 3, 0.16);
+  bohlenweg(b, hz + 0.95, hx + 0.55, 0.55);
+  // Spieltisch: Bock-Tisch, darauf ein geschnitztes 8 × 8-Brett mit Rand wie beim Hnefatafl
+  const tx = -0.85;
+  const tz = 0.85;
+  const feld = 0.13;
+  b.mit(tx, BODEN, tz, 0, () => {
+    for (const s of [-1, 1]) {
+      b.teil(kasten(0.08, 0.4, 0.9, 0.02), W.holzDunkel, s * 0.5, 0.2, 0);
+      b.teil(kasten(0.3, 0.05, 1.1, 0.01), W.holz, s * 0.85, 0.24, 0);
+      for (const q of [-1, 1]) b.teil(quader(0.06, 0.22, 0.06), W.holzDunkel, s * 0.85, 0.11, q * 0.45);
+      b.teil(kasten(0.32, 0.03, 0.7, 0.01), W.fell, s * 0.85, 0.28, 0.05, { keinSchatten: true });
+    }
+    b.teil(kasten(1.3, 0.06, 1.3, 0.02), W.holzHell, 0, 0.43, 0);
+    b.teil(kasten(feld * 8 + 0.1, 0.04, feld * 8 + 0.1, 0.015), W.holzDunkel, 0, 0.48, 0);
+    for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) b.teil(quader(feld - 0.008, 0.015, feld - 0.008), (i + j) % 2 ? W.teer : W.birke, -3.5 * feld + i * feld, 0.505, -3.5 * feld + j * feld, { keinSchatten: true });
+    const weiss = W.birke;
+    const schwarz = W.holzDunkel;
+    const stellung: [Parameters<typeof schachfigur>[1], number, number, string][] = [
+      ['koenig', 4, 7, weiss], ['turm', 0, 7, weiss], ['springer', 5, 5, weiss], ['bauer', 3, 4, weiss], ['bauer', 4, 6, weiss], ['laeufer', 2, 5, weiss],
+      ['koenig', 4, 0, schwarz], ['dame', 3, 0, schwarz], ['turm', 7, 0, schwarz], ['springer', 2, 2, schwarz], ['bauer', 4, 3, schwarz], ['bauer', 5, 1, schwarz],
+    ];
+    for (const [art, i, j, f] of stellung) schachfigur(b, art, -3.5 * feld + i * feld, 0.513, -3.5 * feld + j * feld, f, 0.46, f === schwarz ? Math.PI : 0);
+    // Trinkhörner und ein Becher Met
+    horn(b, 0.5, 0.46, 0.5, 0.4, 0.8);
+    b.teil(zylinder(0.05, 0.04, 0.1, 8), W.holz, -0.52, 0.51, -0.5);
+  });
+  // Geschnitzter Riesen-König auf einem Baumstumpf, daneben ein Turm aus Birke
+  b.teil(zylinder(0.32, 0.38, 0.24, 9), W.holz, 1.55, BODEN + 0.12, 0.55);
+  b.teil(zylinder(0.3, 0.3, 0.01, 9), W.holzHell, 1.55, BODEN + 0.245, 0.55, { keinSchatten: true });
+  schachfigur(b, 'koenig', 1.55, BODEN + 0.24, 0.55, W.holzHell, 2.4, 0.3);
+  for (let i = 0; i < 3; i++) rune(b, 1.55 + Math.sin(0.3) * 0.25 - 0.05 + i * 0.05, BODEN + 0.7, 0.55 + Math.cos(0.3) * 0.25, i + 2, W.rot, false, 0.6);
+  schachfigur(b, 'turm', 1.85, BODEN, -0.35, W.birke, 1.7, 0.2);
+  schachfigur(b, 'springer', 1.95, BODEN, 1.5, W.holz, 1.3, -Math.PI / 2 - 0.3);
+  // Banner mit Schachbrett weht am Mast, Rabe kreist, Feuerschale
+  b.teil(zylinder(0.025, 0.04, 2.3, 6), W.holzDunkel, -2.0, BODEN + 1.15, 0.0);
+  b.teil(kegel(0.04, 0.14, 6), W.gold, -2.0, BODEN + 2.37, 0.0, { metall: true });
+  b.teil(quader(0.5, 0.035, 0.035), W.holzDunkel, -1.8, BODEN + 2.2, 0.0);
+  wehend(b, -1.78, BODEN + 2.19, 0.0, (u) => {
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 4; j++) u.teil(quader(0.13, 0.13, 0.016), (i + j) % 2 ? W.rot : W.leinen, -0.13 + i * 0.13, -0.08 - j * 0.13, 0);
+    for (const q of [-1, 1]) u.teil(giebel(0.2, 0.14, 0.016), W.rot, q * 0.1, -0.6, 0, { rz: Math.PI });
+  }, { staerke: 0.16, tempo: 1.5 });
+  feuerschale(b, 0.5, BODEN, 1.65, { s: 0.75, h: 0.45 });
+  kreisend(b, 1.55, BODEN + 2.6, 0.55, 0.9, (u) => rabeFlug(u, 1.1), { tempo: 0.6, hub: 0.15 });
+  rabe(b, 1.85, BODEN + 0.88, -0.35, 1.2);
+  kleintier(b, 0.35, 0.7, 'katze', W.fell, { y0: BODEN, ry: -0.8 });
+  fass(b, -2.0, BODEN, 1.55, 0.85, W.holz, W.eisen);
+  hof(b, rnd, 3);
+  return { rauch: [l.rauch], hoehe: l.hoehe };
+};
+
 /** Speicher auf Stelzen (Stabbur) */
 function stabbur(b: Bausatz, x: number, z: number, dach: string) {
   b.mit(x, BODEN, z, 0, () => {
@@ -1420,7 +1477,7 @@ const baustelle: Bauer = (b, _g, rnd) => {
   return { rauch: [], hoehe: 2.9 };
 };
 
-const gebaeude: Record<GebaeudeArt, Bauer> = { rathaus, uni, bibliothek, post, marktplatz, corpshaus, bank, boerse, einkaufsladen, kirchturm, codehaus, atelier, hafen, haus, baustelle };
+const gebaeude: Record<GebaeudeArt, Bauer> = { rathaus, uni, bibliothek, post, marktplatz, corpshaus, bank, boerse, einkaufsladen, kirchturm, codehaus, atelier, hafen, schachhaus, haus, baustelle };
 
 // ---- Deko -----------------------------------------------------------------------------------------------
 

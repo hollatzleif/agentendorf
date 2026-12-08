@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { DekoArt } from '@dorf/shared';
 import { Bausatz, giebel, glas, halbkugel, ikosaeder, kasten, kegel, kugel, quader, scheibe, torus, zylinder } from '../bausatz';
-import { BODEN, FELD, PLATZ } from '../modelle';
+import { BODEN, FELD, PLATZ, schachfigur } from '../modelle';
 import { jahreszeit, type Jahreszeit } from '../jahreszeit';
 import type { Bauer, DekoBauer, DorfStil, FigurTeil, FigurTeile, GebaeudeArt, Kostuem, Umland } from './typ';
 import { beweglich, drehend, dunkler, eigenesEntsorgen, fahrzeugAus, fenster, flamme, grundplatte, heller, kleintier, kreisend, pendelnd, pendler, pulsierend, rad, ringsum, schild, tier, turmUhr, umlandAus, wehend, wippend } from './teile';
@@ -1853,6 +1853,93 @@ const hafen: Bauer = (b) => {
   return { rauch: [V(1.95, 1.75, 0.95)], hoehe: 3.3 };
 };
 
+/**
+ * E284: Schachhaus = Pavillon im Steingarten: ein Spielhaus mit Engawa (goldener Springer dreht sich auf dem First),
+ * davor im geharkten Kies ein Brett aus Kaya-Holz mit Figuren in Muschelweiß und Schiefer, eine große Turm-Figur aus Stein
+ * mit Shimenawa-Seil, ein Shishi-odoshi als Schachuhr (kippt, wenn er voll ist), Kissen, Steinlaterne und Kiefer.
+ */
+const schachhaus: Bauer = (b, _g, rnd) => {
+  platz(b);
+  const weiss = '#f4f0e6';
+  const schwarz = J.tusche;
+  // Pavillon hinten links
+  const h = holzhaus(b, { w: 2.4, d: 1.5, x: -0.75, z: -1.3, h: 1.15, dachFarbe: J.ziegel, dachH: 0.8, first: 1.2, tuerX: 0.42, tuerW: 0.66, noren: J.indigo, fensterX: [-0.55], engawa: true, zier: 'onigawara' });
+  schild(b, 'SCHACH', -0.75, BODEN + 1.42, -0.5, 0, 1.1, 0.17, { grund: J.holzHell, schrift: J.tusche, rahmen: J.holzDunkel });
+  chochin(b, 0.22, BODEN + 1.2, -0.38, { farbe: J.papier, s: 0.75 });
+  // Springer auf dem First: dreht sich langsam im Wind
+  const firstY = BODEN + 1.15 + 0.8;
+  b.teil(zylinder(0.015, 0.02, 0.35, 5), J.tusche, -1.15, firstY + 0.25, -1.3);
+  drehend(b, -1.15, firstY + 0.42, -1.3, (u) => schachfigur(u, 'springer', 0, 0, 0, J.gold, 0.7), { achse: 'y', tempo: 0.3 });
+
+  // Steingarten mit Brett vorn: geharkter Kies, darin das Brett aus Kaya-Holz auf kurzen Füßen
+  const bx = -0.6;
+  const bz = 1.15;
+  b.mit(bx, BODEN, bz, 0, () => {
+    b.teil(kasten(2.15, 0.05, 1.9, 0.015), J.steinDunkel, 0, 0.012, 0);
+    b.teil(kasten(2.07, 0.05, 1.82, 0.01), J.kies, 0, 0.02, 0);
+    // Harkspuren rings um das Brett
+    for (const s of [-1, 1]) for (let k = 0; k < 2; k++) {
+      b.teil(quader(2.0, 0.004, 0.018), dunkler(J.kies, 0.07), 0, 0.047, s * (0.84 - k * 0.04), { keinSchatten: true });
+      b.teil(quader(0.018, 0.004, 1.74), dunkler(J.kies, 0.07), s * (0.99 - k * 0.04), 0.047, 0, { keinSchatten: true });
+    }
+    for (const [x, z] of [[-0.82, -0.8], [0.82, -0.8], [-0.82, 0.8], [0.82, 0.8]] as const) b.teil(quader(0.08, 0.08, 0.08), J.holzDunkel, x * 0.9, 0.08, z * 0.9);
+    b.teil(kasten(1.72, 0.08, 1.72, 0.02), J.holz, 0, 0.14, 0);
+  });
+  const feld = 0.2;
+  const oben = BODEN + 0.18;
+  for (let i = 0; i < 8; i++)
+    for (let j = 0; j < 8; j++) b.teil(quader(feld - 0.01, 0.012, feld - 0.01), (i + j) % 2 ? J.holzDunkel : J.holzHell, bx - 0.7 + i * feld, oben + 0.006, bz - 0.7 + j * feld, { keinSchatten: true });
+  const auf = (i: number, j: number) => [bx - 0.7 + i * feld, oben + 0.012, bz - 0.7 + j * feld] as const;
+  const stellung: [Parameters<typeof schachfigur>[1], number, number, string][] = [
+    ['koenig', 6, 7, weiss], ['turm', 5, 7, weiss], ['bauer', 5, 6, weiss], ['bauer', 6, 6, weiss], ['bauer', 7, 5, weiss], ['springer', 2, 5, weiss], ['dame', 3, 4, weiss],
+    ['koenig', 6, 0, schwarz], ['turm', 0, 0, schwarz], ['bauer', 0, 1, schwarz], ['bauer', 5, 1, schwarz], ['bauer', 6, 1, schwarz], ['laeufer', 4, 2, schwarz], ['springer', 5, 2, schwarz],
+  ];
+  for (const [art, i, j, f] of stellung) {
+    const [x, y, z] = auf(i, j);
+    schachfigur(b, art, x, y, z, f, 0.6, f === schwarz ? Math.PI : 0);
+  }
+  // Sitzkissen (Zabuton) an zwei Seiten, Teeschale
+  for (const s of [-1, 1]) b.teil(kasten(0.36, 0.06, 0.36, 0.03), s < 0 ? J.indigo : J.rot, bx + s * 1.25, BODEN + 0.06, bz);
+  b.teil(zylinder(0.045, 0.03, 0.05, 8), J.erde, bx + 1.25, BODEN + 0.115, bz + 0.32);
+  b.teil(zylinder(0.04, 0.04, 0.01, 8), J.bambusDunkel, bx + 1.25, BODEN + 0.14, bz + 0.32);
+
+  // große Turm-Figur aus Stein hinten rechts, Moos auf den Zinnen, Shimenawa mit Papierstreifen
+  const tx = 1.45;
+  const tz = -1.25;
+  b.teil(kugel(0.72, 10, 6), J.moos, tx, BODEN - 0.02, tz, { sy: 0.18 });
+  schachfigur(b, 'turm', tx, BODEN + 0.04, tz, J.stein, 3.4);
+  for (let k = 0; k < 5; k++) b.teil(kugel(0.07, 6, 4), J.moos, tx + Math.cos((k * TAU) / 5) * 0.29, BODEN + 0.04 + 0.47 * 3.4, tz + Math.sin((k * TAU) / 5) * 0.29, { sy: 0.45 });
+  b.teil(torus(0.33, 0.045), J.stroh, tx, BODEN + 0.04 + 0.21 * 3.4 + 0.15, tz, { rx: Math.PI / 2 });
+  wehend(b, tx, BODEN + 0.04 + 0.21 * 3.4 + 0.12, tz, (u) => {
+    for (let k = 0; k < 4; k++) {
+      const a = Math.PI * 0.25 + (k * Math.PI) / 6;
+      u.teil(quader(0.07, 0.2, 0.01), J.papier, Math.cos(a) * 0.35, -0.1, Math.sin(a) * 0.35, { ry: -a + Math.PI / 2, rz: k % 2 ? 0.15 : -0.15 });
+    }
+  }, { staerke: 0.08, tempo: 1.6 });
+  // Shishi-odoshi als Schachuhr: Wasser läuft in das Bambusrohr, bis es kippt und zurückschlägt
+  b.mit(1.45, BODEN, 1.05, -0.4, () => {
+    b.teil(kasten(0.46, 0.12, 0.34, 0.04), J.steinDunkel, 0.12, 0.06, 0);
+    b.teil(quader(0.38, 0.012, 0.26), J.wasser, 0.12, 0.115, 0, { glanz: true, keinSchatten: true });
+    for (const s of [-1, 1]) b.teil(zylinder(0.022, 0.026, 0.48, 5), J.bambusDunkel, -0.1, 0.24, s * 0.08);
+    b.teil(zylinder(0.03, 0.035, 0.62, 5), J.bambus, -0.45, 0.31, 0);
+    b.teil(zylinder(0.022, 0.022, 0.32, 5), J.bambus, -0.3, 0.58, 0, { rz: Math.PI / 2 - 0.25 });
+    b.lebendig(-0.1, 0.4, 0, (u) => {
+      u.teil(zylinder(0.035, 0.04, 0.6, 6), J.bambus, 0, 0, 0, { rz: Math.PI / 2 });
+      u.teil(zylinder(0.042, 0.042, 0.02, 6), J.bambusDunkel, 0.05, 0, 0, { rz: Math.PI / 2 });
+    }, (obj, t) => {
+      const p = (t / 6) % 1;
+      obj.rotation.z = p < 0.85 ? 0.35 - 0.5 * (p / 0.85) : -0.15 - 0.5 * Math.sin(((p - 0.85) / 0.15) * Math.PI) + 0.5 * ((p - 0.85) / 0.15);
+    });
+  }, 1.4);
+  steinlaterne(b, 2.0, 0.15);
+  kiefer(b, -2.0, 0.05, rnd, { s: 0.7, y0: BODEN });
+  bambusGruppe(b, 0.6, -2.05, rnd, { n: 5, h: 1.6, y0: BODEN, r: 0.15 });
+  for (const [x, z, r] of [[0.75, 0.05, 0.12], [0.95, -0.2, 0.08], [2.0, -0.4, 0.1]] as const) b.teil(ikosaeder(r, 0), J.steinDunkel, x, BODEN + r * 0.6, z, { sy: 1.2 });
+  trittsteine(b, 0.3, 1.02);
+  kleintier(b, -0.2, -0.33, 'katze', '#e8dfcc', { y0: BODEN + 0.14, ry: 0.6, zweit: J.tusche });
+  return { rauch: [h.schlot], hoehe: Math.max(h.hoehe, firstY + 0.85) };
+};
+
 /** Jedes weitere Gebäude: Bauernhaus mit Schilfdach, Stadthaus, Teehaus, Samurai-Anwesen oder Hof mit Speicher */
 const haus: Bauer = (b, g, rnd) => {
   platz(b);
@@ -2018,7 +2105,7 @@ const baustelle: Bauer = (b) => {
   return { rauch: [], hoehe: 2.8 };
 };
 
-const gebaeude: Record<GebaeudeArt, Bauer> = { rathaus, uni, bibliothek, post, marktplatz, corpshaus, bank, boerse, einkaufsladen, kirchturm, codehaus, atelier, hafen, haus, baustelle };
+const gebaeude: Record<GebaeudeArt, Bauer> = { rathaus, uni, bibliothek, post, marktplatz, corpshaus, bank, boerse, einkaufsladen, kirchturm, codehaus, atelier, hafen, schachhaus, haus, baustelle };
 
 // ---- Deko --------------------------------------------------------------------------------------------------------
 

@@ -28,6 +28,7 @@ export type GebaeudeArt =
   | 'codehaus'
   | 'atelier'
   | 'hafen'
+  | 'schachhaus'
   /** jedes weitere Gebäude, das Leif anlegt (Aussehen deterministisch aus rnd) */
   | 'haus'
   /** geschlossen oder fehlerhaft */

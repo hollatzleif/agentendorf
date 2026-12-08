@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { DekoArt } from '@dorf/shared';
 import { Bausatz, giebel, glas, halbkugel, ikosaeder, kasten, kegel, kugel, quader, scheibe, torus, zylinder, type TeilOpt } from '../bausatz';
-import { BODEN, FELD, PLATZ } from '../modelle';
+import { BODEN, FELD, PLATZ, schachfigur } from '../modelle';
 import type { Bauer, DekoBauer, DorfStil, FigurTeil, FigurTeile, GebaeudeArt, Kostuem, Umland, UmlandKontext } from './typ';
 import { beweglich, drehend, fahrzeugAus, fenster, flamme, grundplatte, himmelskoerper, kleintier, kreisend, kuppel, pendelnd, pendler, pulsierend, ringsum, schild, turmUhr, umlandAus, wippend } from './teile';
 
@@ -1217,6 +1217,79 @@ const hafen: Bauer = (b) => {
   return { rauch: [V(-1.85, y0 + 1.2, 0.55)], hoehe: 3.4 };
 };
 
+/** E284: Schachhaus = Schach-Modul: Trommel mit Brett-Band und blauer Kuppel, Röhrenmodul, schwebendes Holo-Brett, König-Statue */
+const schachhaus: Bauer = (b) => {
+  deck(b);
+  const y0 = BODEN;
+  const mx = -0.85;
+  const mz = -0.95;
+  const r = 1.05;
+  steg(b, mz + r + 0.3, mx, 0.7);
+  // Trommel mit Brett-Band (hell/dunkel) unter der Kuppel
+  b.teil(zylinder(r + 0.1, r + 0.16, 0.2, 24), F.dunkel, mx, y0 + 0.1, mz);
+  b.teil(zylinder(r, r, 1.2, 24), F.huelle, mx, y0 + 0.8, mz);
+  b.teil(zylinder(r + 0.03, r + 0.03, 0.06, 24), F.huelle2, mx, y0 + 0.42, mz);
+  for (let reihe = 0; reihe < 2; reihe++)
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * PI2;
+      b.teil(quader(0.27, 0.13, 0.03), (i + reihe) % 2 ? F.tief : F.huelle, mx + Math.sin(a) * (r + 0.012), y0 + 1.19 + reihe * 0.135, mz + Math.cos(a) * (r + 0.012), { ry: a, keinSchatten: true });
+    }
+  b.teil(zylinder(r + 0.05, r + 0.05, 0.06, 24), F.dunkel, mx, y0 + 1.43, mz);
+  kuppel(b, mx, y0 + 1.46, mz, r - 0.02, F.blau, { sy: 0.8 });
+  b.teil(zylinder(0.2, 0.24, 0.1, 10), F.huelle2, mx, y0 + 1.46 + (r - 0.02) * 0.8, mz);
+  antenne(b, mx + 0.1, y0 + 2.36, mz, 0.6, false);
+  blinker(b, mx + 0.1, y0 + 2.98, mz);
+  schleuse(b, mx, mz + r - 0.02, 0, { farbe: F.huelle });
+  anzeige(b, 'SCHACH', mx, y0 + 1.03, mz + r + 0.05, 0, 0.6, 0.15);
+  for (const a of [-0.75, 0.75]) auge(b, mx + Math.sin(a) * r, y0 + 0.75, mz + Math.cos(a) * r, a, 0.3);
+  // Röhrenmodul nach rechts hinten, mit Bullaugen und Dampfschlot
+  roehre(b, 0.75, y0 + 0.5, -1.45, 0.4, 1.7, 'x', F.huelle, { spant: F.huelle2 });
+  for (const sx of [0.4, 1.1]) {
+    b.teil(kasten(0.2, 0.12, 0.5, 0.03), F.dunkel, sx, y0 + 0.06, -1.45);
+    auge(b, sx, y0 + 0.5, -1.05, 0, 0.24);
+  }
+  b.teil(quader(1.3, 0.04, 0.05), F.blau, 0.75, y0 + 0.88, -1.45, { name: 'dach' });
+  const rauch = schlot(b, 1.35, y0 + 0.86, -1.5, 0.3, 0.1);
+  // Projektor mit schwebendem Holo-Brett vorn rechts
+  const px = 0.95;
+  const pz = 0.75;
+  b.teil(zylinder(0.42, 0.5, 0.14, 16), F.dunkel, px, y0 + 0.07, pz);
+  b.teil(zylinder(0.36, 0.36, 0.03, 16), F.huelle2, px, y0 + 0.15, pz);
+  cy(b, torus(0.3, 0.02), px, y0 + 0.17, pz, { rx: PI / 2 });
+  cy(b, zylinder(0.12, 0.12, 0.02, 12), px, y0 + 0.17, pz);
+  for (let k = 0; k < 4; k++) {
+    const a = (k * PI) / 2 + PI / 4;
+    gl(b, zylinder(0.015, 0.06, 0.62, 5), px + Math.cos(a) * 0.15, y0 + 0.48, pz + Math.sin(a) * 0.15, { rz: Math.cos(a) * 0.35, rx: -Math.sin(a) * 0.35 });
+  }
+  b.licht(px, y0 + 0.9, pz, 2.2);
+  const feld = 0.16;
+  wippend(b, px, y0 + 0.88, pz, (u) => {
+    u.teil(kasten(feld * 8 + 0.1, 0.03, feld * 8 + 0.1, 0.012), F.dunkel, 0, -0.02, 0);
+    for (let i = 0; i < 8; i++)
+      for (let j = 0; j < 8; j++) {
+        const x = -0.56 + i * feld;
+        const z = -0.56 + j * feld;
+        if ((i + j) % 2) cy(u, quader(feld - 0.012, 0.012, feld - 0.012), x, 0.002, z);
+        else u.teil(quader(feld - 0.012, 0.012, feld - 0.012), F.tief, x, 0.002, z, { keinSchatten: true });
+      }
+    const stellung: [Parameters<typeof schachfigur>[1], number, number, string][] = [
+      ['koenig', 6, 7, F.huelle], ['turm', 5, 7, F.huelle], ['bauer', 6, 6, F.huelle], ['springer', 2, 5, F.huelle], ['dame', 3, 4, F.huelle],
+      ['koenig', 6, 0, F.orange], ['turm', 0, 0, F.orange], ['bauer', 5, 1, F.orange], ['laeufer', 4, 2, F.orange], ['springer', 5, 2, F.orange],
+    ];
+    for (const [art, i, j, f] of stellung) schachfigur(u, art, -0.56 + i * feld, 0.008, -0.56 + j * feld, f, 0.42, f === F.orange ? PI : 0);
+  }, { hub: 0.05, tempo: 1.1, dreh: 0.25 });
+  // König-Statue auf Sockel vorn links (Weißer König im Raumanzug-Weiß)
+  b.teil(kasten(0.6, 0.22, 0.6, 0.05), F.dunkel, -1.7, y0 + 0.11, 1.35);
+  warnband(b, -1.7, y0 + 0.18, 1.655, 0.6);
+  schachfigur(b, 'koenig', -1.7, y0 + 0.22, 1.35, F.huelle, 2.0);
+  // Zuschauerbank, Pflanze, Leuchte
+  sitzbank(b, 0.95, 1.85, PI);
+  pflanze(b, -0.05, y0, 0.55, 0.9);
+  leuchte(b, 1.95, -0.35);
+  kanister(b, 1.95, y0, 0.25, F.orange, 0.9);
+  return { rauch: [rauch], hoehe: 3.2 };
+};
+
 const AKZENT = [F.blau, F.orange, F.tuerkis, F.gelb];
 /** Jedes weitere Gebäude: Wohnmodul in fünf Bauarten (fest aus rnd), Akzentfarbe zufällig */
 const haus: Bauer = (b, g, rnd) => {
@@ -1414,7 +1487,7 @@ const baustelle: Bauer = (b) => {
   return { rauch: [], hoehe: 3.2 };
 };
 
-const gebaeude: Record<GebaeudeArt, Bauer> = { rathaus, uni, bibliothek, post, marktplatz, corpshaus, bank, boerse, einkaufsladen, kirchturm, codehaus, atelier, hafen, haus, baustelle };
+const gebaeude: Record<GebaeudeArt, Bauer> = { rathaus, uni, bibliothek, post, marktplatz, corpshaus, bank, boerse, einkaufsladen, kirchturm, codehaus, atelier, hafen, schachhaus, haus, baustelle };
 
 // ---- Deko -----------------------------------------------------------------------------------------------
 

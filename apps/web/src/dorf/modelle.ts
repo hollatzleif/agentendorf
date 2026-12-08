@@ -2240,6 +2240,138 @@ const hafen: Bauer = (b, _g, rnd) => {
   return { rauch, hoehe: BODEN + 2.6 };
 };
 
+/** E284: Schachfigur aus Grundformen (Fuß auf y = 0, Höhe ≈ 0,5·s) – für Gartenschach und Wetterfahne */
+export function schachfigur(b: Bausatz, art: 'bauer' | 'turm' | 'springer' | 'laeufer' | 'dame' | 'koenig', x: number, y: number, z: number, farbe: string, s = 1, ry = 0) {
+  b.mit(x, y, z, ry, () => {
+    const fuss = dunkler(farbe, 0.05);
+    b.teil(zylinder(0.13, 0.15, 0.05, 12), fuss, 0, 0.025, 0);
+    b.teil(zylinder(0.11, 0.12, 0.03, 12), farbe, 0, 0.065, 0);
+    if (art === 'bauer') {
+      b.teil(zylinder(0.05, 0.09, 0.16, 10), farbe, 0, 0.16, 0);
+      b.teil(zylinder(0.075, 0.075, 0.025, 10), fuss, 0, 0.25, 0);
+      b.teil(kugel(0.07, 10, 8), farbe, 0, 0.31, 0);
+      return;
+    }
+    if (art === 'turm') {
+      b.teil(zylinder(0.08, 0.1, 0.26, 10), farbe, 0, 0.21, 0);
+      b.teil(zylinder(0.11, 0.09, 0.06, 10), fuss, 0, 0.37, 0);
+      for (let k = 0; k < 5; k++) b.teil(quader(0.05, 0.06, 0.05), farbe, Math.cos((k * 2 * Math.PI) / 5) * 0.085, 0.43, Math.sin((k * 2 * Math.PI) / 5) * 0.085);
+      return;
+    }
+    if (art === 'springer') {
+      b.teil(zylinder(0.07, 0.1, 0.12, 10), farbe, 0, 0.14, 0);
+      b.teil(quader(0.1, 0.24, 0.13), farbe, 0, 0.3, -0.01, { rx: -0.25 });
+      b.teil(quader(0.09, 0.09, 0.2), farbe, 0, 0.4, 0.05, { rx: 0.35 });
+      b.teil(quader(0.07, 0.04, 0.06), fuss, 0, 0.36, 0.16, { rx: 0.35 });
+      for (const sx of [-1, 1]) b.teil(kegel(0.02, 0.07, 4), farbe, sx * 0.03, 0.47, -0.04);
+      b.teil(quader(0.03, 0.16, 0.05), fuss, 0, 0.32, -0.09, { rx: -0.25 }); // Mähne
+      return;
+    }
+    // Läufer, Dame, König: schlanker Körper mit Kragen
+    const h = art === 'laeufer' ? 0.24 : 0.3;
+    b.teil(zylinder(0.05, 0.1, h, 12), farbe, 0, 0.08 + h / 2, 0);
+    b.teil(zylinder(0.085, 0.085, 0.025, 12), fuss, 0, 0.09 + h, 0);
+    if (art === 'laeufer') {
+      b.teil(kugel(0.075, 10, 8), farbe, 0, 0.42, 0, { sy: 1.35 });
+      b.teil(quader(0.012, 0.06, 0.16), fuss, 0.02, 0.44, 0, { rz: 0.6 });
+      b.teil(kugel(0.025, 6, 4), farbe, 0, 0.53, 0);
+    } else if (art === 'dame') {
+      b.teil(zylinder(0.1, 0.06, 0.09, 12), farbe, 0, 0.45, 0);
+      for (let k = 0; k < 7; k++) b.teil(kugel(0.022, 6, 4), fuss, Math.cos((k * 2 * Math.PI) / 7) * 0.09, 0.5, Math.sin((k * 2 * Math.PI) / 7) * 0.09);
+      b.teil(kugel(0.04, 8, 6), farbe, 0, 0.53, 0);
+    } else {
+      b.teil(zylinder(0.095, 0.06, 0.1, 12), farbe, 0, 0.45, 0);
+      b.teil(quader(0.035, 0.14, 0.035), fuss, 0, 0.57, 0);
+      b.teil(quader(0.1, 0.035, 0.035), fuss, 0, 0.59, 0);
+    }
+  }, s);
+}
+
+/** E284: Schachhaus – Haus mit einem Turm in Form der Turm-Figur, davor Gartenschach, Springer als Wetterfahne */
+const schachhaus: Bauer = (b, _g, rnd) => {
+  grundstueck(b, 'rasen');
+  const wf = '#efe6d2';
+  const dach = '#33343c';
+  const hell = '#f4efe4';
+  const dunkel = '#2b2b30';
+  const rauch: THREE.Vector3[] = [];
+  // Klubhaus hinten links
+  b.mit(-0.55, 0, -0.95, 0, () => {
+    wand(b, 2.4, 1.35, 1.6, wf, { sockel: '#6b6258', gesims: dunkel });
+    tuer(b, 0.55, 0.8, 0, dunkel, { w: 0.42, h: 0.85 });
+    fenster(b, -0.45, BODEN + 0.78, 0.8, 0, { w: 0.7, h: 0.55, sprossen: true, rahmen: dunkel, licht: true, vorhang: F.hell });
+    for (const sx of [-1, 1]) fenster(b, sx * 1.2, BODEN + 0.78, 0, (sx * Math.PI) / 2, { w: 0.5, h: 0.5, rahmen: dunkel });
+    satteldach(b, 2.4, 1.6, 0.7, BODEN + 1.35, dach, { giebelFarbe: wf });
+    tafel(b, 'SCHACH', -0.1, BODEN + 1.17, 0.81, 0, 1.0, 0.2, { grund: dunkel, schrift: hell, rahmen: '#b08d57' });
+    // Schachbrett-Fries unter der Traufe
+    for (let i = 0; i < 16; i++) b.teil(quader(0.15, 0.08, 0.02), i % 2 ? dunkel : hell, -1.125 + i * 0.15, BODEN + 1.3, 0.81);
+    b.licht(-0.45, BODEN + 0.8, 1.05, 1.2);
+    const p = schornstein(b, -0.75, BODEN + 1.6, -0.35, 0.55, '#6b6258');
+    rauch.push(new THREE.Vector3(p.x - 0.55, p.y, p.z - 0.95));
+    regenrinne(b, 2.6, BODEN + 1.33, 0.97, 0.87, 0.81);
+  });
+  // Turm hinten rechts: geformt wie die Turm-Figur (Fuß, Schaft, Kragen, Zinnen), Fenster schauen nach vorn
+  b.mit(1.45, BODEN, -1.15, 0, () => {
+    b.teil(zylinder(0.68, 0.74, 0.18, 16), '#6b6258', 0, 0.09, 0);
+    b.teil(zylinder(0.6, 0.66, 0.12, 16), hell, 0, 0.24, 0);
+    b.teil(zylinder(0.48, 0.56, 1.75, 16), hell, 0, 1.17, 0);
+    for (const y of [0.55, 1.15, 1.75]) b.teil(zylinder(0.53, 0.53, 0.05, 16), '#d8cdb6', 0, y, 0, { keinSchatten: true });
+    b.teil(zylinder(0.66, 0.5, 0.26, 16), hell, 0, 2.17, 0);
+    b.teil(zylinder(0.6, 0.6, 0.06, 16), dach, 0, 2.31, 0, { name: 'dach' });
+    for (let k = 0; k < 8; k++) {
+      const a = (k * 2 * Math.PI) / 8;
+      b.teil(quader(0.26, 0.24, 0.16), hell, Math.cos(a) * 0.56, 2.42, Math.sin(a) * 0.56, { ry: -a });
+      b.teil(quader(0.27, 0.03, 0.17), dach, Math.cos(a) * 0.56, 2.555, Math.sin(a) * 0.56, { ry: -a, name: 'dach2' });
+    }
+    for (const y of [0.85, 1.5]) fenster(b, 0, y, 0.53, 0, { w: 0.3, h: 0.42, rahmen: dunkel, licht: y > 1 });
+    fenster(b, 0.53, 1.2, 0, Math.PI / 2, { w: 0.26, h: 0.38, rahmen: dunkel });
+    b.licht(0, 1.5, 0.75, 1.0);
+    // Wetterfahne: ein Springer, der sich im Wind dreht
+    b.teil(zylinder(0.015, 0.02, 0.5, 6), dunkel, 0, 2.55, 0);
+    drehend(b, 0, 2.78, 0, (u) => {
+      schachfigur(u, 'springer', 0, 0, 0, '#c9a227', 0.7);
+      u.teil(quader(0.4, 0.015, 0.015), '#c9a227', 0, 0.04, 0);
+    }, { achse: 'y', tempo: 0.35 });
+  });
+  // Gartenschach vorne links: 8 × 8 Platten, große Figuren aus einer typischen Stellung
+  const feld = 0.2;
+  const bx = -0.75;
+  const bz = 1.1;
+  b.teil(kasten(feld * 8 + 0.12, 0.04, feld * 8 + 0.12, 0.02), '#8a7a62', bx, BODEN + 0.02, bz);
+  for (let i = 0; i < 8; i++)
+    for (let j = 0; j < 8; j++) b.teil(quader(feld - 0.012, 0.02, feld - 0.012), (i + j) % 2 ? '#6e5a44' : '#f1e6cf', bx - 0.7 + i * feld, BODEN + 0.045, bz - 0.7 + j * feld, { keinSchatten: true });
+  const auf = (i: number, j: number) => [bx - 0.7 + i * feld, BODEN + 0.055, bz - 0.7 + j * feld] as const;
+  const weiss = '#f6f1e6';
+  const schwarz = '#2a2a2e';
+  const stellung: [Parameters<typeof schachfigur>[1], number, number, string][] = [
+    ['koenig', 6, 7, weiss], ['turm', 5, 7, weiss], ['bauer', 5, 6, weiss], ['bauer', 6, 6, weiss], ['bauer', 7, 5, weiss], ['springer', 2, 5, weiss], ['dame', 3, 4, weiss],
+    ['koenig', 6, 0, schwarz], ['turm', 0, 0, schwarz], ['bauer', 0, 1, schwarz], ['bauer', 5, 1, schwarz], ['bauer', 6, 1, schwarz], ['laeufer', 4, 2, schwarz], ['springer', 5, 2, schwarz],
+  ];
+  for (const [art, i, j, f] of stellung) {
+    const [x, y, z] = auf(i, j);
+    schachfigur(b, art, x, y, z, f, 0.62, f === schwarz ? Math.PI : 0);
+  }
+  // ein geschlagener Bauer liegt neben dem Brett, ein Schiedsrichter-Bauer wippt ungeduldig
+  b.teil(zylinder(0.035, 0.06, 0.1, 8), schwarz, bx - 1.0, BODEN + 0.05, bz + 0.5, { rz: Math.PI / 2 });
+  wippend(b, bx + 1.02, BODEN, bz - 0.55, (u) => schachfigur(u, 'bauer', 0, 0, 0, weiss, 0.75), { hub: 0.04, tempo: 1.6, schaukel: 0.08 });
+  // Zuschauerbank und Uhr-Tischchen rechts neben dem Brett
+  parkbank(b, 1.35, 0.55, -Math.PI / 2);
+  b.mit(1.05, BODEN, 1.45, 0, () => {
+    b.teil(zylinder(0.04, 0.06, 0.36, 8), dunkel, 0, 0.18, 0);
+    b.teil(zylinder(0.22, 0.22, 0.04, 12), '#8a5a32', 0, 0.38, 0);
+    // Schachuhr: zwei Zifferblätter, der Knopf wippt
+    b.teil(quader(0.2, 0.09, 0.08), '#8a5a32', 0, 0.45, 0);
+    for (const sx of [-1, 1]) b.teil(zylinder(0.032, 0.032, 0.01, 10), hell, sx * 0.05, 0.46, 0.042, { rx: Math.PI / 2 });
+    pulsierend(b, 0.05, 0.5, 0, (u) => u.teil(zylinder(0.012, 0.012, 0.03, 6), '#d2352a', 0, 0.015, 0), { von: 0.6, bis: 1, tempo: 2, nurY: true });
+  });
+  katze(b, 0.3, BODEN + 0.04, 0.4, -0.8, '#3a3a40');
+  laterne(b, 2.0, 1.95);
+  busch(b, -2.0, -0.05, 0.7, rnd);
+  busch(b, 0.6, -1.95, 0.6, rnd);
+  kuebel(b, 0.45, -0.05, 'kugel', 0.9);
+  return { rauch, hoehe: BODEN + 3.2 };
+};
+
 /** E270: die klassischen Gebäude – stil/klassisch.ts verpackt sie unverändert */
 export const BAUER: Record<string, Bauer> = {
   rathaus,
@@ -2255,6 +2387,7 @@ export const BAUER: Record<string, Bauer> = {
   codehaus,
   atelier,
   hafen,
+  schachhaus,
 };
 
 export const KLASSIK_HAUS: Bauer = (b, g, rnd) => haus(b, g, rnd);

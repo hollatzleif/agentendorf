@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { DekoArt } from '@dorf/shared';
 import { Bausatz, giebel, halbkugel, ikosaeder, kasten, kegel, kugel, quader, scheibe, torus, zylinder } from '../bausatz';
-import { BODEN, FELD, PLATZ } from '../modelle';
+import { BODEN, FELD, PLATZ, schachfigur } from '../modelle';
 import { jahreszeit, type Jahreszeit } from '../jahreszeit';
 import type { Bauer, DekoBauer, DorfStil, GebaeudeArt, Kostuem, WaldSorte } from './typ';
 import { drehend, dunkler, fachwerk, fahrzeugAus, fass, fenster, flamme, grundplatte, heller, kiste, kleintier, kreisend, pendelnd, pendler, pulsierend, rad, satteldach, schild, tier, turmUhr, umlandAus, wehend, wippend } from './teile';
@@ -1491,6 +1491,77 @@ const hafen: Bauer = (b) => {
   return { rauch: [V(hx - 0.3, B + 2.0, hzz - 0.3)], hoehe: 3.2 };
 };
 
+/** E284 – Schachhaus = Pilzhaus der Brettspieler: karierte Bänder am Stiel, davor ein Wiesenschach mit Holzfiguren, ein Riesen-König und ein Riesen-Springer aus Holz, der verzauberte Springer hüpft */
+const schachhaus: Bauer = (b) => {
+  platz(b);
+  const hx = -1.05;
+  const hz = -1.0;
+  const kappe = M.rot;
+  // Pilzhaus
+  b.teil(zylinder(0.95, 1.0, 0.18, 12), M.stein, hx, B + 0.09, hz);
+  b.teil(zylinder(0.7, 0.9, 1.35, 12), M.creme, hx, B + 0.68, hz);
+  // kariertes Band um den Stiel (Schachbrett, zwei Reihen)
+  for (let i = 0; i < 16; i++)
+    for (let j = 0; j < 2; j++) {
+      const a = (i / 16) * TAU;
+      const r = 0.765 - j * 0.02;
+      b.teil(quader(0.28, 0.13, 0.02), (i + j) % 2 ? M.dunkel : M.creme, hx + Math.sin(a) * r, B + 1.12 - j * 0.13, hz + Math.cos(a) * r, { ry: a, keinSchatten: true });
+    }
+  b.teil(zylinder(1.38, 0.74, 0.2, 14), M.putz, hx, B + 1.42, hz);
+  b.teil(halbkugel(1.42, 16), kappe, hx, B + 1.5, hz, { sy: 0.72, name: 'dach' });
+  for (let i = 0; i < 9; i++) {
+    const a = 0.4 + i * 2.35;
+    const e = 0.3 + (i % 3) * 0.34;
+    b.teil(kugel(0.15 - (i % 3) * 0.025, 7, 5), M.creme, hx + Math.sin(a) * Math.cos(e) * 1.4, B + 1.5 + Math.sin(e) * 1.4 * 0.72, hz + Math.cos(a) * Math.cos(e) * 1.4, { sy: 0.6 });
+  }
+  rundtuer(b, hx + 0.32, hz + 0.86, 0.35, M.blau, { r: 0.34, rahmen: M.rinde });
+  fensterl(b, hx + Math.sin(-0.55) * 0.82, B + 0.62, hz + Math.cos(-0.55) * 0.82, -0.55, { rund: true, w: 0.28, rahmen: M.rinde });
+  fenster(b, hx + Math.sin(1.4) * 0.8, B + 0.65, hz + Math.cos(1.4) * 0.8, 1.4, { rund: true, w: 0.26, rahmen: M.rinde });
+  haengeschild(b, 'SCHACH', hx + 0.3, B + 1.25, hz + 1.55, { w: 0.7, grund: M.creme, schrift: M.dunkel });
+  const schlot = kamin(b, hx - 0.55, B + 2.2, hz - 0.35, 0.6, -0.12);
+  // Wiesenschach: 8 × 8 Felder aus Holz und Moos, geschnitzte Figuren
+  const feld = 0.2;
+  const bx = 0.05;
+  const bz = 1.0;
+  b.teil(kasten(feld * 8 + 0.14, 0.04, feld * 8 + 0.14, 0.02), M.rinde, bx, B + 0.02, bz);
+  for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) b.teil(quader(feld - 0.014, 0.02, feld - 0.014), (i + j) % 2 ? M.rindeDunkel : M.creme, bx - 0.7 + i * feld, B + 0.045, bz - 0.7 + j * feld, { keinSchatten: true });
+  const auf = (i: number, j: number) => [bx - 0.7 + i * feld, B + 0.055, bz - 0.7 + j * feld] as const;
+  const hell = M.holzHell;
+  const dunkel = M.rindeDunkel;
+  const stellung: [Parameters<typeof schachfigur>[1], number, number, string][] = [
+    ['koenig', 6, 7, hell], ['turm', 5, 7, hell], ['bauer', 5, 6, hell], ['bauer', 6, 6, hell], ['dame', 3, 5, hell], ['laeufer', 2, 6, hell],
+    ['koenig', 2, 0, dunkel], ['turm', 3, 0, dunkel], ['bauer', 1, 1, dunkel], ['bauer', 2, 1, dunkel], ['springer', 5, 2, dunkel], ['laeufer', 6, 3, dunkel],
+  ];
+  for (const [art, i, j, f] of stellung) {
+    const [x, y, z] = auf(i, j);
+    schachfigur(b, art, x, y, z, f, 0.66, f === dunkel ? Math.PI : 0);
+  }
+  // der verzauberte Springer hüpft auf seinem Feld
+  const [sx, sy, sz] = auf(4, 4);
+  wippend(b, sx, sy, sz, (u) => {
+    schachfigur(u, 'springer', 0, 0.03, 0, hell, 0.72, -0.4);
+  }, { hub: 0.07, tempo: 2.6, schaukel: 0.12 });
+  gluehwuermchen(b, sx, sy + 0.5, sz, 0.3, 4);
+  // Riesen-König aus Holz mit goldener Krone, auf ihm sitzt die Eule
+  const kx = 1.6;
+  const kz = -0.85;
+  b.teil(zylinder(0.42, 0.48, 0.12, 10), M.stein, kx, B + 0.06, kz);
+  schachfigur(b, 'koenig', kx, B + 0.12, kz, M.holzHell, 3.0, 0.4);
+  for (let k = 0; k < 6; k++) b.teil(kegel(0.05, 0.12, 4), M.gold, kx + Math.cos((k * TAU) / 6) * 0.25, B + 0.12 + 1.42, kz + Math.sin((k * TAU) / 6) * 0.25, { metall: true });
+  eule(b, kx + 0.02, B + 0.12 + 1.83, kz + 0.02, 0.6, 0.9);
+  ranke(b, kx - 0.1, B + 0.12, kz + 0.25, 0.6, 0.3);
+  // Riesen-Springer aus dunklem Holz, im Gras
+  schachfigur(b, 'springer', 1.9, B, 0.75, M.rinde, 2.0, -Math.PI / 2 - 0.4);
+  // Laterne, Pilze, Blumen, Falter
+  laterne(b, -2.05, B, 0.55, { h: 1.2 });
+  pilz(b, -1.95, B, 1.65, 1.2, M.violett);
+  pilz(b, -1.65, B, 1.85, 0.7, M.orange);
+  pilz(b, 0.35, B, -0.2, 0.9, kappe);
+  falter(b, 1.3, B + 0.9, 0.3, 0.45, M.rosa);
+  blumen(b, B, [[-2.0, -0.1], [-1.4, 0.4], [2.1, 1.75], [1.2, 1.8], [0.55, -0.7], [2.1, 0.1]], [M.rosa, M.gold, M.creme, M.violett], 1.2);
+  return { rauch: [schlot], hoehe: B + 2.95 };
+};
+
 // ---- Häuser (auch als Häuschen der Deko) ----------------------------------------------------------------
 
 interface HausErg {
@@ -1714,7 +1785,7 @@ const baustelle: Bauer = (b) => {
   return { rauch: [], hoehe: 3.2 };
 };
 
-const gebaeude: Record<GebaeudeArt, Bauer> = { rathaus, uni, bibliothek, post, marktplatz, corpshaus, bank, boerse, einkaufsladen, kirchturm, codehaus, atelier, hafen, haus, baustelle };
+const gebaeude: Record<GebaeudeArt, Bauer> = { rathaus, uni, bibliothek, post, marktplatz, corpshaus, bank, boerse, einkaufsladen, kirchturm, codehaus, atelier, hafen, schachhaus, haus, baustelle };
 
 // ---- Deko -----------------------------------------------------------------------------------------------
 

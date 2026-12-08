@@ -1711,6 +1711,97 @@ const hafen: Bauer = (b, _g, rnd) => {
   return { rauch: [V(-0.3, 1.8, -1.0)], hoehe: 3.1 };
 };
 
+/** E284: Kristall-Schachfigur (Fuß auf y = 0, Höhe ≈ 0,55·s): kantige Prismen, Spitzen und Facetten */
+function kristallFigur(b: Bausatz, art: 'bauer' | 'turm' | 'springer' | 'laeufer' | 'dame' | 'koenig', x: number, y: number, z: number, farbe: string, s = 1, ry = 0, leucht = false) {
+  const o = { flach: true, ...(leucht ? { leuchten: farbe } : { glanz: true }) };
+  const fuss = dunkler(farbe, 0.18);
+  b.mit(x, y, z, ry, () => {
+    b.teil(zylinder(0.12, 0.15, 0.06, 6), fuss, 0, 0.03, 0, { flach: true, glanz: true });
+    if (art === 'bauer') {
+      b.teil(zylinder(0.045, 0.09, 0.18, 6), farbe, 0, 0.15, 0, o);
+      b.teil(ikosaeder(0.075, 0), farbe, 0, 0.3, 0, o);
+      return;
+    }
+    if (art === 'turm') {
+      b.teil(zylinder(0.085, 0.105, 0.28, 6), farbe, 0, 0.2, 0, o);
+      b.teil(zylinder(0.12, 0.09, 0.07, 6), farbe, 0, 0.37, 0, o);
+      for (let k = 0; k < 6; k++) b.teil(kegel(0.03, 0.1, 4), farbe, Math.cos((k * TAU) / 6) * 0.09, 0.45, Math.sin((k * TAU) / 6) * 0.09, o);
+      return;
+    }
+    if (art === 'springer') {
+      b.teil(zylinder(0.07, 0.1, 0.12, 6), farbe, 0, 0.12, 0, o);
+      b.teil(kasten(0.1, 0.24, 0.13, 0.01), farbe, 0, 0.29, -0.01, { ...o, rx: -0.25 });
+      b.teil(kegel(0.07, 0.24, 4), farbe, 0, 0.4, 0.08, { ...o, rx: 1.25 });
+      for (const sx of [-1, 1]) b.teil(kegel(0.025, 0.1, 4), farbe, sx * 0.03, 0.48, -0.04, o);
+      b.teil(kegel(0.03, 0.18, 4), fuss, 0, 0.36, -0.09, { flach: true, glanz: true, rx: -0.5 });
+      return;
+    }
+    const h = art === 'laeufer' ? 0.26 : 0.32;
+    b.teil(zylinder(0.05, 0.1, h, 6), farbe, 0, 0.06 + h / 2, 0, o);
+    if (art === 'laeufer') {
+      b.teil(kegel(0.07, 0.12, 6), farbe, 0, 0.38, 0, { ...o, rx: Math.PI });
+      b.teil(kegel(0.07, 0.18, 6), farbe, 0, 0.53, 0, o);
+    } else if (art === 'dame') {
+      b.teil(zylinder(0.1, 0.06, 0.08, 6), farbe, 0, 0.42, 0, o);
+      for (let k = 0; k < 6; k++) b.teil(kegel(0.025, 0.09, 4), farbe, Math.cos((k * TAU) / 6) * 0.085, 0.5, Math.sin((k * TAU) / 6) * 0.085, o);
+      b.teil(ikosaeder(0.04, 0), farbe, 0, 0.5, 0, o);
+    } else {
+      b.teil(zylinder(0.095, 0.06, 0.09, 6), farbe, 0, 0.42, 0, o);
+      b.teil(kasten(0.04, 0.16, 0.04, 0.005), farbe, 0, 0.54, 0, o);
+      b.teil(kasten(0.12, 0.04, 0.04, 0.005), farbe, 0, 0.56, 0, o);
+    }
+  }, s);
+}
+
+/** E284: Schachhaus = Kristallwelt: Biom-Kuppel mit Brett-Band, Gartenbrett aus Kristallplatten mit Kristall-Figuren, Turm-Kristall, schwebender Springer */
+const schachhaus: Bauer = (b, _g, rnd) => {
+  const bi = BIOM.kristall;
+  const mx = -0.75;
+  const mz = -0.9;
+  const r = 1.1;
+  welt(b, bi, rnd, { weg: mz + r + 0.5, wegX: mx, flecken: 5 });
+  const top = habitat(b, { x: mx, z: mz, r, h: 1.05, kuppel: bi.kuppel, band: F.lila, fensterN: 2, von: -1.0, bis: 1.0, rippen: 2 });
+  // Brett-Band hell/dunkel rund um die Wand
+  for (let reihe = 0; reihe < 2; reihe++)
+    for (let i = 0; i < 22; i++) {
+      const a = (i / 22) * TAU;
+      b.teil(quader(0.29, 0.12, 0.03), (i + reihe) % 2 ? F.dunkel : F.huelle, mx + Math.sin(a) * (r + 0.025), BODEN + 0.48 + reihe * 0.125, mz + Math.cos(a) * (r + 0.025), { ry: a, keinSchatten: true });
+    }
+  for (const a of [-2.0, 2.0]) fenster(b, mx + Math.sin(a) * r * 1.005, BODEN + 0.78, mz + Math.cos(a) * r * 1.005, a, { w: 0.4, h: 0.32, rahmen: F.stahl });
+  schleuse(b, mx, mz + r - 0.06, 0, { farbe: F.lila, licht: bi.leucht });
+  anzeige(b, 'SCHACH', mx, BODEN + 1.72, mz + r - 0.02, 0, 0.8, 0.2, '#d9c6ff');
+  antenne(b, mx + 0.35, top - 0.12, mz - 0.2, 0.7, { schuessel: false, licht: bi.leucht });
+  const rauch = luefter(b, mx - 0.5, top - 0.35, mz - 0.4, 0.3);
+  // Brett aus Kristallplatten vorn rechts
+  const feld = 0.17;
+  const bx = 0.95;
+  const bz = 0.9;
+  b.teil(kasten(feld * 8 + 0.16, 0.06, feld * 8 + 0.16, 0.02), bi.gestein, bx, BODEN + 0.03, bz);
+  for (let i = 0; i < 8; i++)
+    for (let j = 0; j < 8; j++) b.teil(quader(feld - 0.014, 0.024, feld - 0.014), (i + j) % 2 ? bi.gestein : F.creme, bx - 0.595 + i * feld, BODEN + 0.07, bz - 0.595 + j * feld, { keinSchatten: true, glanz: true });
+  const hell = bi.pflanze2;
+  const dunkel = bi.pflanze;
+  const stellung: [Parameters<typeof kristallFigur>[1], number, number, string][] = [
+    ['koenig', 6, 7, hell], ['turm', 5, 7, hell], ['bauer', 6, 6, hell], ['bauer', 7, 5, hell], ['springer', 2, 5, hell], ['dame', 3, 4, hell],
+    ['koenig', 6, 0, dunkel], ['turm', 0, 0, dunkel], ['bauer', 5, 1, dunkel], ['bauer', 6, 1, dunkel], ['laeufer', 4, 2, dunkel], ['springer', 5, 2, dunkel],
+  ];
+  for (const [art, i, j, f] of stellung) kristallFigur(b, art, bx - 0.595 + i * feld, BODEN + 0.082, bz - 0.595 + j * feld, f, 0.55, f === dunkel ? Math.PI : 0);
+  // Turm-Kristall hinten rechts: wächst als große Turm-Figur aus dem Gestein
+  brocken(b, 1.5, -1.35, 1.1, rnd, bi.gestein, bi.boden2);
+  kristallFigur(b, 'turm', 1.5, BODEN + 0.12, -1.35, bi.pflanze, 3.2, 0.3, true);
+  kristalle(b, 1.95, -0.55, 0.7, rnd, [bi.pflanze2, bi.pflanze], { n: 3 });
+  // schwebender Kristall-Springer über einem Sockel vorn links
+  b.teil(zylinder(0.3, 0.36, 0.2, 6), bi.gestein, -1.55, BODEN + 0.1, 1.3, { flach: true });
+  b.teil(zylinder(0.22, 0.22, 0.02, 6), bi.leucht, -1.55, BODEN + 0.21, 1.3, { leuchten: bi.leucht, keinSchatten: true });
+  b.licht(-1.55, BODEN + 0.8, 1.3, 1.8);
+  wippend(b, -1.55, BODEN + 0.32, 1.3, (u) => kristallFigur(u, 'springer', 0, 0, 0, bi.pflanze2, 2.0, 0, true), { hub: 0.07, tempo: 1.0, dreh: 0.4 });
+  kristalle(b, -2.0, -1.9, 0.8, rnd, [bi.pflanze, bi.pflanze2]);
+  kristalle(b, 0.35, -1.95, 0.6, rnd, [bi.pflanze2, bi.pflanze], { n: 3 });
+  poller(b, mx + 0.5, 1.35, bi.leucht);
+  poller(b, mx - 0.5, 1.35, bi.leucht);
+  return { rauch: [rauch], hoehe: Math.max(top + 0.8, BODEN + 2.0) };
+};
+
 // ---- Wohnhabitate: jedes weitere Gebäude ist eine von sieben kleinen Welten ------------------------------
 
 type HausErg = { rauch: THREE.Vector3; hoehe: number };
@@ -1998,7 +2089,7 @@ const baustelle: Bauer = (b, _g, rnd) => {
   return { rauch: [], hoehe: 3.0 };
 };
 
-const gebaeude: Record<GebaeudeArt, Bauer> = { rathaus, uni, bibliothek, post, marktplatz, corpshaus, bank, boerse, einkaufsladen, kirchturm, codehaus, atelier, hafen, haus, baustelle };
+const gebaeude: Record<GebaeudeArt, Bauer> = { rathaus, uni, bibliothek, post, marktplatz, corpshaus, bank, boerse, einkaufsladen, kirchturm, codehaus, atelier, hafen, schachhaus, haus, baustelle };
 
 // ---- Deko -----------------------------------------------------------------------------------------------
 

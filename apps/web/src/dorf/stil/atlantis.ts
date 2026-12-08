@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { DekoArt } from '@dorf/shared';
 import { Bausatz, giebel, glas, halbkugel, ikosaeder, kasten, kegel, kugel, quader, scheibe, torus, zylinder } from '../bausatz';
-import { BODEN, FELD, PLATZ } from '../modelle';
+import { BODEN, FELD, PLATZ, schachfigur } from '../modelle';
 import type { Bauer, DekoBauer, DorfStil, Fahrzeug, GebaeudeArt, Kostuem, WaldSorte } from './typ';
 import { beweglich, drehend, dunkler, fahrzeugAus, fenster, grundplatte, heller, kiste, kreisend, pendelnd, pendler, pulsierend, ringsum, schild, tuer, turmUhr, umlandAus, wehend, wippend } from './teile';
 
@@ -1683,6 +1683,89 @@ const hafen: Bauer = (b) => {
   return { rauch: [V(-0.1, uy + 1.5, uz)], hoehe: 3.3 };
 };
 
+/** E284: Schachhaus = Muschel-Halle: aufgestellte Jakobsmuschel als Fassade, davor ein Mosaik-Brett mit Figuren aus Koralle und Perlmutt, ein Seepferd-Springer dreht sich auf der Kuppel */
+const schachhaus: Bauer = (b) => {
+  platz(b, F.sand);
+  const hx = -0.3;
+  const hz = -1.3;
+  // Halle: Rotunde mit flacher Muschelkuppel
+  b.teil(zylinder(1.0, 1.06, 1.25, 16), F.marmor, hx, BODEN + 0.625, hz);
+  b.teil(zylinder(1.12, 1.12, 0.12, 16), F.marmorAlt, hx, BODEN + 0.06, hz);
+  for (const a of [-2.0, 2.0]) fenster(b, hx + Math.sin(a) * 1.03, BODEN + 0.7, hz + Math.cos(a) * 1.03, a, { w: 0.4, h: 0.6, bogen: true, rahmen: F.gold, bank: true });
+  const ky = BODEN + 1.25;
+  muschelkuppel(b, hx, ky, hz, 1.05, F.tuerkis, { sy: 0.55, n: 12 });
+  // Seepferd als Springer dreht sich über dem Knauf
+  drehend(b, hx, ky + 0.68, hz, (u) => {
+    u.teil(zylinder(0.09, 0.12, 0.06, 10), F.gold, 0, 0.03, 0, { metall: true });
+    u.mit(0, 0.06, 0, 0, () => seepferd(u, F.koralleGelb, 0.9, F.koralle));
+  }, { achse: 'y', tempo: 0.45 });
+  const schlotPunkt = schlot(b, hx + 0.55, ky + 0.25, hz - 0.45, 0.4);
+  // Fassade: aufgestellte Jakobsmuschel – Fächer aus Keilen, Rippen und Perlenrand, Scharnier unten
+  const fz = hz + 1.02;
+  const L = 1.95;
+  const n = 11;
+  const spanne = 1.2;
+  const da = (2 * spanne) / n;
+  const keil = 2 * L * Math.sin(da / 2);
+  const tief = L * Math.cos(da / 2);
+  for (let i = 0; i < n; i++) {
+    const a = -spanne + (i + 0.5) * da;
+    b.teil(giebel(keil + 0.01, tief, 0.08), i % 2 ? F.muschel : F.muschelRosa, hx - Math.sin(a) * tief, BODEN + 0.05 + Math.cos(a) * tief, fz, { rz: a + Math.PI, name: i % 2 ? 'dach2' : 'dach' });
+  }
+  for (let i = 0; i <= n; i++) {
+    const a = -spanne + i * da;
+    b.teil(zylinder(0.035, 0.02, L, 6), F.muschelRosa, hx - (Math.sin(a) * L) / 2, BODEN + 0.05 + (Math.cos(a) * L) / 2, fz + 0.05, { rz: a });
+    b.teil(kugel(0.06, 8, 6), F.perlmutt, hx - Math.sin(a) * L, BODEN + 0.05 + Math.cos(a) * L, fz + 0.03, { glanz: true });
+  }
+  for (const s of [-1, 1]) b.teil(giebel(0.4, 0.3, 0.1), F.muschelRosa, hx + s * 0.22, BODEN + 0.05, fz + 0.02, { rz: s * 0.4 });
+  // Schachbrett-Band quer über die Muschel
+  for (let i = 0; i < 14; i++) for (let r = 0; r < 2; r++) b.teil(quader(0.11, 0.1, 0.012), (i + r) % 2 ? F.tief : F.perlmutt, hx - 0.715 + i * 0.11, BODEN + 1.32 - r * 0.1, fz + 0.06, { keinSchatten: true });
+  tuer(b, hx, fz + 0.04, 0, F.lila, { w: 0.48, h: 0.86, rahmen: F.gold, bogen: true, beschlag: F.gold, stufe: F.marmorAlt });
+  for (const s of [-1, 1]) fenster(b, hx + s * 0.78, BODEN + 0.72, fz + 0.07, 0, { w: 0.34, rund: true, rahmen: F.gold });
+  schild(b, 'SCHACH', hx, BODEN + 1.57, fz + 0.08, 0, 0.7, 0.16, SCHILD);
+  weg(b, fz + 0.3, hx, 0.6);
+  // Mosaik-Brett im Hof, darauf Figuren aus Koralle (rot) und Perlmutt (hell)
+  const feld = 0.19;
+  const bx = 0.95;
+  const bz = 1.15;
+  b.teil(kasten(feld * 8 + 0.14, 0.04, feld * 8 + 0.14, 0.02), F.gold, bx, BODEN + 0.02, bz);
+  for (let i = 0; i < 8; i++)
+    for (let j = 0; j < 8; j++) b.teil(quader(feld - 0.012, 0.02, feld - 0.012), (i + j) % 2 ? F.tuerkisDunkel : F.marmor, bx - 3.5 * feld + i * feld, BODEN + 0.045, bz - 3.5 * feld + j * feld, { keinSchatten: true });
+  const auf = (i: number, j: number) => [bx - 3.5 * feld + i * feld, BODEN + 0.055, bz - 3.5 * feld + j * feld] as const;
+  const hell = F.perlmutt;
+  const rot = F.koralle;
+  for (const [art, i, j, f] of [
+    ['koenig', 6, 7, hell], ['turm', 5, 7, hell], ['bauer', 5, 6, hell], ['bauer', 6, 6, hell], ['springer', 2, 5, hell], ['dame', 3, 4, hell],
+    ['koenig', 1, 0, rot], ['turm', 2, 0, rot], ['bauer', 0, 1, rot], ['bauer', 1, 1, rot], ['laeufer', 4, 2, rot], ['springer', 5, 2, rot],
+  ] as const) {
+    const [x, y, z] = auf(i, j);
+    schachfigur(b, art, x, y, z, f, 0.55, f === rot ? Math.PI : 0);
+  }
+  // große Korallen-Figuren: Turm links vorn, König rechts hinten – mit Polypen besetzt
+  const polypen = (x: number, z: number, h: number, r: number, k: number) => {
+    for (let i = 0; i < k; i++) {
+      const a = i * 2.4;
+      b.teil(kugel(0.028, 5, 4), F.koralleGelb, x + Math.cos(a) * r, BODEN + 0.12 + ((i * 0.37) % 1) * h, z + Math.sin(a) * r, { keinSchatten: true });
+    }
+  };
+  schachfigur(b, 'turm', -1.75, BODEN, 1.35, F.koralle, 2.3);
+  polypen(-1.75, 1.35, 0.85, 0.2, 10);
+  koralle(b, -1.95, BODEN + 1.08, 1.3, 0.45, F.korallePink, 0.5);
+  schachfigur(b, 'koenig', 1.85, BODEN, -0.75, F.korallePink, 2.1);
+  polypen(1.85, -0.75, 0.85, 0.19, 9);
+  // Perlmuschel als Schachuhr: die Perle atmet
+  perlmuschel(b, 2.05, BODEN, 1.05, 0.7, { puls: true, licht: 1.2, ry: -0.6 });
+  quallenlaterne(b, 0.4, BODEN, 0.1, { h: 1.15, ry: 0, farbe: F.qualle });
+  qualle(b, 1.1, BODEN + 2.3, -0.4, 1.1, F.lila);
+  seegras(b, -2.1, BODEN, -0.2, { h: 0.6 });
+  seegras(b, 1.95, BODEN, -1.9, { h: 0.8 });
+  anemone(b, -1.2, BODEN, 2.0, 0.7, F.lila);
+  seestern(b, 0.0, BODEN, 2.05, 1, F.koralleGelb, 0.4);
+  muschel(b, -1.1, BODEN, 0.55, 0.9, F.muschelRosa, 0.3);
+  kreisend(b, hx, ky + 1.3, hz, 1.1, schwarm(F.koralleGelb, 0.85, F.tuerkis), { tempo: 0.55 });
+  return { rauch: [schlotPunkt], hoehe: BODEN + 2.4 };
+};
+
 const HAUS_DACH = [F.tuerkis, F.lila, F.korallePink, F.koralleGelb, F.perlmutt, F.patina];
 const HAUS_WAND = [F.marmor, F.muschel, F.sandHell, F.perlmutt];
 const waehle = <T>(liste: readonly T[], rnd: () => number): T => liste[Math.floor(rnd() * liste.length) % liste.length]!;
@@ -1871,7 +1954,7 @@ const baustelle: Bauer = (b) => {
   return { rauch: [], hoehe: 2.9 };
 };
 
-const gebaeude: Record<GebaeudeArt, Bauer> = { rathaus, uni, bibliothek, post, marktplatz, corpshaus, bank, boerse, einkaufsladen, kirchturm, codehaus, atelier, hafen, haus, baustelle };
+const gebaeude: Record<GebaeudeArt, Bauer> = { rathaus, uni, bibliothek, post, marktplatz, corpshaus, bank, boerse, einkaufsladen, kirchturm, codehaus, atelier, hafen, schachhaus, haus, baustelle };
 
 // ---- Deko -----------------------------------------------------------------------------------------------
 

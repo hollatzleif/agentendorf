@@ -1181,6 +1181,11 @@ export class DorfSzene {
     return { id: stil().id, aufrufe: r.calls, dreiecke: r.triangles, fahrzeuge: this.autos?.gruppe.children.length ?? 0, umland: !!this.umland, glas: glasMeshes, leben, bewohner: this.figuren.bewohnerZahl() };
   }
 
+  /** E284 (Tests): welches Modell je Gebäude gebaut ist (Schlüssel = Art|Name) */
+  modellArten(): Record<string, string> {
+    return Object.fromEntries([...this.gebaeude].map(([id, e]) => [id, e.schluessel.split('|')[0]!]));
+  }
+
   /** für Tests: wie hell es gerade ist */
   helligkeit() {
     return this.tag;

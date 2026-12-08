@@ -17,6 +17,7 @@ interface StilTest {
   treffer(e: { clientX: number; clientY: number }): { art: string; id?: string } | null;
   blickAuf(x: number, z: number, abstand?: number): void;
   blickWinkel(x: number, z: number, abstand: number, kipp: number, dreh: number): void;
+  modellArten(): Record<string, string>;
   stilStand(): { id: string; aufrufe: number; dreiecke: number; fahrzeuge: number; umland: boolean; glas: number; leben: number; bewohner: number };
 }
 const d = (page: Page) => page.evaluate(() => (window as unknown as { __dorf: StilTest }).__dorf.stilStand());
@@ -66,6 +67,8 @@ for (const id of DORF_STILE) {
     const zeiger = await page.evaluate(() => (window as unknown as { __dorf: StilTest }).__dorf.uhrzeiger('Kirchturm'));
     expect(zeiger?.stunde).toHaveLength(4);
     expect(zeiger?.minute).toHaveLength(4);
+    // E284: das Schachhaus hat sein eigenes Modell (nicht das allgemeine Haus)
+    expect((await page.evaluate(() => (window as unknown as { __dorf: StilTest }).__dorf.modellArten())).Schachhaus).toBe('schachhaus');
     // Figuren stehen da
     await expect.poll(() => page.evaluate(() => (window as unknown as { __dorf: StilTest }).__dorf.figurenAnzahl())).toBe(2);
     // jedes Gebäude ist anklickbar (steil von oben – sonst verdeckt ein hohes Nachbarhaus die Mitte)

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { DekoArt } from '@dorf/shared';
 import { Bausatz, canvasTextur, glas, halbkugel, ikosaeder, kasten, kegel, kugel, quader, scheibe, torus, zylinder, type TeilOpt } from '../bausatz';
-import { BODEN, FELD, PLATZ } from '../modelle';
+import { BODEN, FELD, PLATZ, schachfigur } from '../modelle';
 import { laubFarben, nadelFarben, type Jahreszeit } from '../jahreszeit';
 import type { Bauer, DekoBauer, DorfStil, Fahrzeug, GebaeudeArt, Kostuem, Umland, UmlandKontext } from './typ';
 import { beweglich, drehend, fenster, kleintier, kreisend, kuppel, pendelnd, pendler, pulsierend, pyramide, satteldach, turmUhr, umlandAus, wehend, wippend } from './teile';
@@ -1393,6 +1393,98 @@ const hafen: Bauer = (b) => {
   return { rauch: [rauch], hoehe: 3.3 };
 };
 
+/** E284: Schachhaus = Schach-Würfel: Fassade mit leuchtendem 8×8-Brett, Holo-König über dem Dach, Bodenbrett mit Figuren, Chrom-Springer */
+const schachhaus: Bauer = (b) => {
+  platz(b, { ecken: N.cyan });
+  const ax = -0.7;
+  const az = -1.0;
+  const w = 2.2;
+  const h = 2.1;
+  const d = 1.9;
+  const vz = az + d / 2;
+  pfad(b, vz + 0.3, -0.2, 0.6, N.cyan);
+  block(b, w, h, d, { x: ax, z: az, farbe: N.nacht, sockel: N.stahl, kante: N.cyan, band: N.magenta });
+  tuerN(b, -0.2, vz, 0, { w: 0.54, farbe: N.cyan });
+  for (const y of [0.55, 1.2]) fband(b, ax - 0.55, BODEN + y, vz, 0, 0.8, 0.34, N.stahl);
+  neonTafel(b, 'SCHACH', -0.2, BODEN + 1.32, vz + 0.02, 0, 0.9, 0.2, N.cyan);
+  // Brett-Fries über der Tür
+  for (let i = 0; i < 14; i++) {
+    const x = ax - w / 2 + 0.18 + i * 0.142;
+    if (i % 2) neon(b, quader(0.13, 0.13, 0.02), N.weiss, x, BODEN + 1.82, vz + 0.012);
+    else b.teil(quader(0.13, 0.13, 0.02), N.kante, x, BODEN + 1.82, vz + 0.012, { keinSchatten: true });
+  }
+  // rechte Seite: das ganze 8 × 8-Brett als Leuchtfassade
+  b.mit(ax + w / 2 + 0.006, BODEN + 0.25, az, PI / 2, () => {
+    b.teil(kasten(1.72, 1.72, 0.03, 0.01), N.kante, 0, 0.86, 0);
+    for (let i = 0; i < 8; i++)
+      for (let j = 0; j < 8; j++) {
+        const x = -0.7 + i * 0.2;
+        const y = 0.16 + j * 0.2;
+        if ((i + j) % 2) neon(b, quader(0.18, 0.18, 0.02), N.cyan, x, y, 0.02);
+        else b.teil(quader(0.18, 0.18, 0.02), N.stahl, x, y, 0.02, { keinSchatten: true });
+      }
+  });
+  fband(b, ax - w / 2, BODEN + 1.0, az, -PI / 2, 1.2, 0.4, N.stahl);
+  flachdach(b, w, d, BODEN + h, ax, az);
+  const top = BODEN + h + 0.14;
+  const rauch = schlot(b, ax - 0.75, top, az - 0.6, 0.3);
+  // Holo-König über dem Dach: dreht sich langsam und schwebt
+  holoSockel(b, ax + 0.2, top, az, 0.34, N.magenta);
+  b.licht(ax + 0.2, top + 0.8, az, 2.4);
+  wippend(b, ax + 0.2, top + 0.14, az, (u) => {
+    holo(u, zylinder(0.28, 0.32, 0.1, 14), N.magenta, 0, 0.05, 0);
+    holo(u, zylinder(0.22, 0.24, 0.06, 14), N.magenta, 0, 0.13, 0);
+    holo(u, zylinder(0.11, 0.21, 0.62, 14), N.magenta, 0, 0.47, 0);
+    holo(u, zylinder(0.19, 0.19, 0.05, 14), N.magenta, 0, 0.8, 0);
+    holo(u, zylinder(0.21, 0.13, 0.22, 14), N.magenta, 0, 0.94, 0);
+    neon(u, torus(0.2, 0.018), N.weiss, 0, 1.05, 0, { rx: PI / 2 });
+    neon(u, quader(0.07, 0.3, 0.07), N.weiss, 0, 1.22, 0);
+    neon(u, quader(0.22, 0.07, 0.07), N.weiss, 0, 1.26, 0);
+  }, { hub: 0.06, tempo: 1.0, dreh: 0.5 });
+  // Bodenbrett vorn rechts mit Leuchtrahmen und Figuren
+  const feld = 0.17;
+  const bx = 0.9;
+  const bz = 0.95;
+  b.teil(kasten(feld * 8 + 0.12, 0.05, feld * 8 + 0.12, 0.02), N.kante, bx, BODEN + 0.025, bz);
+  ring(b, feld * 8 + 0.12, feld * 8 + 0.12, BODEN + 0.04, N.cyan, bx, bz, 0.03);
+  for (let i = 0; i < 8; i++)
+    for (let j = 0; j < 8; j++) b.teil(quader(feld - 0.012, 0.02, feld - 0.012), (i + j) % 2 ? N.stahl : N.keramik, bx - 0.595 + i * feld, BODEN + 0.055, bz - 0.595 + j * feld, { keinSchatten: true });
+  const hell = N.keramik;
+  const dunkel = N.stahlHell;
+  const stellung: [Parameters<typeof schachfigur>[1], number, number, string][] = [
+    ['koenig', 6, 7, hell], ['turm', 5, 7, hell], ['bauer', 6, 6, hell], ['bauer', 7, 5, hell], ['springer', 2, 5, hell], ['dame', 3, 4, hell],
+    ['koenig', 6, 0, dunkel], ['turm', 0, 0, dunkel], ['bauer', 5, 1, dunkel], ['bauer', 6, 1, dunkel], ['laeufer', 4, 2, dunkel], ['springer', 5, 2, dunkel],
+  ];
+  for (const [art, i, j, f] of stellung) schachfigur(b, art, bx - 0.595 + i * feld, BODEN + 0.065, bz - 0.595 + j * feld, f, 0.55, f === dunkel ? PI : 0);
+  // Chrom-Springer auf Leuchtsockel vorn links
+  b.mit(-1.55, BODEN, 1.15, 0.5, () => {
+    b.teil(kasten(0.6, 0.32, 0.6, 0.03), N.stahl, 0, 0.16, 0);
+    ring(b, 0.6, 0.6, 0.3, N.magenta);
+    neon(b, quader(0.4, 0.02, 0.4), N.magenta, 0, 0.33, 0);
+  });
+  b.mit(-1.55, BODEN + 0.34, 1.15, 0.5, () => {
+    b.teil(zylinder(0.13, 0.15, 0.05, 12), N.chrom, 0, 0.025, 0, { metall: true });
+    b.teil(zylinder(0.07, 0.1, 0.12, 10), N.chrom, 0, 0.14, 0, { metall: true });
+    b.teil(quader(0.1, 0.24, 0.13), N.chrom, 0, 0.3, -0.01, { rx: -0.25, metall: true });
+    b.teil(quader(0.09, 0.09, 0.2), N.chrom, 0, 0.4, 0.05, { rx: 0.35, metall: true });
+    for (const sx of [-1, 1]) b.teil(kegel(0.02, 0.07, 4), N.chrom, sx * 0.03, 0.47, -0.04, { metall: true });
+    neon(b, quader(0.03, 0.16, 0.05), N.magenta, 0, 0.32, -0.09, { rx: -0.25 });
+    neon(b, kugel(0.018, 5, 4), N.cyan, 0.05, 0.43, 0.08);
+  }, 2.1);
+  // Tischchen mit Schachuhr, Bank für Zuschauer
+  b.mit(0.5, BODEN, 1.8, 0, () => {
+    chr(b, zylinder(0.03, 0.05, 0.34, 8), 0, 0.17, 0);
+    b.teil(zylinder(0.2, 0.2, 0.04, 12), N.keramik, 0, 0.36, 0);
+    b.teil(kasten(0.2, 0.09, 0.08, 0.01), N.kante, 0, 0.425, 0);
+    for (const s of [-1, 1]) neon(b, zylinder(0.03, 0.03, 0.01, 10), s < 0 ? N.cyan : N.magenta, s * 0.05, 0.43, 0.042, { rx: PI / 2 });
+    pulsierend(b, 0.05, 0.47, 0, (u) => neon(u, zylinder(0.014, 0.014, 0.03, 6), N.rot, 0, 0.015, 0), { von: 0.6, bis: 1, tempo: 2, nurY: true });
+  });
+  sitzbank(b, 1.98, BODEN, 0.95, -PI / 2, N.magenta, 0.9);
+  leuchte(b, 1.95, BODEN, -0.1, 1.1, N.magenta);
+  kuebelN(b, 0.75, BODEN, -0.25, 0.9, N.cyan);
+  return { rauch: [rauch], hoehe: top + 1.4 };
+};
+
 /** Jedes weitere Gebäude: Wohnturm, Kapselhaus, Loft, Rundturm oder Zwillingstürme (fest aus rnd), Leuchtfarben je Haus anders */
 const haus: Bauer = (b, g, rnd) => {
   const form = Math.floor(rnd() * 5) % 5;
@@ -1635,7 +1727,7 @@ const baustelle: Bauer = (b) => {
   return { rauch: [], hoehe: 4.4 };
 };
 
-const gebaeude: Record<GebaeudeArt, Bauer> = { rathaus, uni, bibliothek, post, marktplatz, corpshaus, bank, boerse, einkaufsladen, kirchturm, codehaus, atelier, hafen, haus, baustelle };
+const gebaeude: Record<GebaeudeArt, Bauer> = { rathaus, uni, bibliothek, post, marktplatz, corpshaus, bank, boerse, einkaufsladen, kirchturm, codehaus, atelier, hafen, schachhaus, haus, baustelle };
 
 // ---- Deko -----------------------------------------------------------------------------------------------
 
