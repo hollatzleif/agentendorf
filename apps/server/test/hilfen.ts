@@ -42,6 +42,7 @@ export async function testDorf(
     gmail?: GmailKlient;
     ki?: () => ModellKlient;
     moodleBrowser?: MoodleBrowserKlient;
+    renderer?: import('../src/agenten/renderer.js').RendererKlient;
     wetter?: () => Promise<unknown>;
     boerse?: BoerseKlient;
     boerseFx?: (waehrung: 'USD' | 'CHF') => Promise<{ datum: string; kurs: number }>;
@@ -71,6 +72,7 @@ export async function testDorf(
     gmail: opt.gmail,
     ki: opt.ki,
     moodleBrowser: opt.moodleBrowser,
+    renderer: opt.renderer,
     wetter: opt.wetter,
     boerse: opt.boerse,
     saxoHolen: opt.saxoHolen,

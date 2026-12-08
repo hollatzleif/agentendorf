@@ -13,6 +13,7 @@
 // Grenzen: nur Regel-Bots (LLM-Antworten lassen sich nicht wiederholen), der Muster-Rat ist aus (die Modelle sind auf denselben
 // Daten trainiert), Kurse/Ticks nur so dicht wie aufgezeichnet – die Abdeckung steht im Ergebnis.
 import type { KryptoBacktest, KryptoBacktestAbdeckung, KryptoEinstellung } from '@dorf/shared';
+import { Worker } from 'node:worker_threads';
 import type Database from 'better-sqlite3';
 import { TestUhr } from '../uhr.js';
 import { uhrzeitIn } from '../zeit.js';
@@ -97,11 +98,22 @@ function median(l: number[]) {
 /** ab so langer Stille (kein Kurs, kein Tick) prüft der Backtest, ob die Aufzeichnung eines gehaltenen Tokens zu Ende ist */
 const STILLE_MS = 2 * 60_000;
 
+/** E276: Zeitgrenze eines Backtests im Worker */
+export const BACKTEST_ZEIT_MS = 20 * 60_000;
+
 export class Backtests {
   private jobs = new Map<string, KryptoBacktest>();
   private laeuft = false;
 
-  constructor(private o: { db: KDB; jetzt?: () => number; schrittMs?: number }) {}
+  constructor(
+    private o: {
+      db: KDB;
+      jetzt?: () => number;
+      schrittMs?: number;
+      /** E276: im eigenen Thread rechnen (Kryptowerk im Container; Tests mit execArgv für tsx) */
+      worker?: { datei: string | URL; dbPfad: string; speicherMb?: number; zeitMs?: number; execArgv?: string[] };
+    },
+  ) {}
 
   liste(): KryptoBacktest[] {
     return [...this.jobs.values()].sort((a, b) => b.erstellt.localeCompare(a.erstellt)).slice(0, 10).map((j) => ({ ...j, ...(j.ergebnis ? { ergebnis: { ...j.ergebnis, trades: j.ergebnis.trades.slice(0, 50) } } : {}) }));
@@ -155,175 +167,16 @@ export class Backtests {
     while (this.hole(id).status === 'laeuft') await new Promise((r) => setImmediate(r));
     return this.hole(id);
   }
-
   private async lauf(job: KryptoBacktest, e: KryptoEinstellung, von: number, bis: number, lernenFuer?: string) {
-    const q = this.o.db;
-    // spätestens alle ~25 ms Rechenzeit an das Kryptowerk zurückgeben (Takt, HTTP-Anfragen des Dorfs, Echtzeit-Kurse)
-    let letzteAbgabe = Date.now();
-    const abgeben = async () => {
-      await new Promise((r) => setImmediate(r));
-      letzteAbgabe = Date.now();
-    };
-    const vorlauf = e.filter.maxAlterSek * 1000;
-    const ab = von - vorlauf;
-    const zaehle = (sql: string, ...p: number[]) => (q.prepare(sql).get(...p) as { n: number }).n;
-    job.daten = {
-      tokens: zaehle('SELECT COUNT(*) AS n FROM tokens WHERE erstellt BETWEEN ? AND ?', von, bis),
-      kurse: zaehle('SELECT COUNT(*) AS n FROM kurse WHERE zeit BETWEEN ? AND ?', von, bis),
-      rug: zaehle('SELECT COUNT(*) AS n FROM rug_verlauf WHERE zeit BETWEEN ? AND ?', von, bis),
-    };
-    await abgeben();
-
-    // Aufzeichnung zeitlich vorwärts (Tokens in Stunden-Scheiben – tokens hat keinen Zeit-Index; Kurse/Ticks in 2-min-Scheiben)
-    const tokensBis = leser<TokenZeile>(q.prepare('SELECT mint, symbol, name, erstellt AS zeit, creator, dev_token, start_sol, start_marktwert_sol FROM tokens WHERE erstellt > ? AND erstellt <= ? ORDER BY erstellt'), ab - 1, bis, 3_600_000);
-    const kurseBis = leser<KursZeile>(q.prepare('SELECT mint, zeit, preis_sol, marktwert_usd, vol_m5, kaeufe_m5, verkaeufe_m5, dex, pool_sol, pool_token, aenderung_m5, aenderung_h1 FROM kurse WHERE zeit > ? AND zeit <= ? ORDER BY zeit'), ab - 1, bis, 120_000);
-    const ticksBis = leser<TickZeile>(q.prepare('SELECT mint, zeit, preis, echt_sol FROM strom_ticks WHERE zeit > ? AND zeit <= ? ORDER BY zeit'), ab - 1, bis, 120_000);
-    const rugs = (q.prepare('SELECT mint, zeit, json FROM rug_verlauf WHERE zeit BETWEEN ? AND ? ORDER BY zeit').all(ab, bis) as { mint: string; zeit: number; json: string }[]).map((r) => ({ mint: r.mint, zeit: r.zeit, bericht: JSON.parse(r.json) as RugBericht }));
-    let ri = 0;
-    const rugOffen = new Map<string, RugBericht>();
-    await abgeben();
-
-    const uhr = new TestUhr(ab);
-    // Kurse seit dem letzten Abruf (neuester je Token) – das Werk bekommt sie beim nächsten kurseHolen mit IHREM Zeitstempel
-    let neueKurse = new Map<string, Schnappschuss>();
-    const dex = {
-      async paare() {
-        const s = [...neueKurse.values()];
-        neueKurse = new Map();
-        return { schnappschuesse: s, solUsd: null };
-      },
-    } as unknown as DexScreener;
-    // RugCheck-Berichte kommen nicht über die Warteschlange, sondern zu ihrer Zeit (rugSetzen)
-    const rug = {
-      bereit: () => false,
-      async bericht() {
-        throw new Error('Backtest: Berichte kommen aus der Aufzeichnung');
-      },
-    } as unknown as RugCheck;
-    const strom = { setzen() {}, stop() {} } as unknown as KurveStrom;
-    const wdb = kryptoDb(':memory:');
-    // Muster-Rat aus: kein MusterDienst (die Modelle sind auf denselben Aufzeichnungen trainiert – das wäre geschönt)
-    const werk = new Kryptowerk({ db: wdb, uhr, dex, rug, strom, zufall: zufallAus(von), datenDb: q, aufzeichnen: false });
-    const bot = werk.anlegen(e);
-    // Abdeckung
-    const imZeitraum = new Set<string>();
-    const mitKurs = new Set<string>();
-    const mitRug = new Set<string>();
-    const mitStrom = new Set<string>();
-    const letzteDaten = new Map<string, number>();
-    const abstaende: number[] = [];
-    let stichprobe = 0;
-    let kurseGesamt = 0;
-    let kurseOhneM5 = 0;
-    const ende = new Map<string, number>();
-    const endeVon = (mint: string) => {
-      let z = ende.get(mint);
-      if (z == null) {
-        const k = (q.prepare('SELECT MAX(zeit) AS z FROM kurse WHERE mint = ? AND zeit <= ?').get(mint, bis) as { z: number | null }).z ?? 0;
-        const t = (q.prepare('SELECT MAX(zeit) AS z FROM strom_ticks WHERE mint = ? AND zeit <= ?').get(mint, bis) as { z: number | null }).z ?? 0;
-        z = Math.max(k, t);
-        ende.set(mint, z);
-      }
-      return z;
-    };
-    let datenende = 0;
-    const offenSt = wdb.prepare('SELECT DISTINCT mint FROM positionen WHERE offen = 1');
-
-    const schritt = this.o.schrittMs ?? 2000;
-    // im Takt des Kryptowerks bleiben: Kurse tragen die Zeit des Takts, in dem sie geholt wurden
-    const erster = (q.prepare('SELECT MIN(zeit) AS z FROM kurse WHERE zeit >= ?').get(von) as { z: number | null }).z ?? von;
-    const start = von + (((erster - von) % schritt) + schritt) % schritt;
-    let n = 0;
-    for (let t = start; t <= bis; t += schritt) {
-      // 1. neue Tokens (PumpPortal)
-      for (const x of tokensBis(t)) {
-        werk.neuerToken({ mint: x.mint, txType: 'create', name: x.name, symbol: x.symbol, initialBuy: x.dev_token ?? undefined, traderPublicKey: x.creator ?? undefined, solAmount: x.start_sol ?? undefined, marketCapSol: x.start_marktwert_sol ?? undefined } as never, x.zeit);
-        imZeitraum.add(x.mint);
-      }
-      // 2. Echtzeit-Ticks zu ihrer Zeit (Uhr läuft mit – Ausstiege gehaltener Tokens passieren in kurveTick)
-      for (const k of ticksBis(t)) {
-        if (k.zeit > uhr.jetzt()) uhr.vor(k.zeit - uhr.jetzt());
-        const vSol = Math.sqrt(K * k.preis);
-        werk.kurveTick(k.mint, { preisSol: k.preis, vSol, vToken: K / vSol, echtSol: k.echt_sol, komplett: false }, k.zeit);
-        mitStrom.add(k.mint);
-        letzteDaten.set(k.mint, Math.max(letzteDaten.get(k.mint) ?? 0, k.zeit));
-      }
-      uhr.vor(t - uhr.jetzt());
-      // 3. RugCheck-Berichte, die das Kryptowerk bis jetzt hatte
-      while (ri < rugs.length && rugs[ri]!.zeit <= t) {
-        const r = rugs[ri++]!;
-        rugOffen.set(r.mint, r.bericht);
-        mitRug.add(r.mint);
-      }
-      for (const [m, r] of rugOffen) if (werk.rugSetzen(m, r)) rugOffen.delete(m);
-      // 4. Kurse bis jetzt (mit ihrem Zeitstempel)
-      for (const k of kurseBis(t)) {
-        neueKurse.set(k.mint, { mint: k.mint, zeit: k.zeit, symbol: '', name: '', dex: k.dex, preisSol: k.preis_sol, preisUsd: null, marktwertUsd: k.marktwert_usd, volumenUsdM5: k.vol_m5 ?? 0, kaeufeM5: k.kaeufe_m5 ?? 0, verkaeufeM5: k.verkaeufe_m5 ?? 0, aenderungM5: k.aenderung_m5, aenderungH1: k.aenderung_h1, poolSol: k.pool_sol, poolToken: k.pool_token });
-        mitKurs.add(k.mint);
-        const vorher = letzteDaten.get(k.mint);
-        if (vorher != null && k.zeit > vorher) {
-          const d = (k.zeit - vorher) / 1000;
-          // Stichprobe (Reservoir) der Abstände für den Median
-          if (abstaende.length < 20_000) abstaende.push(d);
-          else if (++stichprobe % 7 === 0) abstaende[stichprobe % 20_000] = d;
-        }
-        letzteDaten.set(k.mint, Math.max(vorher ?? 0, k.zeit));
-        kurseGesamt++;
-        if (k.aenderung_m5 == null) kurseOhneM5++;
-      }
-      // 5. derselbe Takt wie im Paper
-      await werk.takt();
-      // 6. Datenende: gehaltener Token ohne Kurs/Tick seit 2 min, und die Aufzeichnung hat auch später nichts mehr
-      if (++n % 15 === 0) {
-        for (const { mint } of offenSt.all() as { mint: string }[]) {
-          const zuletzt = letzteDaten.get(mint) ?? 0;
-          if (t - zuletzt <= STILLE_MS || endeVon(mint) > t) continue;
-          datenende += werk.datenEnde(mint, `Datenende (Backtest): keine Kurse mehr seit ${uhrzeitIn(zuletzt)}`);
-        }
-      }
-      if (n % 20 === 0 && Date.now() - letzteAbgabe > 25) {
-        job.fortschritt = Math.round(((t - von) / (bis - von)) * 100);
-        await abgeben();
-      }
-    }
-    const b = werk.bot(bot.id);
-    const p = werk.protokoll(bot.id, { anzahl: 500 });
-    // alle Entscheidungen zählen (das Protokoll liefert nur die letzten 500)
-    const anzahl = Object.fromEntries((wdb.prepare('SELECT aktion, COUNT(*) AS n FROM entscheidungen WHERE bot_id = ? GROUP BY aktion').all(bot.id) as { aktion: string; n: number }[]).map((x) => [x.aktion, x.n]));
-    const kaufMints = (wdb.prepare("SELECT mint FROM trades WHERE bot_id = ? AND art = 'kauf'").all(bot.id) as { mint: string }[]).map((x) => x.mint);
-    const verfallen = (wdb.prepare("SELECT COUNT(*) AS n FROM entscheidungen WHERE bot_id = ? AND grund LIKE 'Kauf verfallen%'").get(bot.id) as { n: number }).n;
-    const nur = (s: Set<string>) => [...s].filter((m) => imZeitraum.has(m)).length;
-    const musterAus = (e.regeln.musterGewicht ?? 0) > 0;
-    const abdeckung: KryptoBacktestAbdeckung = {
-      tokens: imZeitraum.size,
-      mitKurs: nur(mitKurs),
-      mitRug: nur(mitRug),
-      mitStrom: nur(mitStrom),
-      kursAbstandSek: median(abstaende),
-      ohneAenderungProzent: kurseGesamt ? Math.round((kurseOhneM5 / kurseGesamt) * 100) : 0,
-      kaeufeMitStrom: kaufMints.filter((m) => mitStrom.has(m)).length,
-      datenende,
-      kaeufeVerfallen: verfallen,
-      musterAus,
-    };
-    const hinweise: string[] = [];
-    if (musterAus) hinweise.push('Muster-Rat im Backtest aus – die Modelle sind auf denselben Daten trainiert (musterGewicht und Alarm wirken nur im Paper).');
-    if (abdeckung.ohneAenderungProzent >= 50) hinweise.push(`${abdeckung.ohneAenderungProzent} % der Kurse ohne Kursänderung 5 min (Aufzeichnung von vor E237) – Sniper-Punkte dort zu niedrig.`);
-    if (!abdeckung.mitStrom) hinweise.push('Keine Echtzeit-Ticks im Zeitraum – Ausstiege nur im Takt der Kurse, kein Notausstieg.');
-    if (datenende) hinweise.push(`${datenende} Position(en) zum letzten Kurs geschlossen, weil die Aufzeichnung des Tokens endete.`);
-    job.ergebnis = {
-      kennzahlen: b.kennzahlen,
-      kurve: b.kurve,
-      trades: p.trades,
-      entscheidungen: { buy: anzahl.buy ?? 0, hold: anzahl.hold ?? 0, block: anzahl.block ?? 0 },
-      abdeckung,
-      hinweise,
-      // E252: Lernstand des Lern-Bots nach dem Backtest
-      ...(e.art === 'bandit' ? { bandit: werk.werftTafel(bot.id, e).bandit } : {}),
-    };
-    // E252: Vortraining – Lernstand in den echten Bot übernehmen (ersetzt seinen bisherigen)
-    if (lernenFuer && e.art === 'bandit') {
-      const zeilen = wdb.prepare('SELECT arm, n, summe, summe_q FROM bandit_arme WHERE bot_id = ?').all(bot.id) as { arm: string; n: number; summe: number; summe_q: number }[];
+    const r = this.o.worker ? await this.imWorker(job, e, von, bis) : await backtestRechnen(this.o.db, e, von, bis, { schrittMs: this.o.schrittMs, fortschritt: (p, d) => {
+      job.fortschritt = p;
+      if (d) job.daten = d;
+    } });
+    job.daten = r.daten;
+    job.ergebnis = r.ergebnis;
+    // E252: Vortraining – Lernstand in den echten Bot übernehmen (ersetzt seinen bisherigen); schreibt nur der Hauptprozess
+    if (lernenFuer && e.art === 'bandit' && r.bandit) {
+      const zeilen = r.bandit;
       this.o.db.transaction(() => {
         this.o.db.prepare('DELETE FROM bandit_arme WHERE bot_id = ?').run(lernenFuer);
         const ein = this.o.db.prepare('INSERT INTO bandit_arme (bot_id, arm, n, summe, summe_q, ziehungen, letzte) VALUES (?, ?, ?, ?, ?, 0, NULL)');
@@ -333,7 +186,235 @@ export class Backtests {
     }
     job.fortschritt = 100;
     job.status = 'fertig';
-    werk.beenden();
-    wdb.close();
   }
+
+  /**
+   * E276: Rechnung in einem eigenen Thread (worker_threads) mit eigenem Speicherdeckel – Kryptowerk-API und Paper-Handel
+   * laufen weiter, auch wenn ein 72-h-Backtest Millionen Kurse liest. Stirbt der Worker (Speicher, Fehler, Zeitgrenze),
+   * endet nur der Backtest mit „fehler“.
+   */
+  private imWorker(job: KryptoBacktest, e: KryptoEinstellung, von: number, bis: number): Promise<BacktestRechnung> {
+    const w = this.o.worker!;
+    return new Promise((fertig, fehler) => {
+      const worker = new Worker(w.datei, {
+        workerData: { dbPfad: w.dbPfad, e, von, bis, schrittMs: this.o.schrittMs },
+        resourceLimits: { maxOldGenerationSizeMb: w.speicherMb ?? 384 },
+        execArgv: w.execArgv,
+      });
+      let erledigt = false;
+      const ende = (f: () => void) => {
+        if (erledigt) return;
+        erledigt = true;
+        clearTimeout(uhr);
+        f();
+      };
+      const uhr = setTimeout(() => {
+        void worker.terminate();
+        ende(() => fehler(new Error(`Backtest nach ${Math.round((w.zeitMs ?? BACKTEST_ZEIT_MS) / 60_000)} min abgebrochen – kürzeren Zeitraum wählen.`)));
+      }, w.zeitMs ?? BACKTEST_ZEIT_MS);
+      uhr.unref?.();
+      worker.on('message', (m: { art: 'fortschritt'; prozent: number; daten?: KryptoBacktest['daten'] } | { art: 'fertig'; r: BacktestRechnung } | { art: 'fehler'; meldung: string }) => {
+        if (m.art === 'fortschritt') {
+          job.fortschritt = m.prozent;
+          if (m.daten) job.daten = m.daten;
+        } else if (m.art === 'fertig') ende(() => fertig(m.r));
+        else ende(() => fehler(new Error(m.meldung)));
+      });
+      worker.on('error', (err: Error) => {
+        const speicher = /ERR_WORKER_OUT_OF_MEMORY|heap|memory/i.test(`${(err as NodeJS.ErrnoException).code ?? ''} ${err.message}`);
+        ende(() => fehler(new Error(speicher ? `Backtest brauchte mehr als ${w.speicherMb ?? 384} MB – kürzeren Zeitraum wählen.` : `Backtest abgestürzt: ${err.message}`)));
+      });
+      worker.on('exit', (code) => ende(() => fehler(new Error(`Backtest-Worker beendet (Code ${code}).`))));
+    });
+  }
+}
+
+/** Ergebnis einer Rechnung (im Worker oder im selben Prozess) */
+export interface BacktestRechnung {
+  daten: KryptoBacktest['daten'];
+  ergebnis: NonNullable<KryptoBacktest['ergebnis']>;
+  /** E252: Lernstand des Lern-Bots (übernimmt der Hauptprozess, wenn vortrainiert wird) */
+  bandit?: { arm: string; n: number; summe: number; summe_q: number }[];
+}
+
+/**
+ * E276: die eigentliche Rechnung – liest NUR aus q (im Worker: eigene, schreibgeschützte Verbindung). Meldet den Fortschritt
+ * über fortschritt(); gibt spätestens alle ~25 ms Rechenzeit ab (nur wichtig, wenn sie im selben Prozess läuft).
+ */
+export async function backtestRechnen(
+  q: Database.Database,
+  e: KryptoEinstellung,
+  von: number,
+  bis: number,
+  o: { schrittMs?: number; fortschritt?: (prozent: number, daten?: KryptoBacktest['daten']) => void } = {},
+): Promise<BacktestRechnung> {
+  const job: { daten?: KryptoBacktest['daten']; fortschritt: number } = { fortschritt: 0 };
+  // spätestens alle ~25 ms Rechenzeit an das Kryptowerk zurückgeben (Takt, HTTP-Anfragen des Dorfs, Echtzeit-Kurse)
+  let letzteAbgabe = Date.now();
+  const abgeben = async () => {
+    await new Promise((r) => setImmediate(r));
+    letzteAbgabe = Date.now();
+  };
+  const vorlauf = e.filter.maxAlterSek * 1000;
+  const ab = von - vorlauf;
+  const zaehle = (sql: string, ...p: number[]) => (q.prepare(sql).get(...p) as { n: number }).n;
+  job.daten = {
+    tokens: zaehle('SELECT COUNT(*) AS n FROM tokens WHERE erstellt BETWEEN ? AND ?', von, bis),
+    kurse: zaehle('SELECT COUNT(*) AS n FROM kurse WHERE zeit BETWEEN ? AND ?', von, bis),
+    rug: zaehle('SELECT COUNT(*) AS n FROM rug_verlauf WHERE zeit BETWEEN ? AND ?', von, bis),
+  };
+  o.fortschritt?.(0, job.daten);
+  await abgeben();
+
+  // Aufzeichnung zeitlich vorwärts (Tokens in Stunden-Scheiben – tokens hat keinen Zeit-Index; Kurse/Ticks in 2-min-Scheiben)
+  const tokensBis = leser<TokenZeile>(q.prepare('SELECT mint, symbol, name, erstellt AS zeit, creator, dev_token, start_sol, start_marktwert_sol FROM tokens WHERE erstellt > ? AND erstellt <= ? ORDER BY erstellt'), ab - 1, bis, 3_600_000);
+  const kurseBis = leser<KursZeile>(q.prepare('SELECT mint, zeit, preis_sol, marktwert_usd, vol_m5, kaeufe_m5, verkaeufe_m5, dex, pool_sol, pool_token, aenderung_m5, aenderung_h1 FROM kurse WHERE zeit > ? AND zeit <= ? ORDER BY zeit'), ab - 1, bis, 120_000);
+  const ticksBis = leser<TickZeile>(q.prepare('SELECT mint, zeit, preis, echt_sol FROM strom_ticks WHERE zeit > ? AND zeit <= ? ORDER BY zeit'), ab - 1, bis, 120_000);
+  const rugs = (q.prepare('SELECT mint, zeit, json FROM rug_verlauf WHERE zeit BETWEEN ? AND ? ORDER BY zeit').all(ab, bis) as { mint: string; zeit: number; json: string }[]).map((r) => ({ mint: r.mint, zeit: r.zeit, bericht: JSON.parse(r.json) as RugBericht }));
+  let ri = 0;
+  const rugOffen = new Map<string, RugBericht>();
+  await abgeben();
+
+  const uhr = new TestUhr(ab);
+  // Kurse seit dem letzten Abruf (neuester je Token) – das Werk bekommt sie beim nächsten kurseHolen mit IHREM Zeitstempel
+  let neueKurse = new Map<string, Schnappschuss>();
+  const dex = {
+    async paare() {
+      const s = [...neueKurse.values()];
+      neueKurse = new Map();
+      return { schnappschuesse: s, solUsd: null };
+    },
+  } as unknown as DexScreener;
+  // RugCheck-Berichte kommen nicht über die Warteschlange, sondern zu ihrer Zeit (rugSetzen)
+  const rug = {
+    bereit: () => false,
+    async bericht() {
+      throw new Error('Backtest: Berichte kommen aus der Aufzeichnung');
+    },
+  } as unknown as RugCheck;
+  const strom = { setzen() {}, stop() {} } as unknown as KurveStrom;
+  const wdb = kryptoDb(':memory:');
+  // Muster-Rat aus: kein MusterDienst (die Modelle sind auf denselben Aufzeichnungen trainiert – das wäre geschönt)
+  const werk = new Kryptowerk({ db: wdb, uhr, dex, rug, strom, zufall: zufallAus(von), datenDb: q, aufzeichnen: false });
+  const bot = werk.anlegen(e);
+  // Abdeckung
+  const imZeitraum = new Set<string>();
+  const mitKurs = new Set<string>();
+  const mitRug = new Set<string>();
+  const mitStrom = new Set<string>();
+  const letzteDaten = new Map<string, number>();
+  const abstaende: number[] = [];
+  let stichprobe = 0;
+  let kurseGesamt = 0;
+  let kurseOhneM5 = 0;
+  const ende = new Map<string, number>();
+  const endeVon = (mint: string) => {
+    let z = ende.get(mint);
+    if (z == null) {
+      const k = (q.prepare('SELECT MAX(zeit) AS z FROM kurse WHERE mint = ? AND zeit <= ?').get(mint, bis) as { z: number | null }).z ?? 0;
+      const t = (q.prepare('SELECT MAX(zeit) AS z FROM strom_ticks WHERE mint = ? AND zeit <= ?').get(mint, bis) as { z: number | null }).z ?? 0;
+      z = Math.max(k, t);
+      ende.set(mint, z);
+    }
+    return z;
+  };
+  let datenende = 0;
+  const offenSt = wdb.prepare('SELECT DISTINCT mint FROM positionen WHERE offen = 1');
+
+  const schritt = o.schrittMs ?? 2000;
+  // im Takt des Kryptowerks bleiben: Kurse tragen die Zeit des Takts, in dem sie geholt wurden
+  const erster = (q.prepare('SELECT MIN(zeit) AS z FROM kurse WHERE zeit >= ?').get(von) as { z: number | null }).z ?? von;
+  const start = von + (((erster - von) % schritt) + schritt) % schritt;
+  let n = 0;
+  for (let t = start; t <= bis; t += schritt) {
+    // 1. neue Tokens (PumpPortal)
+    for (const x of tokensBis(t)) {
+      werk.neuerToken({ mint: x.mint, txType: 'create', name: x.name, symbol: x.symbol, initialBuy: x.dev_token ?? undefined, traderPublicKey: x.creator ?? undefined, solAmount: x.start_sol ?? undefined, marketCapSol: x.start_marktwert_sol ?? undefined } as never, x.zeit);
+      imZeitraum.add(x.mint);
+    }
+    // 2. Echtzeit-Ticks zu ihrer Zeit (Uhr läuft mit – Ausstiege gehaltener Tokens passieren in kurveTick)
+    for (const k of ticksBis(t)) {
+      if (k.zeit > uhr.jetzt()) uhr.vor(k.zeit - uhr.jetzt());
+      const vSol = Math.sqrt(K * k.preis);
+      werk.kurveTick(k.mint, { preisSol: k.preis, vSol, vToken: K / vSol, echtSol: k.echt_sol, komplett: false }, k.zeit);
+      mitStrom.add(k.mint);
+      letzteDaten.set(k.mint, Math.max(letzteDaten.get(k.mint) ?? 0, k.zeit));
+    }
+    uhr.vor(t - uhr.jetzt());
+    // 3. RugCheck-Berichte, die das Kryptowerk bis jetzt hatte
+    while (ri < rugs.length && rugs[ri]!.zeit <= t) {
+      const r = rugs[ri++]!;
+      rugOffen.set(r.mint, r.bericht);
+      mitRug.add(r.mint);
+    }
+    for (const [m, r] of rugOffen) if (werk.rugSetzen(m, r)) rugOffen.delete(m);
+    // 4. Kurse bis jetzt (mit ihrem Zeitstempel)
+    for (const k of kurseBis(t)) {
+      neueKurse.set(k.mint, { mint: k.mint, zeit: k.zeit, symbol: '', name: '', dex: k.dex, preisSol: k.preis_sol, preisUsd: null, marktwertUsd: k.marktwert_usd, volumenUsdM5: k.vol_m5 ?? 0, kaeufeM5: k.kaeufe_m5 ?? 0, verkaeufeM5: k.verkaeufe_m5 ?? 0, aenderungM5: k.aenderung_m5, aenderungH1: k.aenderung_h1, poolSol: k.pool_sol, poolToken: k.pool_token });
+      mitKurs.add(k.mint);
+      const vorher = letzteDaten.get(k.mint);
+      if (vorher != null && k.zeit > vorher) {
+        const d = (k.zeit - vorher) / 1000;
+        // Stichprobe (Reservoir) der Abstände für den Median
+        if (abstaende.length < 20_000) abstaende.push(d);
+        else if (++stichprobe % 7 === 0) abstaende[stichprobe % 20_000] = d;
+      }
+      letzteDaten.set(k.mint, Math.max(vorher ?? 0, k.zeit));
+      kurseGesamt++;
+      if (k.aenderung_m5 == null) kurseOhneM5++;
+    }
+    // 5. derselbe Takt wie im Paper
+    await werk.takt();
+    // 6. Datenende: gehaltener Token ohne Kurs/Tick seit 2 min, und die Aufzeichnung hat auch später nichts mehr
+    if (++n % 15 === 0) {
+      for (const { mint } of offenSt.all() as { mint: string }[]) {
+        const zuletzt = letzteDaten.get(mint) ?? 0;
+        if (t - zuletzt <= STILLE_MS || endeVon(mint) > t) continue;
+        datenende += werk.datenEnde(mint, `Datenende (Backtest): keine Kurse mehr seit ${uhrzeitIn(zuletzt)}`);
+      }
+    }
+    if (n % 20 === 0 && Date.now() - letzteAbgabe > 25) {
+      o.fortschritt?.(Math.round(((t - von) / (bis - von)) * 100));
+      await abgeben();
+    }
+  }
+  const b = werk.bot(bot.id);
+  const p = werk.protokoll(bot.id, { anzahl: 500 });
+  // alle Entscheidungen zählen (das Protokoll liefert nur die letzten 500)
+  const anzahl = Object.fromEntries((wdb.prepare('SELECT aktion, COUNT(*) AS n FROM entscheidungen WHERE bot_id = ? GROUP BY aktion').all(bot.id) as { aktion: string; n: number }[]).map((x) => [x.aktion, x.n]));
+  const kaufMints = (wdb.prepare("SELECT mint FROM trades WHERE bot_id = ? AND art = 'kauf'").all(bot.id) as { mint: string }[]).map((x) => x.mint);
+  const verfallen = (wdb.prepare("SELECT COUNT(*) AS n FROM entscheidungen WHERE bot_id = ? AND grund LIKE 'Kauf verfallen%'").get(bot.id) as { n: number }).n;
+  const nur = (s: Set<string>) => [...s].filter((m) => imZeitraum.has(m)).length;
+  const musterAus = (e.regeln.musterGewicht ?? 0) > 0;
+  const abdeckung: KryptoBacktestAbdeckung = {
+    tokens: imZeitraum.size,
+    mitKurs: nur(mitKurs),
+    mitRug: nur(mitRug),
+    mitStrom: nur(mitStrom),
+    kursAbstandSek: median(abstaende),
+    ohneAenderungProzent: kurseGesamt ? Math.round((kurseOhneM5 / kurseGesamt) * 100) : 0,
+    kaeufeMitStrom: kaufMints.filter((m) => mitStrom.has(m)).length,
+    datenende,
+    kaeufeVerfallen: verfallen,
+    musterAus,
+  };
+  const hinweise: string[] = [];
+  if (musterAus) hinweise.push('Muster-Rat im Backtest aus – die Modelle sind auf denselben Daten trainiert (musterGewicht und Alarm wirken nur im Paper).');
+  if (abdeckung.ohneAenderungProzent >= 50) hinweise.push(`${abdeckung.ohneAenderungProzent} % der Kurse ohne Kursänderung 5 min (Aufzeichnung von vor E237) – Sniper-Punkte dort zu niedrig.`);
+  if (!abdeckung.mitStrom) hinweise.push('Keine Echtzeit-Ticks im Zeitraum – Ausstiege nur im Takt der Kurse, kein Notausstieg.');
+  if (datenende) hinweise.push(`${datenende} Position(en) zum letzten Kurs geschlossen, weil die Aufzeichnung des Tokens endete.`);
+  const ergebnis: BacktestRechnung['ergebnis'] = {
+    kennzahlen: b.kennzahlen,
+    kurve: b.kurve,
+    trades: p.trades,
+    entscheidungen: { buy: anzahl.buy ?? 0, hold: anzahl.hold ?? 0, block: anzahl.block ?? 0 },
+    abdeckung,
+    hinweise,
+    // E252: Lernstand des Lern-Bots nach dem Backtest
+    ...(e.art === 'bandit' ? { bandit: werk.werftTafel(bot.id, e).bandit } : {}),
+  };
+  const bandit = e.art === 'bandit' ? (wdb.prepare('SELECT arm, n, summe, summe_q FROM bandit_arme WHERE bot_id = ?').all(bot.id) as { arm: string; n: number; summe: number; summe_q: number }[]) : undefined;
+  werk.beenden();
+  wdb.close();
+  return { daten: job.daten, ergebnis, bandit };
 }

@@ -2,19 +2,20 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import { BrowserFehler, MoodleBrowser } from './browser.js';
+import { RenderFehler, Renderer } from './rendern.js';
 
 /**
  * Runner des Moodle-Browsers: HTTP-Schnittstelle NUR für das Dorf (Geheimnis im Kopf „Authorization: Bearer …“).
  * Zugangsdaten (MOODLE_BENUTZER/MOODLE_PASSWORT) kennt nur dieser Container; sie verlassen ihn nie.
  */
-export function runnerStarten(o: { port: number; geheimnis: string; browser: MoodleBrowser; host?: string }) {
+export function runnerStarten(o: { port: number; geheimnis: string; browser?: MoodleBrowser; renderer?: Renderer; host?: string }) {
   const erwartet = Buffer.from(`Bearer ${o.geheimnis}`);
   const server = http.createServer((req, res) => {
     const senden = (status: number, daten: unknown) => {
       res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify(daten));
     };
-    if (req.method === 'GET' && req.url === '/gesundheit') return senden(200, { ok: true, zugang: o.browser.hatZugang() });
+    if (req.method === 'GET' && req.url === '/gesundheit') return senden(200, { ok: true, zugang: o.browser?.hatZugang() ?? false, modus: o.renderer ? 'rendern' : 'moodle' });
     const auth = Buffer.from(req.headers.authorization ?? '');
     if (auth.length !== erwartet.length || !crypto.timingSafeEqual(auth, erwartet)) return senden(401, { ok: false, fehler: 'Nicht erlaubt.' });
     if (req.method !== 'POST') return senden(405, { ok: false, fehler: 'Nur POST.' });
@@ -35,8 +36,29 @@ export function runnerStarten(o: { port: number; geheimnis: string; browser: Moo
         }
         const sitzung = String(k.sitzung ?? '').slice(0, 100);
         const nr = Number(k.nr);
-        const b = o.browser;
         try {
+          // E275: allgemeiner Renderer (eigener Container, kein Moodle) – nur diese beiden Wege
+          if (o.renderer) {
+            if (req.url === '/rendern') {
+              const klicken = Array.isArray(k.klicken) ? k.klicken.map((x) => String(x).slice(0, 300)) : [];
+              return senden(200, {
+                ok: true,
+                ...(await o.renderer.rendern({
+                  url: String(k.url ?? ''),
+                  warten_auf: k.warten_auf ? String(k.warten_auf).slice(0, 300) : undefined,
+                  klicken,
+                  scrollen: k.scrollen === true,
+                })),
+              });
+            }
+            if (req.url === '/rendern/inhalt') {
+              const x = o.renderer.inhalt(String(k.abholung ?? ''), String(k.schluessel ?? ''));
+              return senden(200, { ok: true, typ: x.typ, daten: x.daten.toString('base64') });
+            }
+            return senden(404, { ok: false, fehler: 'Unbekannt.' });
+          }
+          const b = o.browser;
+          if (!b) return senden(404, { ok: false, fehler: 'Unbekannt.' });
           switch (req.url) {
             case '/oeffnen':
               return senden(200, { ok: true, ...(await b.oeffnen(sitzung, String(k.url ?? '/'))) });
@@ -61,7 +83,7 @@ export function runnerStarten(o: { port: number; geheimnis: string; browser: Moo
               return senden(404, { ok: false, fehler: 'Unbekannt.' });
           }
         } catch (e) {
-          const meldung = e instanceof BrowserFehler ? e.message : `Browserfehler: ${(e as Error).message.split('\n')[0]}`;
+          const meldung = e instanceof BrowserFehler || e instanceof RenderFehler ? e.message : `Browserfehler: ${(e as Error).message.split('\n')[0]}`;
           return senden(200, { ok: false, fehler: meldung });
         }
       })();
@@ -93,6 +115,20 @@ if (process.argv[1] && /runner\.(js|ts)$/.test(process.argv[1])) {
     }
   }
   const k: Record<string, string | undefined> = { ...process.env, ...ausDatei };
+  if (k.RENDER_MODUS === 'allgemein') {
+    // E275: Renderer-Container – keine Moodle-Daten, eigenes Geheimnis
+    const geheimnis = k.RENDER_GEHEIMNIS ?? '';
+    if (geheimnis.length < 32) {
+      console.error('RENDER_GEHEIMNIS fehlt oder ist zu kurz (mind. 32 Zeichen).');
+      process.exit(1);
+    }
+    const renderer = new Renderer({ log: (t) => console.log(t) });
+    runnerStarten({ port: Number(k.PORT ?? 4200), geheimnis, renderer });
+    console.log('Renderer bereit (nur öffentliche Adressen, nur lesen).');
+    const ende = () => void renderer.beenden().finally(() => process.exit(0));
+    process.on('SIGTERM', ende);
+    process.on('SIGINT', ende);
+  } else {
   const browser = new MoodleBrowser({
     moodleUrl: k.MOODLE_WEB_URL || 'https://moodle.jku.at',
     hosts: (k.BROWSER_HOSTS || 'jku.at').split(/[\s,]+/).filter(Boolean),
@@ -124,5 +160,6 @@ if (process.argv[1] && /runner\.(js|ts)$/.test(process.argv[1])) {
     const ende = () => void browser.beenden().finally(() => process.exit(0));
     process.on('SIGTERM', ende);
     process.on('SIGINT', ende);
+  }
   }
 }

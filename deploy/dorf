@@ -51,12 +51,13 @@ gesund_pruefen() { # dienst port pfad
 
 gesund_warten() {
   local eintrag dienst port pfad ok
-  for eintrag in dorf:3000:/api/gesundheit werkstatt:4000:/gesundheit rechenraum:4100:/gesundheit paketwerk:4100:/gesundheit browser:4200:/gesundheit coding:4000:/gesundheit; do
+  for eintrag in dorf:3000:/api/gesundheit werkstatt:4000:/gesundheit rechenraum:4100:/gesundheit paketwerk:4100:/gesundheit browser:4200:/gesundheit renderer:4200:/gesundheit coding:4000:/gesundheit; do
     IFS=: read -r dienst port pfad <<< "$eintrag"
     # ältere Versionen (vor Etappe 3) haben keinen Rechenraum, Versionen ohne Browser-Image keinen Browser
     [ "$dienst" != rechenraum ] || [ -f "$AKTUELL/RECHENRAUM_VERSION" ] || continue
     [ "$dienst" != paketwerk ] || { [ -f "$AKTUELL/RECHENRAUM_VERSION" ] && grep -q '^  paketwerk:' "$AKTUELL/deploy/compose.yml" 2>/dev/null; } || continue
     [ "$dienst" != browser ] || [ -f "$AKTUELL/BROWSER_VERSION" ] || continue
+    [ "$dienst" != renderer ] || { [ -f "$AKTUELL/BROWSER_VERSION" ] && grep -q '^  renderer:' "$AKTUELL/deploy/compose.yml" 2>/dev/null; } || continue
     [ "$dienst" != coding ] || { [ -f "$AKTUELL/CODING_VERSION" ] && coding_an; } || continue
     ok=nein
     for _ in $(seq 1 60); do
@@ -70,6 +71,12 @@ gesund_warten() {
       # E230: Zusatz – Warnung, kein Rollback (der Rechenraum läuft auch ohne)
       rot "Warnung: Paketwerk meldet sich nicht gesund – das Dorf läuft trotzdem weiter."
       compose logs --tail 30 paketwerk || true
+      continue
+    fi
+    if [ "$ok" != ja ] && [ "$dienst" = renderer ]; then
+      # E275: Zusatz – Warnung, kein Rollback (nur web_rendern fällt aus)
+      rot "Warnung: Renderer meldet sich nicht gesund – das Dorf läuft trotzdem weiter."
+      compose logs --tail 30 renderer || true
       continue
     fi
     if [ "$ok" != ja ] && [ "$dienst" = browser ]; then
@@ -145,6 +152,11 @@ geheimnisse_sicherstellen() {
     g=$(zufall 40)
     sed -i '/^BROWSER_GEHEIMNIS=/d' "$ENV_DATEI"
     echo "BROWSER_GEHEIMNIS=$g" >> "$ENV_DATEI"
+  fi
+  # E275: Renderer (web_rendern) – nur ein gemeinsames Geheimnis Dorf ↔ Renderer, keine Zugangsdaten
+  if ! grep -qE '^RENDER_GEHEIMNIS=.{32,}' "$ENV_DATEI"; then
+    sed -i '/^RENDER_GEHEIMNIS=/d' "$ENV_DATEI"
+    echo "RENDER_GEHEIMNIS=$(zufall 40)" >> "$ENV_DATEI"
   fi
   g=$(grep -E '^BROWSER_GEHEIMNIS=' "$ENV_DATEI" | cut -d= -f2)
   if [ ! -f "$BASIS/browser.env" ]; then

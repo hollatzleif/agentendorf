@@ -47,6 +47,9 @@ const Schema = z.object({
   CLOUDFLARE_API_TOKEN: z.string().optional(),
   CLOUDFLARE_API_URL: z.string().default('https://api.cloudflare.com/client/v4'),
   BROWSER_URL: z.string().default('http://browser:4200'),
+  // E275: Renderer für web_rendern (eigener Container, nur öffentliche Seiten)
+  RENDER_URL: z.string().default('http://renderer:4200'),
+  RENDER_GEHEIMNIS: z.string().optional(),
   // E227 Hafen: Kryptowerk (eigener Container, Paper Trading) – ohne Geheimnis ist der Hafen aus
   KRYPTO_URL: z.string().default('http://kryptowerk:4300'),
   KRYPTO_GEHEIMNIS: z.string().optional(),
@@ -133,6 +136,8 @@ export interface Konfig {
   eodhdUrl: string;
   ezbUrl: string;
   browserGeheimnis?: string;
+  renderUrl: string;
+  renderGeheimnis?: string;
   saxo?: { appKey: string; appSecret: string; authUrl: string; apiUrl: string };
 }
 
@@ -193,6 +198,8 @@ export function konfigLaden(env: NodeJS.ProcessEnv = process.env): Konfig {
     eodhdUrl: e.EODHD_URL.replace(/\/$/, ''),
     ezbUrl: e.EZB_URL,
     browserGeheimnis: e.BROWSER_GEHEIMNIS || undefined,
+    renderUrl: e.RENDER_URL,
+    renderGeheimnis: e.RENDER_GEHEIMNIS && e.RENDER_GEHEIMNIS.length >= 32 ? e.RENDER_GEHEIMNIS : undefined,
     saxo:
       e.SAXO_APP_KEY && e.SAXO_APP_SECRET
         ? { appKey: e.SAXO_APP_KEY, appSecret: e.SAXO_APP_SECRET, authUrl: e.SAXO_AUTH_URL.replace(/\/$/, ''), apiUrl: e.SAXO_API_URL.replace(/\/$/, '') }

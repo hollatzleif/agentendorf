@@ -2146,14 +2146,15 @@ details.karte > summary { cursor: pointer; }
 /* rechts in der Kopfleiste – nach links aufklappen */
 .letzte-chats-liste > p { margin: 0.4rem 0.6rem; }
 .letzte-chats-eintrag {
-  display: flex; flex-direction: column; align-items: stretch; gap: 1px; text-align: left; width: 100%;
+  display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 1px; text-align: left; width: 100%;
+  flex: none; min-height: 0; height: auto; white-space: normal; /* E275: nie stauchen (Liste scrollt) */
   padding: 0.45rem 0.6rem; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer;
 }
 .letzte-chats-eintrag:hover, .letzte-chats-eintrag:focus-visible { background: color-mix(in srgb, var(--akzent, #3a7) 14%, transparent); outline: none; }
-.letzte-chats-kopf { display: flex; justify-content: space-between; gap: 0.5rem; font-size: 0.78rem; }
+.letzte-chats-kopf { flex: none; display: flex; justify-content: space-between; gap: 0.5rem; font-size: 0.78rem; }
 .letzte-chats-gebaeude { font-weight: 700; }
-.letzte-chats-titel { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.letzte-chats-vorschau { font-size: 0.82rem; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.letzte-chats-titel { flex: none; line-height: 1.35; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.letzte-chats-vorschau { flex: none; line-height: 1.35; font-size: 0.82rem; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 /* E245: Arbeitsanweisung unter Leifs Eingabe – klein und zu */
 .arbeitsanweisung { margin-top: 0.35rem; }
 .arbeitsanweisung > summary { cursor: pointer; font-size: 0.75rem; opacity: 0.7; }
@@ -2334,7 +2335,7 @@ a.ablage-titel:hover { text-decoration: underline; }
 .chat-eintrag-knoepfe button { min-height: 1.8rem; min-width: 1.8rem; padding: 0 0.3rem; }
 .chat-liste-kopf { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
 .chat-liste-kopf input[type='search'] { flex: 1; min-width: 12rem; }
-.letzte-chats-eintrag.ungelesen .letzte-chats-titel { font-weight: 700; }
+.letzte-chats-eintrag.ungelesen .letzte-chats-titel { flex: none; line-height: 1.35; font-weight: 700; }
 .ungelesen-zahl { display: inline-grid; place-items: center; min-width: 1.15rem; height: 1.15rem; padding: 0 0.25rem; margin-left: 0.25rem; border-radius: 999px; background: var(--navy, #2a5bd7); color: #fff; font-size: 0.7rem; font-weight: 700; line-height: 1; }
 .chat-titel { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
 .chat-titel h1 { margin: 0; }

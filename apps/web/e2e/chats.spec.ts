@@ -51,6 +51,21 @@ for (const design of ['dorf', 'apple'] as const) {
     const eintraege = page.getByTestId('letzter-chat');
     await expect(eintraege.first()).toBeVisible();
     expect(await eintraege.count()).toBeLessThanOrEqual(8);
+    // E275: Titel nie gestaucht/abgeschnitten, Vorschau darunter ohne Überlappung
+    const masse = await page.locator('.letzte-chats-eintrag').evaluateAll((els) =>
+      els.map((el) => {
+        const t = el.querySelector('.letzte-chats-titel')!.getBoundingClientRect();
+        const v = el.querySelector('.letzte-chats-vorschau')!.getBoundingClientRect();
+        const e = el.getBoundingClientRect();
+        const zeile = parseFloat(getComputedStyle(el.querySelector('.letzte-chats-titel')!).lineHeight) || 16;
+        return { titel: t.height, zeile, ueberlapp: t.bottom - v.top, unten: v.bottom - e.bottom };
+      }),
+    );
+    for (const m of masse) {
+      expect(m.titel).toBeGreaterThanOrEqual(m.zeile - 1);
+      expect(m.ueberlapp).toBeLessThanOrEqual(0.5);
+      expect(m.unten).toBeLessThanOrEqual(0.5);
+    }
     // keine Arbeitsanweisung in der Vorschau
     await expect(page.locator('.letzte-chats-liste')).not.toContainText('So arbeitest du');
     const ziel = eintraege.filter({ hasText: `Erste Frage ${kennung}` });

@@ -52,7 +52,7 @@ services:
     security_opt:
       - no-new-privileges:true
     mem_limit: 768m
-    networks: [default, rechennetz, browsernetz, codingnetz, kryptonetz, paketnetz]
+    networks: [default, rechennetz, browsernetz, codingnetz, kryptonetz, paketnetz, rendernetz]
     # kein Port nach außen – nur Caddy spricht mit dem Dorf (3000); die Werkstatt ruft Werkzeuge über 3001 auf
 
   werkstatt:
@@ -147,6 +147,33 @@ services:
     cpus: 1.0
     pids_limit: 512
 
+  renderer:
+    # E275: allgemeiner Renderer für web_rendern – gleiches Image wie der Moodle-Browser, aber OHNE Moodle-Zugang:
+    # je Aufruf frischer Browser-Kontext, nur GET, keine Formulare/Downloads, nur öffentliche Adressen (Netzsperre im Runner).
+    # Eigenes Netz mit Internet; das Dorf hängt mit drin, sonst niemand.
+    profiles: [browser]
+    image: agentendorf-browser:${BROWSER_VERSION:-fehlt}
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Vienna
+      HOME: /tmp
+      RENDER_MODUS: allgemein
+      RENDER_GEHEIMNIS: ${RENDER_GEHEIMNIS:-}
+    user: "1000:1000"
+    read_only: true
+    networks: [rendernetz]
+    volumes:
+      - type: tmpfs
+        target: /tmp
+        tmpfs: { mode: 01777, size: 536870912 }
+    shm_size: 256m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    cpus: 1.0
+    pids_limit: 512
+
   paketwerk:
     # E230: Konsole, mit der Leif Python-Pakete für den Rechenraum installiert (pip --user in /srv/dorf/rechenraum-pakete).
     # Gleiches Image wie der Rechenraum (gleiches Python, gleiche Systempakete). Internet ja, Vault nein; schreiben nur in
@@ -200,8 +227,10 @@ services:
       interval: 30s
       timeout: 5s
       start_period: 20s
-    mem_limit: 1152m
-    cpus: 0.5
+    # E276: Backtests rechnen in einem eigenen Thread (≤ 384 MB Heap) – dafür etwas mehr Speicher und eine ganze CPU,
+    # damit Takt und API daneben weiterlaufen
+    mem_limit: 1536m
+    cpus: 1.0
     pids_limit: 128
     networks: [kryptonetz]
 
@@ -274,6 +303,8 @@ networks:
   kryptonetz: {}
   # E230: Dorf ↔ Paketwerk; mit Internet (PyPI)
   paketnetz: {}
+  # E275: Dorf ↔ Renderer; mit Internet (öffentliche Seiten), die Netzsperre im Runner lässt nur öffentliche Adressen zu
+  rendernetz: {}
 
 volumes:
   caddy-daten:

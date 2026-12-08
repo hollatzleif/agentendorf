@@ -34,6 +34,7 @@ import { moodleKlient, type MoodleKlient } from './uni/moodle.js';
 import { rechenraumKlient } from './agenten/rechenraum.js';
 import { netzBauen } from './agenten/werkzeuge-extra.js';
 import { moodleBrowserKlient, type MoodleBrowserKlient } from './agenten/moodle-browser.js';
+import { rendererKlient, type RendererKlient } from './agenten/renderer.js';
 import { SystemAufrufe } from './agenten/system.js';
 import { sdkKlient, type ModellKlient } from './agenten/motor-api.js';
 import { Postbote } from './post/postbote.js';
@@ -206,6 +207,7 @@ export async function dorfStarten(
     google?: { fristen?: KalenderQuelle; pflicht?: KalenderQuelle; termine?: KalenderQuelle };
     /** Für Tests: nachgebauter Moodle-Browser */
     moodleBrowser?: MoodleBrowserKlient;
+    renderer?: RendererKlient;
     /** Für Tests: nachgebauter Kurs-Anbieter und EZB-Kurs */
     boerse?: BoerseKlient;
     /** E227: Kryptowerk nachgebaut (Tests) */
@@ -291,6 +293,9 @@ export async function dorfStarten(
   agenten.dateien.cacheOrdner = path.join(konfig.datenDir, 'umwandlung');
   if (opt.moodleBrowser) agenten.moodleBrowser = opt.moodleBrowser;
   else if (konfig.browserGeheimnis) agenten.moodleBrowser = moodleBrowserKlient(konfig.browserUrl, konfig.browserGeheimnis);
+  // E275: web_rendern
+  if (opt.renderer) agenten.renderer = opt.renderer;
+  else if (konfig.renderGeheimnis) agenten.renderer = rendererKlient(konfig.renderUrl, konfig.renderGeheimnis);
   const intern = await internBauen(register, { konfig, db, uhr });
   const schreibtisch = new Schreibtisch(db, uhr, vault, hub);
   schreibtischRef.aktuell = schreibtisch;

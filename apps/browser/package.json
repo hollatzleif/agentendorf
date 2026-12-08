@@ -6,8 +6,8 @@
   "scripts": {
     "build": "node bauen.mjs",
     "typecheck": "tsc --noEmit -p .",
-    "test": "vitest run test/leine.test.ts",
-    "e2e": "vitest run test/runner.test.ts"
+    "test": "vitest run test/leine.test.ts test/netzsperre.test.ts",
+    "e2e": "vitest run test/runner.test.ts test/rendern.test.ts"
   },
   "dependencies": {
     "playwright-core": "1.65.1"

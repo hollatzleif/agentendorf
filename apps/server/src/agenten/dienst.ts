@@ -13,6 +13,7 @@ import type { AppDienst } from '../apps/dienst.js';
 import { DorfFehler } from '../fehler.js';
 import { aktionLaden, eingabenAnwenden, type QuellenFn } from './aktionen.js';
 import { ablageOrdner, type RechenraumKlient } from './rechenraum.js';
+import type { RendererKlient } from './renderer.js';
 import type { MoodleBrowserKlient } from './moodle-browser.js';
 import type { GmailKlient } from '../post/gmail.js';
 import { BUERGERMEISTER_WERKZEUGE, istHochgeladen, RECHENRAUM_WERKZEUGE, werkzeugeAktuell, werkzeugprofil, type DorfWerkzeug, type HelferFaehigkeit } from './leine.js';
@@ -198,6 +199,8 @@ export class AgentenDienst {
   netz?: ExtraNetz;
   /** Moodle-Browser (eigener Container) – nur für Aktionen mit werkzeuge: [moodle] */
   moodleBrowser?: MoodleBrowserKlient;
+  /** E275: Renderer für web_rendern */
+  renderer?: RendererKlient;
   /** Gmail (nur Lesen + Entwürfe) – nur gesetzt, wenn verbunden */
   post?: GmailKlient;
   /** Ablage mit Archiv für Aktionen mit `ablage:` (E60), wird in dorf.ts gesetzt */
@@ -695,6 +698,9 @@ Erledige genau diesen Auftrag. Lege Ergebnisse als Notiz in ${o.gebaeude}/ ab un
               : undefined,
           post: profil.dorf.includes('post_lesen') || profil.dorf.includes('post_entwurf_neu') ? this.post : undefined,
           moodle: this.moodleBrowser && profil.dorf.includes('moodle_oeffnen') ? this.moodleBrowser : undefined,
+          renderer: profil.dorf.includes('web_rendern') ? this.renderer : undefined,
+          // E275: Ablage-Ordner auch ohne Rechenraum (web_rendern legt JSON dort ab)
+          ablage: ablageOrdner({ gebaeude: c.gebaeude, titel: c.titel, erstellt: c.erstellt, eingaben: JSON.parse(c.eingaben_json || '{}'), rolle: c.rolle }),
           kalender: profil.dorf.includes('kalender_lesen') ? this.kalender : undefined,
           wissen: wissen ? { gedaechtnisVersion: wissen.gedaechtnisVersion } : undefined,
           meineTodos: wissen ? this.meineTodos : undefined,

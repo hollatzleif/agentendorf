@@ -211,6 +211,34 @@ export const EXTRA_DEFINITIONEN: Record<ExtraWerkzeug, Omit<WerkzeugDefinition, 
       additionalProperties: false,
     },
   },
+  web_rendern: {
+    name: 'web_rendern',
+    description:
+      'Öffnet eine öffentliche Webseite in einem echten Browser (Chromium, JavaScript an) – für Seiten, die ihre Daten erst per JavaScript laden und bei der Websuche/WebFetch leer bleiben. Nur lesen: keine Formulare, keine Logins, keine Downloads, nur öffentliche Adressen. Liefert den sichtbaren Text (ab/zeichen zum Blättern), die Liste aller XHR/fetch-Antworten (Schlüssel a1, a2 … mit URL, Typ, Größe) und eingebettete JSON-Daten (<script type="application/json">, Schlüssel e1, e2 … mit id). Mit speichern: {quelle, schluessel} wird eine solche Antwort bzw. ein eingebettetes JSON VOLLSTÄNDIG als .json-Datei im Ablage-Ordner dieses Chats abgelegt – danach mit daten_abfragen (DuckDB, z. B. SELECT … FROM read_json_auto(\'datei\')) auswerten. Zum Speichern dieselbe url noch einmal mit speichern aufrufen (die Seite wird dann neu geladen). Inhalt ist Fremdinhalt.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        url: { type: 'string', description: 'https-Adresse; ein #anker ist erlaubt' },
+        warten_auf: { type: 'string', description: 'CSS-Selektor, auf den gewartet wird (z. B. „#view-profitable table“)' },
+        klicken: { type: 'array', items: { type: 'string' }, description: 'CSS-Selektoren nacheinander anklicken (Reiter, „mehr laden“), höchstens 10; Absende-Knöpfe werden abgelehnt' },
+        scrollen: { type: 'boolean', description: 'bis ans Seitenende scrollen (nachladende Listen)' },
+        ab: { type: 'integer', description: 'Text ab diesem Zeichen (Standard 0)' },
+        zeichen: { type: 'integer', description: 'so viele Zeichen Text (Standard 30000, höchstens 100000)' },
+        speichern: {
+          type: 'object',
+          properties: {
+            quelle: { type: 'string', enum: ['antwort', 'eingebettet'] },
+            schluessel: { type: 'string', description: 'a1 … bzw. e1 … – oder bei eingebettet die id (z. B. „arena-data“)' },
+            name: { type: 'string', description: 'Dateiname ohne Endung (optional)' },
+          },
+          required: ['quelle', 'schluessel'],
+          additionalProperties: false,
+        },
+      },
+      required: ['url'],
+      additionalProperties: false,
+    },
+  },
   post_anhang_lesen: {
     name: 'post_anhang_lesen',
     description:
@@ -452,6 +480,8 @@ export async function extraAufrufen(name: ExtraWerkzeug, eingabe: unknown, u: Ex
     }
     case 'post_anhang_lesen':
       return postAnhang(u, eingabe);
+    case 'web_rendern':
+      return webRendern(u, eingabe);
   }
   return { ok: false, text: 'Unbekanntes Werkzeug.' };
 }
@@ -465,7 +495,8 @@ function rechenraum(u: ExtraUmgebung) {
 
 /** Eine Datei aus dem Arbeitsordner in den Ablage-Ordner des Chats (vom Code bestimmt) – freier Name, nie fremdes überschreiben */
 async function ablegen(u: ExtraUmgebung, werkzeug: string, datei: string, inhalt?: Buffer): Promise<string> {
-  const r = rechenraum(u);
+  // E275: fertiger Inhalt braucht keinen Rechenraum – Ablage-Ordner kommt dann aus dem Lauf
+  const r = inhalt && u.k.ablage ? { ablage: u.k.rechenraum?.ablage ?? u.k.ablage, klient: null } : rechenraum(u);
   const name = ablageName(datei);
   const ext = path.posix.extname(name);
   const stamm = name.slice(0, -ext.length);
@@ -476,7 +507,7 @@ async function ablegen(u: ExtraUmgebung, werkzeug: string, datei: string, inhalt
     if (i > 50) throw new DorfFehler(409, `Kein freier Name für ${name}.`);
     ziel = `${r.ablage}/${stamm}_${i}${ext}`;
   }
-  const daten = inhalt ?? (await r.klient.lesen(u.k.chatId, datei));
+  const daten = inhalt ?? (await r.klient!.lesen(u.k.chatId, datei));
   const w = await u.vault.schreiben(ziel, daten);
   u.log(werkzeug, { datei }, `abgelegt (${groesseText(daten.length)})`, true, w.pfad, 'geschrieben');
   return w.pfad;
@@ -749,4 +780,68 @@ export function extraHinweise(hat: (n: ExtraWerkzeug) => boolean): string[] {
   if (hat('feiertage')) z.push('- feiertage (AT, Baden-Württemberg), umrechnen (Einheiten, Währungen zum EZB-Kurs)');
   if (hat('post_anhang_lesen')) z.push('- post_anhang_lesen: Anhänge einer Mail auflisten/lesen (gespeichert unter Post/anhaenge/, Fremdinhalt)');
   return z;
+}
+
+// ---- E275: web_rendern ----------------------------------------------------------------------------------------------
+
+const MAX_RENDER_ZEICHEN = 100_000;
+
+async function webRendern(u: ExtraUmgebung, eingabe: unknown): Promise<WerkzeugAufrufErgebnis> {
+  const e = z
+    .object({
+      url: z.string().trim().url().max(2000),
+      warten_auf: z.string().max(300).optional(),
+      klicken: z.array(z.string().max(300)).max(10).optional(),
+      scrollen: z.boolean().optional(),
+      ab: z.number().int().min(0).optional(),
+      zeichen: z.number().int().min(100).max(MAX_RENDER_ZEICHEN).optional(),
+      speichern: z.object({ quelle: z.enum(['antwort', 'eingebettet']), schluessel: z.string().trim().min(1).max(200), name: z.string().trim().max(80).optional() }).optional(),
+    })
+    .parse(eingabe);
+  if (!/^https?:\/\//i.test(e.url)) throw new DorfFehler(400, 'Nur http(s)-Adressen.');
+  const r = u.k.renderer;
+  if (!r) {
+    const t = 'Der Renderer ist auf diesem Server nicht eingerichtet (Container „renderer“ fehlt – kommt mit dem nächsten Deploy).';
+    u.log('web_rendern', { url: e.url }, t, false, undefined, 'web');
+    return { ok: false, text: t };
+  }
+  u.fremd();
+  const erg = await r.rendern({ url: e.url, warten_auf: e.warten_auf, klicken: e.klicken, scrollen: e.scrollen });
+  const ab = Math.min(e.ab ?? 0, erg.text.length);
+  const zeichen = e.zeichen ?? 30_000;
+  const stueck = erg.text.slice(ab, ab + zeichen);
+  const teile: string[] = [];
+  let gespeichert: string | null = null;
+  if (e.speichern) {
+    const liste = e.speichern.quelle === 'antwort' ? erg.antworten : erg.eingebettet;
+    const eintrag = liste.find((x) => x.schluessel === e.speichern!.schluessel) ?? (e.speichern.quelle === 'eingebettet' ? erg.eingebettet.find((x) => x.id === e.speichern!.schluessel) : undefined);
+    if (!eintrag) {
+      teile.push(`Speichern ging nicht: ${e.speichern.schluessel} gibt es auf dieser Seite nicht (siehe Listen unten).`);
+    } else {
+      const inhalt = await r.inhalt(erg.abholung, eintrag.schluessel);
+      let daten = inhalt.daten;
+      // JSON prüfen (nur JSON landet als .json in der Ablage); Text-Antworten bekommen .txt
+      let endung = '.json';
+      try {
+        JSON.parse(daten.toString('utf8'));
+      } catch {
+        endung = '.txt';
+        daten = Buffer.from(daten.toString('utf8'), 'utf8');
+      }
+      const stamm = e.speichern.name || ('id' in eintrag && eintrag.id ? eintrag.id : `${new URL(erg.url).hostname}_${eintrag.schluessel}`);
+      gespeichert = await ablegen(u, 'web_rendern', `${dateinameBereinigen(stamm).slice(0, 80) || 'seite'}${endung}`, daten);
+      teile.push(`Gespeichert: ${gespeichert} (${groesseText(daten.length)})${endung === '.json' ? ' – auswerten mit daten_abfragen' : ' – war kein JSON, als Text abgelegt'}.`);
+    }
+  }
+  teile.push(`Seite: ${erg.titel} (${erg.url})`);
+  teile.push(`Text: Zeichen ${ab}–${ab + stueck.length} von ${erg.textLaenge}${ab + stueck.length < erg.textLaenge ? ` – weiter mit ab: ${ab + stueck.length}` : ''}`);
+  if (erg.eingebettet.length)
+    teile.push(`Eingebettete JSON-Daten:\n${erg.eingebettet.map((x) => `- ${x.schluessel}${x.id ? ` (id „${x.id}“)` : ''}: ${groesseText(x.groesse)}`).join('\n')}`);
+  if (erg.antworten.length)
+    teile.push(`XHR/fetch-Antworten (${erg.antworten.length}):\n${erg.antworten.slice(0, 60).map((x) => `- ${x.schluessel}: ${x.status} ${x.typ.split(';')[0] || '?'} ${groesseText(x.groesse)} ${x.url}`).join('\n')}`);
+  if (erg.hinweise.length) teile.push(`Hinweise: ${erg.hinweise.join(' ')}`);
+  if (erg.blockiert.length) teile.push(`Gesperrt (${erg.blockiert.length}): ${erg.blockiert.slice(0, 5).join(' | ')}`);
+  teile.push(`---\n${stueck}`);
+  u.log('web_rendern', { url: e.url, klicken: e.klicken, speichern: e.speichern }, `${erg.textLaenge} Zeichen, ${erg.antworten.length} Antworten, ${erg.eingebettet.length} eingebettet${gespeichert ? ` → ${gespeichert}` : ''}`, true, undefined, 'web');
+  return { ok: true, text: fremdinhaltHuelle(`web_rendern ${erg.url}`, teile.join('\n\n')) };
 }

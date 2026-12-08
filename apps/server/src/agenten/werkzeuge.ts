@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { auszugText, type MoodleBrowserKlient, type SeitenAuszug } from './moodle-browser.js';
+import type { RendererKlient } from './renderer.js';
 import path from 'node:path';
 import matter from 'gray-matter';
 import { z } from 'zod';
@@ -806,6 +807,10 @@ export interface LaufKontext {
   post?: GmailKlient;
   /** Moodle-Browser (Sitzung = Lauf) für moodle_* */
   moodle?: MoodleBrowserKlient;
+  /** E275: Renderer (nur mit web_rendern) */
+  renderer?: RendererKlient;
+  /** E275: Ablage-Ordner des Chats (vom Code bestimmt), auch ohne Rechenraum */
+  ablage?: string;
   /** Termine aus Hauptkalender und Uni-Kalendern für kalender_lesen (nur lesen) */
   kalender?: (von: number, bis: number) => Promise<KalenderEintrag[]>;
   /** To-do-Brett (E65) und weitere Listen (Etappe 7) */

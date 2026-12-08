@@ -788,7 +788,7 @@ html[data-design='apple'] .letzte-chats-liste {
 html[data-design='apple'] .letzte-chats-eintrag { border-radius: 10px; }
 html[data-design='apple'] .letzte-chats-eintrag:hover { background: color-mix(in srgb, var(--a-blau) 12%, transparent); }
 html[data-design='apple'] .letzte-chats-kopf, html[data-design='apple'] .letzte-chats-vorschau { font: var(--a-footnote); color: var(--a-text2); }
-html[data-design='apple'] .letzte-chats-titel { font: var(--a-subheadline); font-weight: 600; }
+html[data-design='apple'] .letzte-chats-titel { font: var(--a-subhead); font-weight: 600; }
 html[data-design='apple'] .arbeitsanweisung > summary { font: var(--a-footnote); color: var(--a-text2); }
 
 /* E270: Dorf-Stil wählen (🎭) */

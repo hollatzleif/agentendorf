@@ -78,7 +78,13 @@ werk = new Kryptowerk({
     return Antwort.parse(j);
   },
 });
-const app = kryptoServer(werk, geheimnis, new Backtests({ db }), muster);
+// E276: Backtests im eigenen Thread (gebaut nach dist/krypto/backtest-worker.js); ohne die Datei (Entwicklung mit tsx) wie bisher im Prozess
+const workerDatei = new URL('./krypto/backtest-worker.js', import.meta.url);
+const backtests = new Backtests({
+  db,
+  ...(fs.existsSync(workerDatei) ? { worker: { datei: workerDatei, dbPfad: path.join(daten, 'krypto.db'), speicherMb: Number(process.env.KRYPTO_BACKTEST_MB ?? '') || 384 } } : {}),
+});
+const app = kryptoServer(werk, geheimnis, backtests, muster);
 if (!tresor.bereit) log('Hauptschlüssel fehlt – Bots bekommen kein Wallet, Live ist aus (dorf deploy legt ihn an).');
 if (!rpcUrl) log('Kein RPC – Live und Echtzeit-Kurse sind aus (dorf krypto-rpc).');
 werk.starten();
