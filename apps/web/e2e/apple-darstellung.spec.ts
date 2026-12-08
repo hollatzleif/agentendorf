@@ -31,7 +31,7 @@ test('Apple: „Aus Ablage“ als runder Knopf neben „+“, Zahl am „Letzte 
   const kennung = `Darstellung ${info.project.name} ${Date.now()}`;
   await page.getByLabel('Neue Aufgabe für den Bürgermeister').fill(kennung);
   await page.getByRole('button', { name: 'Auf den Schreibtisch' }).click();
-  await page.locator('.chatliste li').filter({ hasText: kennung }).first().getByRole('link').first().click();
+  await page.locator('.chatliste li').filter({ hasText: kennung }).first().locator('a[href^="/chats/"]').click(); // Chat-Link erscheint erst, wenn der Lauf läuft
   // der Lauf muss nicht fertig sein (in der CI steht er manchmal in der Warteschlange) – die Eingabe genügt
   // Die Ablage ist für alle Tests gemeinsam, und andere Tests leeren sie parallel. Deshalb den Eintrag notfalls neu ablegen.
   await expect(async () => {

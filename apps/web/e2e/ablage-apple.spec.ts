@@ -17,7 +17,7 @@ test('Zwischenablage im Apple-Look: Panel über die ganze Höhe, auch im gescrol
   await page.getByLabel('Neue Aufgabe für den Bürgermeister').fill(titel);
   await page.getByRole('button', { name: 'Auf den Schreibtisch' }).click();
   // genau diesen Chat öffnen (oben steht sonst evtl. noch ein älterer)
-  await page.locator('.chatliste li').filter({ hasText: kennung }).first().getByRole('link').first().click();
+  await page.locator('.chatliste li').filter({ hasText: kennung }).first().locator('a[href^="/chats/"]').click(); // Chat-Link erscheint erst, wenn der Lauf läuft
   // der Lauf muss nicht fertig sein (in der CI steht er manchmal in der Warteschlange) – der Chat genügt
   await page.getByRole('button', { name: 'Diesen Chat in die Zwischenablage legen' }).click({ timeout: 30_000 });
   await page.mouse.wheel(0, 2000);
