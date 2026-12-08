@@ -82,7 +82,16 @@ test('E263: Chats nach Aktivität, Suche in Nachrichten', async ({ page }, info)
   await anmelden(page);
   const kennung = `e263${info.project.name}${Date.now()}`;
   const alt = await frageStellen(page, `Alter Chat ${kennung}`);
-  await frageStellen(page, `Neuer Chat ${kennung}`);
+  const neu = await frageStellen(page, `Neuer Chat ${kennung}`);
+  // erst beide Läufe fertig – sonst kommt die Antwort im neuen Chat nach dem Nachtrag und schiebt ihn wieder nach oben (CI)
+  for (const id of [alt, neu]) {
+    await expect
+      .poll(async () => {
+        const c = (await (await page.request.get(`/api/chats/${id}`)).json()) as { laeufe?: { status: string }[] };
+        return (c.laeufe ?? []).length > 0 && c.laeufe!.every((l) => ['fertig', 'fehler', 'abgebrochen'].includes(l.status));
+      }, { timeout: 30_000 })
+      .toBe(true);
+  }
   // neue Nachricht in den alten Chat (läuft noch etwas, kommt sie in die Warteschlange – zählt auch als Aktivität)
   const r = await page.request.post(`/api/chats/${alt}/nachricht`, { headers: { origin: ORIGIN }, data: { text: `Nachtrag Zauberwort${kennung}` } });
   expect(r.ok()).toBe(true);
