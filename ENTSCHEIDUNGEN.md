@@ -3285,3 +3285,25 @@ Leif: Er will einen Trainer, der wirklich hilft, nicht bloß einen Gegner. Er sp
   - Das Gebäude-Fenster zeigt „Heute dran“, ohne KI vom Code zusammengestellt.
 - **Migration 32** ist mit `IF NOT EXISTS` geschrieben, weil ein Test Migrationen ab Stand 30 erneut einspielt.
 - **Nicht hier geprüft:** Der volle Lichess-Import (≈ 300 MB) lief nur gegen eine kleine Test-CSV. Das Rechenraum-Image mit Maia baut die CI, weil hier `git clone` am Proxy scheitert. Maia selbst lief echt in einem Ersatz-Image mit denselben Gewichten und demselben Runner.
+
+## E282 – Schachhaus nach den ersten echten Partien (08.12.)
+
+- **Stockfish lud auf dem Server nie** (Leif: Balken bewegt sich nicht, „Die Engine antwortet nicht.“, Matt ohne Wirkung).
+  - Stockfish findet seine `.wasm` über den `#`-Anhang der Worker-Adresse.
+  - Kommt das Skript aus dem Vorrat des Service Workers, trägt der Worker die Antwort-URL **ohne** Anhang. Er rät dann eine `.wasm` neben dem Skript, die es nicht gibt, und bekommt `index.html`.
+  - Die e2e-Tests sperren den Service Worker, darum blieb das unsichtbar.
+  - **Fix:** `assets/stockfish-*` in `globIgnores`. Ohne Antwort des Service Workers holt der Browser das Skript selbst, und der Anhang bleibt erhalten.
+  - **Nachgestellt:** mit Service Worker und Caddys CSP, vorher kaputt, nachher geht es. Neuer e2e-Test mit `serviceWorkers: 'allow'`.
+- **Engine-Ausfall:**
+  - Worker-Fehler werden sofort gemeldet (`UciEngine.fehlerMelden`), statt 30 s zu warten.
+  - Nach einem Fehler oder einer abgelaufenen Zeitgrenze ist die Engine `kaputt`. Der nächste Auftrag startet einen frischen Worker, der gescheiterte Auftrag läuft einmal neu.
+  - Auf dem Server meldet ein gestorbener Prozess das sofort.
+  - Dazu ein Knopf „Nochmal versuchen“.
+- **Matt/Patt/Remis nach Leifs Zug** prüft der Code jetzt auch, wenn das Engine-Urteil fehlschlägt. Vorher stand das Ende erst nach dem Urteil fest, und die Partie lief weiter.
+- **Lichess-Rätsel:** Die Datei beginnt inzwischen mit einem zstd-Skippable-Frame (`50 2A 4D 18`, 4 Byte). Nodes Entpacker kennt das nicht („Unknown frame descriptor“).
+  - Führende Skippable-Frames werden übersprungen, auch über Stück-Grenzen hinweg.
+  - Geprüft gegen den Anfang der echten Datei. Die Kopfzeile hat jetzt zusätzlich `DailyDate`, die Prüfung vergleicht nur den Anfang.
+- **Brett:**
+  - Standardgröße nach Bildschirmhöhe, höchstens 860 px, vorher fest 560.
+  - Griff unten rechts: ziehen oder Pfeiltasten, Doppelklick = Standard. Die Größe gilt je Gerät (`schach-brett-px`, 280–1400). Am Handy gibt es keinen Griff.
+- **Endspiel-Karten im Apple-Design:** Der Text lief aus den Karten, weil die Knopf-Regeln eine feste Höhe und `nowrap` setzten. Die Karten sind jetzt mehrzeilig, links ausgerichtet, mit `button.karte.schach-endspiel`.

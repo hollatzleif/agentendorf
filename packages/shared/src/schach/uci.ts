@@ -37,6 +37,9 @@ export class UciEngine {
   private schlange: Wartend[] = [];
   private laeuft = false;
   private abbrechen = false;
+  /** Ablehnung des gerade wartenden Schritts (für fehlerMelden) */
+  private warteNein: ((e: Error) => void) | null = null;
+  private tot: Error | null = null;
 
   constructor(private kanal: UciKanal) {
     kanal.hoeren((z) => this.zuhoerer?.(z));
@@ -44,15 +47,26 @@ export class UciEngine {
 
   private warteAuf(pruef: (z: string) => boolean, nebenbei?: (z: string) => void, msMax = 30_000): Promise<string> {
     return new Promise((ok, nein) => {
+      if (this.tot) return nein(this.tot);
       const t = setTimeout(() => {
         this.zuhoerer = null;
-        nein(new Error('Die Engine antwortet nicht.'));
+        this.warteNein = null;
+        // E282: nach einer abgelaufenen Zeitgrenze ist der Zustand der Engine unklar (sucht sie noch?) – nicht weiterbenutzen
+        this.tot = new Error('Die Engine antwortet nicht.');
+        nein(this.tot);
       }, msMax);
+      this.warteNein = (e) => {
+        clearTimeout(t);
+        this.zuhoerer = null;
+        this.warteNein = null;
+        nein(e);
+      };
       this.zuhoerer = (z) => {
         nebenbei?.(z);
         if (pruef(z)) {
           clearTimeout(t);
           this.zuhoerer = null;
+          this.warteNein = null;
           ok(z);
         }
       };
@@ -143,8 +157,24 @@ export class UciEngine {
     return { fen: c.fen(), tiefe, zeilen: liste };
   }
 
+  /** E282: Die Engine ist ausgefallen (Worker-Fehler, Absturz) – Wartendes sofort mit Grund ablehnen statt 30 s zu warten */
+  fehlerMelden(e: Error) {
+    this.tot = e;
+    this.warteNein?.(e);
+    for (const w of this.schlange.splice(0)) w.fehler(e);
+  }
+
+  /** Nicht mehr benutzbar (Fehler oder abgelaufene Zeitgrenze) – der Aufrufer startet eine neue Engine */
+  get kaputt() {
+    return this.tot !== null;
+  }
+
   beenden() {
-    this.kanal.senden('quit');
+    try {
+      this.kanal.senden('quit');
+    } catch {
+      // Kanal schon zu
+    }
   }
 }
 

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { appleAn } from './apple-hilfe';
 
 /**
  * E279–E281 – Schachhaus: echte Partie gegen Stockfish im Browser (WASM-Worker), Urteil je Zug, gestufte Tipps,
@@ -106,4 +107,120 @@ test('Lichess-Rätsel: laden, Gegnerzug kommt von selbst, lösen, Rätsel-Elo st
   }).toPass({ timeout: 10_000 });
   await expect(page.getByTestId('schach-raetsel-weiter')).toBeVisible();
   await expect.poll(async () => Number(await page.getByTestId('schach-raetsel-elo').textContent())).toBeGreaterThan(elo);
+});
+
+/** E282: gespeicherte Partie vorlegen (einmal, vor dem ersten Laden) */
+async function partieVorlegen(page: Page, startFen: string) {
+  await page.addInitScript((fen) => {
+    if (sessionStorage.getItem('vorgelegt')) return;
+    sessionStorage.setItem('vorgelegt', '1');
+    localStorage.setItem(
+      'schach-partie',
+      JSON.stringify({ id: 'e2e-matt', farbe: 'w', gegnerArt: 'stockfish', gegnerName: 'Stockfish', elo: 1200, maiaElo: 1100, startFen: fen, modus: 'endspiel', zuege: [], ergebnis: '*' }),
+    );
+  }, startFen);
+}
+
+test.describe('E282: wie auf dem Server', () => {
+  // Auf dem Server läuft der Service Worker – die anderen Tests sperren ihn. Stockfish kam aus seinem Vorrat ohne #-Anhang
+  // und lud deshalb nie: „Die Engine antwortet nicht.“
+  test.use({ serviceWorkers: 'allow' });
+
+  test('Stockfish antwortet mit aktivem Service Worker – auch nach einem Absturz des Workers', async ({ page }) => {
+    test.setTimeout(120_000);
+    await anmelden(page);
+    await page.goto('/schach');
+    await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), { timeout: 20_000 }).toBe(true);
+    await page.reload();
+    await page.getByTestId('schach-start-weiss').click();
+    const brett = page.getByTestId('schach-brett');
+    await ziehen(page, 'e2', 'e4');
+    await expect(brett).toHaveAttribute('data-fen', / w KQkq /, { timeout: 30_000 });
+    await expect(page.getByTestId('schach-urteil')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('schach-tipp')).toBeEnabled({ timeout: 30_000 });
+
+    // Worker stirbt → der nächste Auftrag startet einen frischen, der Gegner zieht trotzdem
+    await page.evaluate(() => (globalThis as unknown as { __schach: { absturz(): void } }).__schach.absturz());
+    await ziehen(page, 'd2', 'd4');
+    // die Engine (frisch gestartet) urteilt über d4 – im Lernmodus hält die Partie bei einem Fehler an, sonst zieht der Gegner
+    await expect(page.getByTestId('schach-zugliste')).toContainText('d4');
+    await expect(page.getByTestId('schach-urteil').filter({ hasText: 'd4' }).or(page.getByTestId('schach-lernmodus'))).toBeVisible({ timeout: 30_000 });
+    if (await page.getByTestId('schach-urteil').filter({ hasText: 'd4' }).isVisible()) await expect(brett).toHaveAttribute('data-fen', / w /, { timeout: 30_000 });
+    await expect(page.getByTestId('schach-spielfehler')).toHaveCount(0);
+  });
+});
+
+test('Matt beendet die Partie auch, wenn die Engine ausfällt; „Nochmal versuchen“ erscheint', async ({ page }) => {
+  test.setTimeout(90_000);
+  // Engine fällt beim Laden aus (wie ein abgestürzter Worker): Worker meldet sofort einen Fehler
+  await page.addInitScript(() => {
+    (globalThis as unknown as { Worker: unknown }).Worker = class extends EventTarget {
+      onerror: ((e: ErrorEvent) => void) | null = null;
+      onmessage: unknown = null;
+      onmessageerror: unknown = null;
+      constructor() {
+        super();
+        setTimeout(() => this.onerror?.(new ErrorEvent('error', { message: 'kaputt (Test)' })), 20);
+      }
+      postMessage() {}
+      terminate() {}
+    };
+  });
+  await partieVorlegen(page, '6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1');
+  await anmelden(page);
+  await page.goto('/schach');
+  const brett = page.getByTestId('schach-brett');
+  await expect(brett).toHaveAttribute('data-fen', /^6k1\/5ppp/);
+  // die Engine kann nicht laden → sofortige Meldung mit Knopf (vorher 30 s Stille)
+  await expect(page.getByTestId('schach-spielfehler')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('schach-nochmal-versuchen')).toBeVisible();
+  await ziehen(page, 'a1', 'a8');
+  await expect(page.getByTestId('schach-ende')).toContainText('Gewonnen', { timeout: 20_000 });
+  await expect(page.getByTestId('schach-ende')).toContainText('Matt');
+});
+
+test('Brett größer ziehen bleibt nach dem Neuladen; Endspiel-Karten im Apple-Design umbrechen sauber', async ({ page }, info) => {
+  test.skip(info.project.name === 'handy', 'Griff nur am Desktop');
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await appleAn(page, { dunkel: false });
+  await anmelden(page);
+  await page.goto('/schach?ansicht=endspiele');
+  const karten = page.locator('button.schach-endspiel');
+  await expect(karten.first()).toBeVisible();
+  const boxen = await karten.evaluateAll((l) =>
+    l.map((e) => {
+      const r = e.getBoundingClientRect();
+      const inhalt = [...e.children].every((k) => {
+        const c = k.getBoundingClientRect();
+        return c.left >= r.left - 1 && c.right <= r.right + 1 && c.bottom <= r.bottom + 1 && c.top >= r.top - 1;
+      });
+      return { l: r.left, t: r.top, r: r.right, b: r.bottom, inhalt };
+    }),
+  );
+  expect(boxen.every((b) => b.inhalt)).toBe(true);
+  for (let i = 0; i < boxen.length; i++)
+    for (let j = i + 1; j < boxen.length; j++) {
+      const a = boxen[i]!;
+      const b = boxen[j]!;
+      expect(a.r <= b.l + 1 || b.r <= a.l + 1 || a.b <= b.t + 1 || b.b <= a.t + 1).toBe(true);
+    }
+
+  await page.goto('/schach');
+  await page.getByTestId('schach-start-weiss').click();
+  const brett = page.getByTestId('schach-brett');
+  const vorher = (await brett.boundingBox())!.width;
+  expect(vorher).toBeGreaterThan(560); // Standard füllt jetzt die Höhe
+  const g = (await page.getByTestId('schach-griff').boundingBox())!;
+  await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(g.x - 200, g.y + g.height / 2, { steps: 5 });
+  await page.mouse.up();
+  const kleiner = (await brett.boundingBox())!.width;
+  expect(kleiner).toBeLessThan(vorher - 150);
+  await page.reload();
+  await expect(brett).toBeVisible();
+  expect(Math.abs((await brett.boundingBox())!.width - kleiner)).toBeLessThan(4);
+  // Doppelklick = Standard
+  await page.getByTestId('schach-griff').dblclick();
+  await expect.poll(async () => (await brett.boundingBox())!.width).toBeGreaterThan(560);
 });

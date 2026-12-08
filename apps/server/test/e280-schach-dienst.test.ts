@@ -141,6 +141,41 @@ describe('Schachhaus (E279–E281)', () => {
     expect(d.db.prepare('SELECT themen FROM schach_raetsel WHERE id = ?').get('a4')).toEqual({ themen: ' fork short ' });
   });
 
+  it('E282: Import überspringt das zstd-Skippable-Frame vor der Lichess-Datei (auch über Stück-Grenzen)', async () => {
+    const csv = [
+      'PuzzleId,FEN,Moves,Rating,RatingDeviation,Popularity,NbPlays,Themes,GameUrl,OpeningTags',
+      'b1,r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5Q2/PPPP1PPP/RNB1K1NR b KQkq - 3 3,a7a6 f3f7,1050,75,95,5000,mateIn1 short,https://lichess.org/x,',
+    ];
+    const zst = zlib.zstdCompressSync(Buffer.from(csv.join('\n') + '\n'));
+    // wie die echte Datei: 50 2A 4D 18, Länge 4, 4 Byte Inhalt – dazu ein zweites, längeres Skippable-Frame (Magie …5F)
+    const skip1 = Buffer.from([0x50, 0x2a, 0x4d, 0x18, 4, 0, 0, 0, 1, 2, 3, 4]);
+    const skip2 = Buffer.concat([Buffer.from([0x5f, 0x2a, 0x4d, 0x18, 20, 0, 0, 0]), Buffer.alloc(20, 7)]);
+    const alles = Buffer.concat([skip1, skip2, zst]);
+    for (const schnitte of [[alles.length], [3, 10, 25, alles.length]]) {
+      const holen = (async () => {
+        let ab = 0;
+        const teile = schnitte.map((bis) => {
+          const t = alles.subarray(ab, bis);
+          ab = bis;
+          return t;
+        });
+        return new Response(
+          new ReadableStream({
+            start(c) {
+              for (const t of teile) c.enqueue(new Uint8Array(t));
+              c.close();
+            },
+          }),
+          { status: 200 },
+        );
+      }) as unknown as typeof fetch;
+      const { get, send } = await aufbau({ schachHolen: holen });
+      await send('POST', '/api/schach/raetsel/import');
+      await expect.poll(async () => (await get('/api/schach/raetsel/stand')).json().import.status, { timeout: 15_000 }).not.toBe('laeuft');
+      expect((await get('/api/schach/raetsel/stand')).json().import).toMatchObject({ status: 'fertig', gelesen: 1, uebernommen: 1 });
+    }
+  });
+
   it('Import bricht bei fremdem Format sauber ab', async () => {
     const holen = (async () => new Response('a,b,c\n1,2,3\n', { status: 200 })) as unknown as typeof fetch;
     const { get, send } = await aufbau({ schachHolen: holen });

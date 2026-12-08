@@ -18,13 +18,43 @@ function holen(): UciEngine {
     const t = typeof e.data === 'string' ? e.data : String(e.data ?? '');
     for (const z of t.split('\n')) for (const h of hoerer) h(z.trim());
   };
+  const neu = new UciEngine({ senden: (z) => w.postMessage(z), hoeren: (f) => hoerer.push(f) });
+  // E282: Absturz/Ladefehler im Worker sofort melden (vorher: 30 s Stille, dann „antwortet nicht“ – und tot bis zum Neuladen)
+  w.onerror = (e) => {
+    e.preventDefault();
+    console.warn('Stockfish-Worker:', e.message);
+    neu.fehlerMelden(new Error(`Die Engine ist ausgefallen${e.message ? ` (${e.message})` : ''}.`));
+  };
+  w.onmessageerror = () => neu.fehlerMelden(new Error('Die Engine ist ausgefallen.'));
   worker = w;
-  engine = new UciEngine({ senden: (z) => w.postMessage(z), hoeren: (f) => hoerer.push(f) });
+  engine = neu;
   return engine;
 }
 
-export function analysieren(a: AnalyseAuftrag, vorrang = false): Promise<EngineAnalyse> {
-  return holen().analysieren(a, vorrang);
+/** Ausgefallene Engine wegwerfen – der nächste Auftrag startet einen frischen Worker */
+function wegwerfen() {
+  worker?.terminate();
+  engine = null;
+  worker = null;
+}
+
+export async function analysieren(a: AnalyseAuftrag, vorrang = false): Promise<EngineAnalyse> {
+  if (engine?.kaputt) wegwerfen();
+  try {
+    return await holen().analysieren(a, vorrang);
+  } catch (e) {
+    if (!engine?.kaputt) throw e;
+    // einmal mit frischem Worker versuchen
+    wegwerfen();
+    return holen().analysieren(a, vorrang);
+  }
+}
+
+/** Testhilfe (e2e): Worker abschießen, als wäre er abgestürzt */
+export function engineAbsturzSpielen() {
+  const e = engine;
+  worker?.terminate();
+  e?.fehlerMelden(new Error('Die Engine ist ausgefallen (Test).'));
 }
 
 /** Beim Verlassen der Seite: Worker beenden (spart Speicher am Handy) */
@@ -36,3 +66,6 @@ export function engineBeenden() {
 }
 
 export const istAbgebrochen = (e: unknown) => e instanceof Error && e.message === 'abgebrochen';
+
+// Testhilfe (e2e, wie window.__dorf): Absturz des Workers nachstellen
+(globalThis as { __schach?: unknown }).__schach = { absturz: engineAbsturzSpielen };

@@ -46,15 +46,18 @@ export class ServerEngine {
       rest = zeilen.pop() ?? '';
       for (const z of zeilen) for (const h of hoerer) h(z.trim());
     });
+    const engine = new UciEngine({ senden: (z) => kind.stdin.writable && kind.stdin.write(`${z}\n`), hoeren: (f) => hoerer.push(f) });
     kind.on('exit', () => {
+      // E282: gestorbene Engine sofort melden, statt auf die Zeitgrenze zu warten
+      engine.fehlerMelden(new Error('Die Engine ist ausgefallen.'));
       if (this.kind === kind) {
         this.kind = null;
         this.engine = null;
       }
     });
     kind.stdin.on('error', () => {});
-    this.engine = new UciEngine({ senden: (z) => kind.stdin.writable && kind.stdin.write(`${z}\n`), hoeren: (f) => hoerer.push(f) });
-    return this.engine;
+    this.engine = engine;
+    return engine;
   }
 
   async analysieren(a: AnalyseAuftrag): Promise<EngineAnalyse> {

@@ -471,12 +471,34 @@ export class Schachhaus {
     const r = await this.holen(url, { signal: AbortSignal.timeout(30 * 60_000) });
     if (!r.ok || !r.body) throw new Error(`Lichess: HTTP ${r.status}`);
     const quelle = Readable.fromWeb(r.body as never);
-    // zstd an den Anfangsbytes erkennen (28 B5 2F FD), nicht an der Adresse. Erstes Stück über den Iterator holen und vorn
-    // wieder einreihen – `once('readable')` + `unshift` verlor bei sehr kurzen Antworten das Stück, wenn der Strom schon zu Ende war.
+    // Anfang über den Iterator lesen (nicht `once('readable')` + `unshift` – das verlor bei sehr kurzen Antworten Daten).
+    // E282: Lichess stellt der Datei ein zstd-Skippable-Frame voran (Magie 0x184D2A50–5F, 4 Byte Länge, Inhalt) – Nodes
+    // Entpacker kennt das nicht („Unknown frame descriptor“). Darum alle führenden Skippable-Frames hier überspringen und
+    // zstd erst danach an den Anfangsbytes erkennen (28 B5 2F FD), nicht an der Adresse.
     const it = quelle[Symbol.asyncIterator]() as AsyncIterator<Buffer>;
-    const erst = await it.next();
-    if (erst.done || !erst.value?.length) throw new Error('Lichess: leere Antwort.');
-    const erster = Buffer.from(erst.value);
+    let vorn = Buffer.alloc(0);
+    let zuEnde = false;
+    const mindestens = async (n: number) => {
+      while (vorn.length < n && !zuEnde) {
+        const x = await it.next();
+        if (x.done) zuEnde = true;
+        else vorn = Buffer.concat([vorn, Buffer.from(x.value)]);
+      }
+      return vorn.length >= n;
+    };
+    const istSkippable = () => vorn.length >= 4 && (vorn.readUInt32LE(0) & 0xfffffff0) === 0x184d2a50;
+    while ((await mindestens(4)) && istSkippable()) {
+      if (!(await mindestens(8))) throw new Error('Lichess: Datei abgeschnitten.');
+      let rest = 8 + vorn.readUInt32LE(4);
+      while (rest > 0) {
+        if (!vorn.length && !(await mindestens(1))) throw new Error('Lichess: Datei abgeschnitten.');
+        const weg = Math.min(rest, vorn.length);
+        vorn = vorn.subarray(weg);
+        rest -= weg;
+      }
+    }
+    if (!vorn.length) throw new Error('Lichess: leere Antwort.');
+    const erster = vorn;
     async function* alles() {
       yield erster;
       for (;;) {
@@ -485,7 +507,7 @@ export class Schachhaus {
         yield Buffer.from(n.value);
       }
     }
-    const roh = Readable.from(alles(), { objectMode: false });
+    const roh = Readable.from(zuEnde ? [erster] : alles(), { objectMode: false });
     const istZstd = erster.length >= 4 && erster.readUInt32LE(0) === 0xfd2fb528;
     const strom = istZstd ? roh.pipe(zlib.createZstdDecompress()) : roh;
     const zeilen = createInterface({ input: strom, crlfDelay: Infinity });

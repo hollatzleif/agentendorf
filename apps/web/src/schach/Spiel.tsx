@@ -60,6 +60,66 @@ interface Partie {
 }
 
 const MERKER = 'schach-partie';
+/** E282: Brettgröße je Gerät (Breite der Brett-Spalte in px; fehlt = Standard nach Bildschirmhöhe) */
+const BRETT_MERKER = 'schach-brett-px';
+const BRETT_MIN = 280;
+const BRETT_MAX = 1400;
+function brettLaden(): number | null {
+  const n = Number(localStorage.getItem(BRETT_MERKER));
+  return Number.isFinite(n) && n >= BRETT_MIN && n <= BRETT_MAX ? n : null;
+}
+
+/** Griff unten rechts am Brett: ziehen = Größe, Pfeiltasten = ±40 px, Doppelklick = Standard */
+function BrettGriff({ px, setzen }: { px: number | null; setzen: (px: number | null) => void }) {
+  const start = useRef<{ x: number; y: number; breite: number } | null>(null);
+  const spalte = (e: HTMLElement) => e.closest('.schach-brett-spalte') as HTMLElement | null;
+  const begrenzen = (n: number) => Math.round(Math.max(BRETT_MIN, Math.min(BRETT_MAX, n)));
+  const merken = (n: number | null) => {
+    if (n === null) localStorage.removeItem(BRETT_MERKER);
+    else localStorage.setItem(BRETT_MERKER, String(n));
+    setzen(n);
+  };
+  return (
+    <button
+      type="button"
+      className="schach-griff"
+      aria-label="Brettgröße ändern (ziehen oder Pfeiltasten, Doppelklick = Standard)"
+      title="Ziehen = Brett größer/kleiner · Doppelklick = Standard"
+      data-testid="schach-griff"
+      onPointerDown={(e) => {
+        const s = spalte(e.currentTarget);
+        if (!s) return;
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        start.current = { x: e.clientX, y: e.clientY, breite: s.getBoundingClientRect().width };
+      }}
+      onPointerMove={(e) => {
+        const st = start.current;
+        if (!st) return;
+        // diagonal ziehen: die größere Bewegung zählt (das Brett bleibt quadratisch)
+        const d = Math.abs(e.clientX - st.x) >= Math.abs(e.clientY - st.y) ? e.clientX - st.x : e.clientY - st.y;
+        setzen(begrenzen(st.breite + d));
+      }}
+      onPointerUp={(e) => {
+        if (!start.current) return;
+        start.current = null;
+        const s = spalte(e.currentTarget);
+        if (s) merken(begrenzen(s.getBoundingClientRect().width));
+      }}
+      onPointerCancel={() => (start.current = null)}
+      onDoubleClick={() => merken(null)}
+      onKeyDown={(e) => {
+        const plus = e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === '+' ? 40 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === '-' ? -40 : 0;
+        if (!plus) return;
+        e.preventDefault();
+        const s = spalte(e.currentTarget);
+        merken(begrenzen((px ?? s?.getBoundingClientRect().width ?? 560) + plus));
+      }}
+    >
+      ⤡
+    </button>
+  );
+}
 const START = new Chess().fen();
 const ANALYSE_TIEFE = 12;
 
@@ -129,6 +189,9 @@ export function SpielAnsicht({ einstellungen, maiaDa, start, onGestartet }: { ei
   const [droht, setDroht] = useState(false);
   const [ansicht, setAnsicht] = useState<number | null>(null);
   const [fehler, setFehler] = useState('');
+  // E282: „Nochmal versuchen“ nach einem Engine-Fehler – rechnet Analyse (und ggf. Gegnerzug) neu
+  const [versuch, setVersuch] = useState(0);
+  const [brettPx, setBrettPx] = useState<number | null>(brettLaden);
   const [chatId, setChatId] = useState<string | null>(null);
   const gestartet = useRef<SpielStart | null>(null);
   const [eroeffnung, setEroeffnung] = useState<{ id: string; name: string } | null>(null);
@@ -184,9 +247,9 @@ export function SpielAnsicht({ einstellungen, maiaDa, start, onGestartet }: { ei
     return () => {
       aus = true;
     };
-    // nur bei neuer Stellung
+    // nur bei neuer Stellung (oder „Nochmal versuchen“)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [partie?.id, partie?.zuege.length]);
+  }, [partie?.id, partie?.zuege.length, versuch]);
 
   // Eröffnungsname (Lichess-Masters) für die ersten 24 Halbzüge – der zuletzt bekannte bleibt stehen, Fehler still
   useEffect(() => {
@@ -326,7 +389,12 @@ export function SpielAnsicht({ einstellungen, maiaDa, start, onGestartet }: { ei
     } finally {
       setDenkt(false);
     }
-    if (ref.current?.id === p.id && ref.current.ergebnis === '*') void gegnerZiehen(ref.current);
+    const jetzt = ref.current;
+    if (jetzt?.id !== p.id || jetzt.ergebnis !== '*') return;
+    // E282: Matt/Patt/Remis erkennt der Code auch ohne Engine-Urteil (fiel die Engine aus, lief die Partie sonst weiter)
+    const ende = endeMitVerlauf(jetzt);
+    if (ende) return beenden(jetzt, ende);
+    void gegnerZiehen(jetzt);
   };
 
   const nochmal = () => {
@@ -402,7 +470,7 @@ export function SpielAnsicht({ einstellungen, maiaDa, start, onGestartet }: { ei
   const momente = partie.zuege.map((z, i) => ({ z, i })).filter(({ z }) => z.urteil && (z.urteil.einstufung === 'fehler' || z.urteil.einstufung === 'patzer'));
 
   return (
-    <div className="schach-spiel" data-testid="schach-spiel">
+    <div className="schach-spiel" data-testid="schach-spiel" style={brettPx ? ({ '--schach-brett': `${brettPx}px` } as React.CSSProperties) : undefined}>
       <div className="schach-brett-spalte">
         <p className="schach-gegner">
           <strong>{partie.gegnerName}</strong> {partie.titel && <span className="leise">· {partie.titel}</span>}
@@ -416,6 +484,7 @@ export function SpielAnsicht({ einstellungen, maiaDa, start, onGestartet }: { ei
             </div>
           )}
           <Brett fen={zeigeFen} ausSicht={partie.farbe} ziehbar={ansicht === null && leifDran ? partie.farbe : null} letzterZug={letzter ? [letzter.uci.slice(0, 2), letzter.uci.slice(2, 4)] : null} pfeile={pfeile} onZug={(u) => void leifZieht(u)} />
+          <BrettGriff px={brettPx} setzen={setBrettPx} />
         </div>
         <p className="schach-gegner">
           <strong>Du</strong> ({partie.farbe === 'w' ? 'Weiß' : 'Schwarz'}) {leifDran && <span className="leise">· du bist dran</span>}
@@ -428,7 +497,26 @@ export function SpielAnsicht({ einstellungen, maiaDa, start, onGestartet }: { ei
       </div>
 
       <div className="schach-seite">
-        {fehler && <p className="fehler">{fehler}</p>}
+        {fehler && (
+          <p className="fehler" data-testid="schach-spielfehler">
+            {fehler}{' '}
+            {partie.ergebnis === '*' && !denkt && (
+              <button
+                type="button"
+                className="klein"
+                onClick={() => {
+                  setFehler('');
+                  setVersuch((v) => v + 1);
+                  const p = ref.current;
+                  if (p && p.ergebnis === '*' && new Chess(aktuelleFen(p)).turn() !== p.farbe) void gegnerZiehen(p);
+                }}
+                data-testid="schach-nochmal-versuchen"
+              >
+                Nochmal versuchen
+              </button>
+            )}
+          </p>
+        )}
 
         {wartet && (
           <div className={`karte schach-urteil ${wartet.einstufung}`} data-testid="schach-lernmodus">

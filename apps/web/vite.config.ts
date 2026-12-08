@@ -61,7 +61,10 @@ export default defineConfig({
         runtimeCaching: [],
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         // E197: Editor (Monaco, Sprachen, Worker, xterm) nie vorab laden – nur wer die Editor-Seite öffnet, holt ihn (online)
-        globIgnores: ['assets/editor/**'],
+        // E282: Stockfish findet seine .wasm über den #-Anhang der Worker-Adresse. Kommt das Skript aus dem Vorrat des
+        // Service Workers, trägt der Worker die Adresse OHNE Anhang (Antwort-URL) → falsche .wasm → HTML statt Engine.
+        // Darum nie vorab laden: ohne Antwort des Service Workers holt der Browser die Datei selbst, der Anhang bleibt.
+        globIgnores: ['assets/editor/**', 'assets/stockfish-*'],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
       },
     }),

@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { Chess } from 'chess.js';
 import {
   drohungen,
@@ -17,6 +17,7 @@ import {
   uciInfoLesen,
   zugBeurteilen,
   zugWaehlen,
+  UciEngine,
   type EngineAnalyse,
 } from '@dorf/shared/schach';
 import { ServerEngine } from '../src/schach/engine.js';
@@ -164,4 +165,46 @@ describe('echte Engine', () => {
     expect(t[1]!.feld).toBe('d6');
     expect(t[3]!.text).toContain('dxe5');
   }, 30_000);
+});
+
+describe('E282: UciEngine bei Ausfall', () => {
+  it('Worker-Fehler lehnt sofort ab (statt 30 s Stille), danach ist die Engine kaputt', async () => {
+    const gesendet: string[] = [];
+    const e = new UciEngine({ senden: (z) => gesendet.push(z), hoeren: () => {} });
+    const p = e.analysieren({ fen: new Chess().fen(), tiefe: 5 });
+    const p2 = e.analysieren({ fen: new Chess().fen(), tiefe: 5 });
+    await new Promise((ok) => setTimeout(ok, 5));
+    expect(gesendet).toContain('uci');
+    e.fehlerMelden(new Error('Die Engine ist ausgefallen.'));
+    await expect(p).rejects.toThrow('ausgefallen');
+    await expect(p2).rejects.toThrow('ausgefallen');
+    expect(e.kaputt).toBe(true);
+    await expect(e.analysieren({ fen: new Chess().fen(), tiefe: 5 })).rejects.toThrow('ausgefallen');
+  });
+
+  it('abgelaufene Zeitgrenze macht die Engine kaputt (der Aufrufer startet neu)', async () => {
+    vi.useFakeTimers();
+    try {
+      const e = new UciEngine({ senden: () => {}, hoeren: () => {} });
+      const p = e.analysieren({ fen: new Chess().fen(), tiefe: 5 });
+      const erwartet = expect(p).rejects.toThrow('antwortet nicht');
+      await vi.advanceTimersByTimeAsync(31_000);
+      await erwartet;
+      expect(e.kaputt).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('Server-Engine: gestorbener Prozess wird gemeldet und frisch gestartet', async () => {
+    const s = new ServerEngine({});
+    try {
+      expect((await s.analysieren({ fen: new Chess().fen(), tiefe: 4, multipv: 1 })).zeilen.length).toBe(1);
+      (s as unknown as { kind: { kill(sig: string): void } }).kind.kill('SIGKILL');
+      await new Promise((ok) => setTimeout(ok, 100));
+      expect((await s.analysieren({ fen: new Chess().fen(), tiefe: 4, multipv: 1 })).zeilen.length).toBe(1);
+    } finally {
+      s.beenden();
+    }
+  });
 });
