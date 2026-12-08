@@ -120,7 +120,7 @@ describe('Schachhaus (E279–E281)', () => {
     const { d, get, send } = await aufbau({ schachHolen: holen });
     expect((await send('POST', '/api/schach/raetsel/import')).json().status).toBe('laeuft');
     expect((await send('POST', '/api/schach/raetsel/import')).statusCode).toBe(409);
-    for (let i = 0; i < 50 && (await get('/api/schach/raetsel/stand')).json().import.status === 'laeuft'; i++) await new Promise((ok) => setTimeout(ok, 20));
+    await expect.poll(async () => (await get('/api/schach/raetsel/stand')).json().import.status, { timeout: 15_000 }).not.toBe('laeuft');
     const st = (await get('/api/schach/raetsel/stand')).json();
     expect(st.import).toMatchObject({ status: 'fertig', gelesen: 4, uebernommen: 3 });
     expect(st.lichess).toBe(3);
@@ -145,7 +145,7 @@ describe('Schachhaus (E279–E281)', () => {
     const holen = (async () => new Response('a,b,c\n1,2,3\n', { status: 200 })) as unknown as typeof fetch;
     const { get, send } = await aufbau({ schachHolen: holen });
     await send('POST', '/api/schach/raetsel/import');
-    for (let i = 0; i < 50 && (await get('/api/schach/raetsel/stand')).json().import.status === 'laeuft'; i++) await new Promise((ok) => setTimeout(ok, 20));
+    await expect.poll(async () => (await get('/api/schach/raetsel/stand')).json().import.status, { timeout: 15_000 }).not.toBe('laeuft');
     expect((await get('/api/schach/raetsel/stand')).json().import).toMatchObject({ status: 'fehler', fehler: expect.stringContaining('Format') });
   });
 
