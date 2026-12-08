@@ -471,16 +471,23 @@ export class Schachhaus {
     const r = await this.holen(url, { signal: AbortSignal.timeout(30 * 60_000) });
     if (!r.ok || !r.body) throw new Error(`Lichess: HTTP ${r.status}`);
     const quelle = Readable.fromWeb(r.body as never);
-    // zstd an den Anfangsbytes erkennen (28 B5 2F FD), nicht an der Adresse
-    const erster = await new Promise<Buffer | null>((ok, nein) => {
-      quelle.once('readable', () => ok(quelle.read() as Buffer | null));
-      quelle.once('error', nein);
-      quelle.once('end', () => ok(null));
-    });
-    if (!erster) throw new Error('Lichess: leere Antwort.');
-    quelle.unshift(erster);
+    // zstd an den Anfangsbytes erkennen (28 B5 2F FD), nicht an der Adresse. Erstes Stück über den Iterator holen und vorn
+    // wieder einreihen – `once('readable')` + `unshift` verlor bei sehr kurzen Antworten das Stück, wenn der Strom schon zu Ende war.
+    const it = quelle[Symbol.asyncIterator]() as AsyncIterator<Buffer>;
+    const erst = await it.next();
+    if (erst.done || !erst.value?.length) throw new Error('Lichess: leere Antwort.');
+    const erster = Buffer.from(erst.value);
+    async function* alles() {
+      yield erster;
+      for (;;) {
+        const n = await it.next();
+        if (n.done) return;
+        yield Buffer.from(n.value);
+      }
+    }
+    const roh = Readable.from(alles(), { objectMode: false });
     const istZstd = erster.length >= 4 && erster.readUInt32LE(0) === 0xfd2fb528;
-    const strom = istZstd ? quelle.pipe(zlib.createZstdDecompress()) : quelle;
+    const strom = istZstd ? roh.pipe(zlib.createZstdDecompress()) : roh;
     const zeilen = createInterface({ input: strom, crlfDelay: Infinity });
     const db = this.o.db;
     const einfuegen = db.prepare('INSERT OR REPLACE INTO schach_raetsel (id, fen, zuege, rating, themen, beliebtheit) VALUES (?, ?, ?, ?, ?, ?)');
@@ -515,6 +522,7 @@ export class Schachhaus {
     }
     if (stapel.length) schreiben();
     zeilen.close();
+    roh.destroy();
     quelle.destroy();
   }
 
