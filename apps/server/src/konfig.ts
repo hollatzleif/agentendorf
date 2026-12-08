@@ -53,6 +53,7 @@ const Schema = z.object({
   // E227 Hafen: Kryptowerk (eigener Container, Paper Trading) – ohne Geheimnis ist der Hafen aus
   KRYPTO_URL: z.string().default('http://kryptowerk:4300'),
   KRYPTO_GEHEIMNIS: z.string().optional(),
+  HAFEN_TURNIER_LLM_TAG_USD: z.string().optional(),
   WETTER_URL: z.string().optional(),
   WETTER_ORT: z.string().default('Konstanz'),
   // Etappe 7: Börse – Kurse von EODHD (Leifs Schlüssel, nur .env), Wechselkurs von der EZB (ohne Schlüssel)
@@ -129,6 +130,8 @@ export interface Konfig {
   paketwerkUrl: string;
   kryptoUrl: string;
   kryptoGeheimnis?: string;
+  /** E278: Tagesdeckel für die LLM-Entscheidungen aller Turnier-Bots zusammen (US-Dollar, Standard 2) */
+  turnierLlmTagUsd?: number;
   browserUrl: string;
   wetterUrl?: string;
   wetterOrt: string;
@@ -191,6 +194,7 @@ export function konfigLaden(env: NodeJS.ProcessEnv = process.env): Konfig {
     paketwerkUrl: e.PAKETWERK_URL,
     kryptoUrl: e.KRYPTO_URL.replace(/\/$/, ''),
     kryptoGeheimnis: e.KRYPTO_GEHEIMNIS && e.KRYPTO_GEHEIMNIS.length >= 32 ? e.KRYPTO_GEHEIMNIS : undefined,
+    turnierLlmTagUsd: Number(e.HAFEN_TURNIER_LLM_TAG_USD ?? '') > 0 ? Math.min(50, Number(e.HAFEN_TURNIER_LLM_TAG_USD)) : undefined,
     browserUrl: e.BROWSER_URL,
     wetterUrl: e.WETTER_URL || undefined,
     wetterOrt: e.WETTER_ORT,

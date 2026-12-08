@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { KRYPTO_BANDIT_STANDARD, KRYPTO_MUSTER_MODELLE, KRYPTO_RL_STANDARD, KRYPTO_STANDARD, KRYPTO_VORLAGEN, type KryptoWerft, type KryptoBacktest, type KryptoBot, type KryptoEinstellung, type KryptoKennzahlen, type KryptoMusterKonsole, type KryptoMusterModellInfo, type KryptoMusterStatus, type KryptoTerminal, type KryptoUebersicht } from '@dorf/shared';
+import { KRYPTO_TURNIER_MAX, KRYPTO_BANDIT_STANDARD, KRYPTO_MUSTER_MODELLE, KRYPTO_RL_STANDARD, KRYPTO_STANDARD, KRYPTO_VORLAGEN, type KryptoWerft, type KryptoBacktest, type KryptoBot, type KryptoEinstellung, type KryptoKennzahlen, type KryptoMusterKonsole, type KryptoMusterModellInfo, type KryptoMusterStatus, type KryptoTerminal, type KryptoUebersicht } from '@dorf/shared';
 import type { DB } from '../db.js';
 import { DorfFehler } from '../fehler.js';
 import type { Hafen } from '../krypto-dorf.js';
@@ -26,17 +26,22 @@ export const HAFEN_AGENT_MAX_PROMPT = 2;
 export const HAFEN_AGENT_MAX_RL = 1;
 export const HAFEN_FLOTTE_MAX = 20;
 const AGENTENBOTS = 'hafen_agentenbots';
+/** E278: Turnier-Bots (Gruppe turnier) haben einen eigenen Platz – sie zählen nicht in die Grenzen oben */
+const zaehlt = (b: KryptoBot) => b.gruppe !== 'turnier';
 
 const EINSTELLUNG_BESCHREIBUNG =
   'Teil-Einstellung – nur was vom Standard (anlegen) bzw. vom jetzigen Stand (ändern) abweicht. Felder: name (≤ 40), avatar (ein Emoji), art ("regeln" | "prompt" | "rl"), prompt (Strategie in Worten, ≤ 4000, nur art prompt), startkapitalSol (Paper-Spielgeld, Standard 10), minSicherheit (0–1, Prompt-Bots), regeln: {minPunkte 0–100, musterGewicht 0–30 (so viele Punkte darf der Rat des Muster-Modells beisteuern; 0 = nur anzeigen, Standard; > 0 heißt auch: sieht der aktive Absturz-Erkenner ≥ 70 %, verkauft auch ein Regel-/Prompt-Bot sofort), alarm: {anstiegProzent, fallProzent} (E237, Standard 15/10: Alarm der Kursvorhersage – 🚀 bei erwartetem Anstieg ≥ anstiegProzent in 2 min (oder Pump-Erkenner), 💥 bei erwartetem Fall ≥ fallProzent (oder Absturz-Erkenner); wirkt bei RL-Bots immer, bei Regel-/Prompt-Bots nur mit musterGewicht > 0: 🚀 kauft auch unter minPunkte bzw. ohne LLM-Zustimmung – Rug-/Dev-/Bundle-Sperren, Filter und Risk-Gate gelten weiter; 💥 verkauft eine gehaltene Position sofort, auch live, und kauft nie)}, rl: {minSicherheit 0–1 (Kauf erst ab dieser Wahrscheinlichkeit des Muster-Modells – oder bei Pump-Signal ≥ 0,3), erkunden 0–0,3 (Anteil zufälliger Handlungen zum Lernen), nachschuss true/false (frisches Paper-Spielgeld nach Pleite – zählt nie als Gewinn), maxAbsturz 0–1 (kein Kauf, wenn der Absturz-Erkenner mindestens so viel sieht; Standard 0,35; gehalten ab 0,7 immer sofort raus)} – nur art rl, RL-Bots handeln nur Paper, filter: {maxRugScore, keineGefahr, minVolumenUsdM5, minKaeufeM5, minKaufVerhaeltnis, minAlterSek, maxAlterSek, minMarketCapUsd, maxMarketCapUsd, maxDevProzent, maxDevTokens24h (andere Tokens desselben Erstellers in 24 h), minEchtzeitKaufVerhaeltnis (Käufe÷Verkäufe der letzten 60 s aus dem Echtzeit-Strom, 0 = aus), maxTopHalterProzent, minLiquiditaetSol}, limits: {einsatzProTradeSol, positionProzent, maxTagesverlustSol, maxOffen, maxLlmProTag}, ausstieg: {takeProfit: [{beiProzent, verkaufProzent}] (ersetzt die ganze Liste), stopLossProzent, trailingProzent, maxHaltMinuten, notausEinzelverkaufProzent (sofort raus, wenn EIN Verkauf die Liquidität um so viel % senkt, 0 = aus)}, simulation: {verzoegerungMs ≥ 300, prioritaetSol, fehlschlagProzent, portalGebuehrProzent}, slippageProzent. Unterobjekte werden Feld für Feld zusammengeführt. ' +
   'E252 Werft-Bausteine (für Regel-, Prompt- und Lern-Bots; verschachtelte Objekte immer vollständig angeben): filter.kurveMinProzent/kurveMaxProzent (Füllstand der Bonding Curve 0–100 %, nur Tokens dazwischen; 0/100 = aus – z. B. 60/95 für Tokens kurz vor dem Abschluss), regeln.schwarm: {an, minBots 1–20, minuten 1–240, pflicht} (je ANDERER Bot der Flotte, der den Token in den letzten minuten gekauft hat, +10 Punkte bis 30; pflicht = kein Kauf darunter), ausstieg.volatil: {an, slFaktor 0,5–10, tpFaktor 0,5–20} (Stopp und Trailing = slFaktor × Schwankung der letzten 2 min, erste Take-Profit-Stufe bei tpFaktor × Schwankung, beim Kauf festgehalten), ausstieg.zeitStopp: {minuten (0 = aus), minPlusProzent} (raus, wenn nach so vielen Minuten das Plus darunter liegt). ' +
-  'art "bandit" = Lern-Bot: bandit: {arme: [{name (eindeutig, ≤ 24), minPunkte, takeProfit: [{beiProzent, verkaufProzent}], stopLossProzent, trailingProzent, maxHaltMinuten}] (2–10 Varianten), vorwissen 1–20 (Standard 3)} – zieht je Kandidat per Thompson Sampling eine Variante, kauft ab deren minPunkte mit deren Ausstiegen und lernt aus jedem geschlossenen Trade die Rendite nach Gebühren (gute Varianten werden öfter gezogen). Ohne bandit gelten 6 Standard-Varianten. Statt alles selbst zu bauen: hafen_bot_anlegen mit vorlage (siehe hafen_vorlagen).';
+  'art "bandit" = Lern-Bot: bandit: {arme: [{name (eindeutig, ≤ 24), minPunkte, takeProfit: [{beiProzent, verkaufProzent}], stopLossProzent, trailingProzent, maxHaltMinuten}] (2–10 Varianten), vorwissen 1–20 (Standard 3)} – zieht je Kandidat per Thompson Sampling eine Variante, kauft ab deren minPunkte mit deren Ausstiegen und lernt aus jedem geschlossenen Trade die Rendite nach Gebühren (gute Varianten werden öfter gezogen). Ohne bandit gelten 6 Standard-Varianten. Statt alles selbst zu bauen: hafen_bot_anlegen mit vorlage (siehe hafen_vorlagen). ' +
+  'E276 Markt dex (markt: "pumpfun" Standard | "dex"): Solana-DEX-Pools (PumpSwap, Raydium, Meteora, Orca) über DexScreener/GeckoTerminal, Kurse jede Minute in US-Dollar; im Markt dex nur art "regeln" oder "turnier"; Pump.fun-Filter (Rug, Dev, Kurve …) gelten dort nicht, minAlterSek/maxAlterSek = Alter des Pools (bis 30 Tage). Felder (alle optional, fehlend = aus): filter.minLiquiditaetUsd/maxLiquiditaetUsd (Pool-Liquidität in $, max = Gebühren-Bremse), filter.minTxH1 (Trades in 1 h), filter.minHistorieMinuten (so lange selbst beobachtet), filter.ruecksetzer60m: {minProzent, maxProzent} (nur kaufen, wenn der Kurs so viel unter dem 60-min-Hoch liegt, z. B. 8/30), filter.maxAenderungH1/maxAenderungM5 (nicht hinterherlaufen: Kursänderung in % darunter), filter.minAbsAenderungH1 (|Änderung 1 h| mindestens), filter.maxLiqZuMcap: {grenze 0–1, unterStunden} (Rug-Filter für junge Pools: Liquidität ÷ Marktwert darunter); regeln.sortierung: "trending" (Boost-Top/GeckoTerminal-Trending, dann Dip −5…−20 % in 1 h, dann Volumen) | "buzz" (meiste X-Posts) | "volumenSpike" (Volumen 5 min × 12 ÷ Volumen 1 h) | "juengste" | "buzzDip" (≥ 5 X-Posts und 8–30 % unter dem 60-min-Hoch), regeln.topN (so viele Kandidaten in den Brief, Standard 3), regeln.taktMinuten (nur alle N Minuten ein Einstieg, Ausstiege jede Minute), regeln.signale.xBuzz: {an, minPosts, minuten} (X-Posts zur Mint/zum Cashtag; ohne X-Schlüssel oder nach dem Tagesdeckel bleibt der Bot in Cash); limits.budgetUsd (Startkapital in $, wird zum SOL-Kurs umgerechnet), limits.einsatzProTradeUsd, limits.maxTagesverlustUsd; ausstieg.stil: "full" (alles bei TP) | "split" (tpVerkaufProzent, Standard 50 %, verkaufen, Rest-Stopp auf Einstand, dann Trailing) | "runner" (Standard 25 %), ausstieg.tpVerkaufProzent, ausstieg.runnerTrailProzent (Trailing vom Hoch für den Rest, Standard 15), ausstieg.liquiditaetNotausUsd (sofort raus unter dieser Liquidität), ausstieg.maxHaltMinuten 0 = keine Zeitgrenze; TP = takeProfit[0].beiProzent; simulation.gebuehrModell: "realistisch" (Pool-Gebühr, Preiseinfluss, Netzgebühr, Verzögerung, Fehlschläge) | "flat" (nur simulation.gebuehrProSeiteProzent je Kauf/Verkauf, keine Slippage – Turnier-Regeln). ' +
+  'Beispiel Starter (trending-list-follower): {"markt":"dex","name":"trending-list-follower","filter":{"minAlterSek":0,"maxAlterSek":2592000,"minLiquiditaetUsd":20000,"maxLiquiditaetUsd":150000},"regeln":{"sortierung":"trending","topN":3},"limits":{"budgetUsd":1000,"einsatzProTradeUsd":100,"positionProzent":100,"maxOffen":3},"ausstieg":{"takeProfit":[{"beiProzent":8,"verkaufProzent":50}],"stopLossProzent":20,"stil":"split","runnerTrailProzent":15,"maxHaltMinuten":0},"simulation":{"gebuehrModell":"flat","gebuehrProSeiteProzent":0.5}}. ' +
+  'E278 art "turnier" (nur markt dex, prompt = Persönlichkeit + Strategie wie im Turnier, ≥ 10 Zeichen): der Code filtert und sortiert, ein LLM wählt aus den Top-N wie diese Persönlichkeit (höchstens 0,10 $ je Bot und Tag, Tagesdeckel für alle) – ist ein Deckel erreicht, kauft die Regel Platz 1.';
 
 export const HAFEN_DEFINITIONEN: Record<HafenWerkzeug, Omit<WerkzeugDefinition, 'name'> & { name: HafenWerkzeug }> = {
   hafen_uebersicht: {
     name: 'hafen_uebersicht',
     description:
-      'Die Flotte im Hafen (Krypto-Bots für Pump.fun): jeder Bot mit Kennung, Art, Modus (paper/LIVE), Status und Kennzahlen NACH Gebühren (Gewinn, Trefferquote, max. Drawdown, Trades, Umsatz, Gebühren, heute), dazu Not-Aus und Datenlage. Nur lesen.',
+      'Die Flotte im Hafen (Krypto-Bots für Pump.fun und Solana-DEX): jeder Bot mit Kennung, Art, Markt, Gruppe, Modus (paper/LIVE), Status und Kennzahlen NACH Gebühren (Gewinn, Trefferquote, max. Drawdown, Trades, Umsatz, Gebühren, heute), dazu Not-Aus, Datenlage, Markt dex und X-Buzz. Bots einer Gruppe (z. B. turnier) stehen als Rangliste nach Gewinn. Nur lesen.',
     input_schema: { type: 'object', properties: {}, required: [], additionalProperties: false },
   },
   hafen_bot_lesen: {
@@ -102,6 +107,34 @@ export const HAFEN_DEFINITIONEN: Record<HafenWerkzeug, Omit<WerkzeugDefinition, 
       additionalProperties: false,
     },
   },
+  hafen_bots_anlegen: {
+    name: 'hafen_bots_anlegen',
+    description: `E278: Viele PAPER-Bots auf einmal in einer Gruppe anlegen (gruppe "turnier": höchstens ${KRYPTO_TURNIER_MAX} Bots, nur markt "dex", nie live, zählen NICHT in die Grenzen von hafen_bot_anlegen). Je Eintrag eine Teil-Einstellung (über den Standard gelegt, siehe hafen_bot_anlegen) – für Turnier-Kopien art "turnier" mit prompt = Persönlichkeit + Strategie, oder art "regeln". Ein fehlerhafter Eintrag hält die anderen nicht auf (Ergebnis je Eintrag). Leif bekommt EIN „Rückgängig“ für alle.`,
+    input_schema: {
+      type: 'object',
+      properties: {
+        gruppe: { type: 'string', enum: ['turnier'], description: 'Gruppe der Bots' },
+        bots: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 50,
+          items: { type: 'object', properties: { einstellung: { type: 'object', description: 'Teil-Einstellung (wie bei hafen_bot_anlegen; markt "dex" wird gesetzt)' }, starten: { type: 'boolean', description: 'sofort laufen (Standard ja)' } }, required: ['einstellung'], additionalProperties: false },
+        },
+      },
+      required: ['gruppe', 'bots'],
+      additionalProperties: false,
+    },
+  },
+  hafen_gruppe_status: {
+    name: 'hafen_gruppe_status',
+    description: 'E278: Alle Bots einer Gruppe (z. B. turnier) laufen lassen oder pausieren (pausiert kauft nichts Neues, offene Positionen laufen nach ihren Ausstiegen weiter).',
+    input_schema: {
+      type: 'object',
+      properties: { gruppe: { type: 'string', enum: ['turnier'] }, status: { type: 'string', enum: ['laeuft', 'pausiert'] } },
+      required: ['gruppe', 'status'],
+      additionalProperties: false,
+    },
+  },
   hafen_bot_status: {
     name: 'hafen_bot_status',
     description: 'Einen PAPER-Bot laufen lassen oder pausieren (pausiert kauft er nichts Neues; offene Positionen verkauft er weiter nach Ausstiegsregeln). Live-Bots nur Leif.',
@@ -130,8 +163,8 @@ export const HAFEN_DEFINITIONEN: Record<HafenWerkzeug, Omit<WerkzeugDefinition, 
   },
   hafen_bot_loeschen: {
     name: 'hafen_bot_loeschen',
-    description: `Einen EIGENEN Paper-Bot löschen – nur Bots, die ein Agent angelegt hat (in hafen_uebersicht mit „🤖 Agent“ markiert), nie Leifs Bots, nie Live-Bots. Trades und Kurve sind danach weg: vorher das Wichtigste ins Logbuch schreiben. Nicht zurücknehmbar.`,
-    input_schema: { type: 'object', properties: { bot: { type: 'string', description: 'Kennung oder Name' }, grund: { type: 'string', description: 'Ein Satz: warum (≤ 200)' } }, required: ['bot', 'grund'], additionalProperties: false },
+    description: `Einen EIGENEN Paper-Bot löschen – nur Bots, die ein Agent angelegt hat (in hafen_uebersicht mit „🤖 Agent“ markiert), nie Leifs Bots, nie Live-Bots. Trades und Kurve sind danach weg: vorher das Wichtigste ins Logbuch schreiben. Nicht zurücknehmbar. Bots der Gruppe turnier (E278) gehören nicht zu deiner Flotte und zählen nicht in deine Grenzen – löschen nur, wenn Leif es für das Turnier will (dann turnier: true).`,
+    input_schema: { type: 'object', properties: { bot: { type: 'string', description: 'Kennung oder Name' }, grund: { type: 'string', description: 'Ein Satz: warum (≤ 200)' }, turnier: { type: 'boolean', description: 'true = auch einen Bot der Gruppe turnier löschen (nur auf Leifs Wunsch)' } }, required: ['bot', 'grund'], additionalProperties: false },
   },
   hafen_muster: {
     name: 'hafen_muster',
@@ -209,11 +242,25 @@ function agentenBotsSetzen(db: DB, ids: string[]) {
 function botZeile(b: KryptoBot, eigene: string[] = []) {
   const e = b.einstellung;
   const modus = b.modus === 'live' ? `LIVE (Budget ${b.live?.budgetSol ?? '?'} SOL)` : 'paper';
-  return `- ${e.avatar} ${e.name} · ${b.id} · ${artText(e.art)} · ${modus} · ${b.status}${eigene.includes(b.id) ? ' · 🤖 Agent' : ' · Leifs Bot'} · seit ${b.abschnittSeit.slice(0, 16).replace('T', ' ')} UTC\n  ${kennzahlenText(b.kennzahlen)}`;
+  return `- ${e.avatar} ${e.name} · ${b.id} · ${artText(e.art)}${e.markt === 'dex' ? ' · dex' : ''}${b.gruppe ? ` · Gruppe ${b.gruppe}` : ''} · ${modus} · ${b.status}${eigene.includes(b.id) ? ' · 🤖 Agent' : ' · Leifs Bot'} · seit ${b.abschnittSeit.slice(0, 16).replace('T', ' ')} UTC\n  ${kennzahlenText(b.kennzahlen)}`;
+}
+
+/** E278: Rangliste einer Gruppe nach Gewinn (nach Gebühren) */
+function gruppeText(g: string, bots: KryptoBot[]): string[] {
+  const r = [...bots].sort((a, b) => b.kennzahlen.gewinnSol - a.kennzahlen.gewinnSol);
+  const laufen = r.filter((b) => b.status === 'laeuft').length;
+  const summe = r.reduce((x, b) => x + b.kennzahlen.gewinnSol, 0);
+  return [
+    `Gruppe ${g}: ${r.length} Bots (${laufen} laufen) · zusammen ${sol(summe)} nach Gebühren – Rangliste:`,
+    ...r.map((b, i) => {
+      const k = b.kennzahlen;
+      return `${i + 1}. ${b.einstellung.avatar} ${b.einstellung.name} · ${b.id} · ${b.status} · ${sol(k.gewinnSol)} (${pz(k.gewinnProzent)}) · ${k.trades} Trades · Treffer ${k.trefferquote == null ? "–" : `${Math.round(k.trefferquote * 100)} %`} · offen ${k.offen}`;
+    }),
+  ];
 }
 
 function artText(art: KryptoEinstellung['art']) {
-  return art === 'prompt' ? 'Prompt' : art === 'rl' ? 'RL (Muster-Modell)' : art === 'bandit' ? 'Lern-Bot (Bandit)' : 'Regeln';
+  return art === 'prompt' ? 'Prompt' : art === 'rl' ? 'RL (Muster-Modell)' : art === 'bandit' ? 'Lern-Bot (Bandit)' : art === 'turnier' ? 'Turnier (Brief → LLM)' : 'Regeln';
 }
 
 /** E252: Lernstand eines Lern-Bots als Text */
@@ -352,9 +399,15 @@ export async function hafenAufrufen(name: HafenWerkzeug, eingabe: unknown, u: Ha
   switch (name) {
     case 'hafen_uebersicht': {
       const f = await flotte();
+      const ag = agentenBots(u.db);
+      const ohne = f.bots.filter((b) => !b.gruppe);
+      const gruppen = [...new Set(f.bots.map((b) => b.gruppe).filter((g): g is NonNullable<typeof g> => !!g))];
+      const d = f.dex;
       const text = [
         `Hafen: ${f.bots.length} Bots · Not-Aus ${f.notaus ? 'AKTIV' : 'aus'} · Daten ${f.datenOnline ? 'online' : 'OFFLINE'} · ${f.beobachtet} Tokens beobachtet${f.solUsd ? ` · 1 SOL ≈ ${f.solUsd.toFixed(2)} $` : ''} · Live ${f.liveMoeglich ? 'eingerichtet' : 'nicht eingerichtet'}`,
-        ...f.bots.map((b) => botZeile(b, agentenBots(u.db))),
+        ...(d ? [`Markt dex: ${d.beobachtet} Pools beobachtet${d.fehler ? ` · Fehler: ${d.fehler}` : ''} · X-Buzz ${d.xbuzz?.eingerichtet ? `eingerichtet (heute ${d.xbuzz.abfragenHeute} Abfragen, ${d.xbuzz.usdHeute.toFixed(2)} von ${d.xbuzz.deckelUsd.toFixed(2)} $)${d.xbuzz.fehler ? ` · ${d.xbuzz.fehler}` : ''}` : 'NICHT eingerichtet (Bots, die ihn brauchen, bleiben in Cash)'}`] : []),
+        ...ohne.map((b) => botZeile(b, ag)),
+        ...gruppen.flatMap((g) => gruppeText(g, f.bots.filter((b) => b.gruppe === g))),
       ].join('\n');
       u.log(name, eingabe, `${f.bots.length} Bots`, true);
       return { ok: true, text };
@@ -386,7 +439,8 @@ export async function hafenAufrufen(name: HafenWerkzeug, eingabe: unknown, u: Ha
         u.log(name, eingabe, t, false);
         return { ok: false, text: t };
       }
-      const f = await flotte();
+      const f0 = await flotte();
+      const f = { ...f0, bots: f0.bots.filter(zaehlt) };
       const eigene = f.bots.filter((b) => agentenBots(u.db).includes(b.id));
       const eigeneOhneRl = eigene.filter((b) => b.einstellung.art !== 'rl'); // E237: der RL-Bot hat einen eigenen Platz
       if ('modus' in e.einstellung) delete e.einstellung.modus; // es gibt nur Paper
@@ -407,7 +461,7 @@ export async function hafenAufrufen(name: HafenWerkzeug, eingabe: unknown, u: Ha
         return { ok: false, text: grenze };
       }
       const b = await h.anfrage<KryptoBot>('POST', '/bots', { einstellung });
-      agentenBotsSetzen(u.db, [...agentenBots(u.db).filter((id) => f.bots.some((x) => x.id === id)), b.id]);
+      agentenBotsSetzen(u.db, [...agentenBots(u.db).filter((id) => f0.bots.some((x) => x.id === id)), b.id]);
       if (b.modus !== 'paper') throw new DorfFehler(500, 'Unerwartet: neuer Bot ist nicht im Paper Trading.');
       let status = b.status;
       if (!e.starten && b.status === 'laeuft') status = (await h.anfrage<KryptoBot>('POST', `/bots/${b.id}/status`, { status: 'pausiert' })).status;
@@ -424,7 +478,7 @@ export async function hafenAufrufen(name: HafenWerkzeug, eingabe: unknown, u: Ha
       // E237: ein Art-Wechsel eines eigenen Bots darf die Grenzen (10 Regel-/Prompt-Bots, 2 Prompt, 1 RL) nicht umgehen
       const neueArt = e.einstellung.art;
       if (typeof neueArt === 'string' && neueArt !== b.einstellung.art && agentenBots(u.db).includes(b.id)) {
-        const andere = f.bots.filter((x) => x.id !== b.id && agentenBots(u.db).includes(x.id));
+        const andere = f.bots.filter((x) => x.id !== b.id && zaehlt(x) && agentenBots(u.db).includes(x.id));
         const zahl = (art: string) => andere.filter((x) => x.einstellung.art === art).length;
         const grenze =
           neueArt === 'rl' && zahl('rl') >= HAFEN_AGENT_MAX_RL
@@ -446,6 +500,42 @@ export async function hafenAufrufen(name: HafenWerkzeug, eingabe: unknown, u: Ha
       u.log(name, { bot: b.id, felder: geaendert }, text, true, undefined, 'geschrieben');
       return { ok: true, text };
     }
+    case 'hafen_bots_anlegen': {
+      const e = z.object({ gruppe: z.enum(['turnier']), bots: z.array(z.object({ einstellung: Teil, starten: z.boolean().default(true) })).min(1).max(KRYPTO_TURNIER_MAX) }).parse(eingabe);
+      const f = await flotte();
+      const schon = f.bots.filter((b) => b.gruppe === e.gruppe).length;
+      if (schon + e.bots.length > KRYPTO_TURNIER_MAX) {
+        const t = `Die Gruppe ${e.gruppe} hat schon ${schon} Bots – höchstens ${KRYPTO_TURNIER_MAX}. Erst schwache löschen (hafen_bot_loeschen) oder weniger anlegen.`;
+        u.log(name, { gruppe: e.gruppe, anzahl: e.bots.length }, t, false);
+        return { ok: false, text: t };
+      }
+      const liste = e.bots.map((x) => {
+        const teil = { ...x.einstellung };
+        delete teil.modus;
+        return { einstellung: einstellungZusammenfuehren(KRYPTO_STANDARD, { markt: 'dex', ...teil }), starten: x.starten };
+      });
+      const r = await h.anfrage<{ ergebnisse: ({ ok: true; bot: KryptoBot } | { ok: false; fehler: string })[] }>('POST', '/bots/stapel', { gruppe: e.gruppe, bots: liste });
+      const neu = r.ergebnisse.flatMap((x) => (x.ok ? [x.bot] : []));
+      if (neu.some((b) => b.modus !== 'paper')) throw new DorfFehler(500, 'Unerwartet: neuer Bot ist nicht im Paper Trading.');
+      if (neu.length) {
+        agentenBotsSetzen(u.db, [...agentenBots(u.db).filter((id) => f.bots.some((x) => x.id === id)), ...neu.map((b) => b.id)]);
+        await u.merken('hafen_bots_angelegt', `Hafen: ${neu.length} Paper-Bots in der Gruppe ${e.gruppe} angelegt`, { ids: neu.map((b) => b.id), gruppe: e.gruppe });
+      }
+      const zeilen = r.ergebnisse.map((x, i) => {
+        const nameI = String((liste[i]!.einstellung as { name?: unknown }).name ?? `#${i + 1}`);
+        return x.ok ? `✓ ${x.bot.einstellung.avatar} ${x.bot.einstellung.name} (${x.bot.id}) – ${x.bot.status === 'laeuft' ? 'läuft' : x.bot.status}` : `✗ ${nameI}: ${x.fehler}`;
+      });
+      const text = `${neu.length} von ${liste.length} Bots in der Gruppe ${e.gruppe} angelegt (Paper Trading, Markt dex). Leif kann alle mit einem Klick zurücknehmen.${f.notaus ? ' Achtung: Not-Aus ist aktiv.' : ''}\n${zeilen.join('\n')}`;
+      u.log(name, { gruppe: e.gruppe, anzahl: liste.length, angelegt: neu.length }, `${neu.length}/${liste.length} angelegt`, neu.length > 0, undefined, 'geschrieben');
+      return { ok: neu.length > 0, text };
+    }
+    case 'hafen_gruppe_status': {
+      const e = z.object({ gruppe: z.enum(['turnier']), status: z.enum(['laeuft', 'pausiert']) }).parse(eingabe);
+      const r = await h.anfrage<{ bots: number }>('POST', `/gruppen/${e.gruppe}/status`, { status: e.status });
+      const text = `Gruppe ${e.gruppe}: ${r.bots} Bots ${e.status === 'laeuft' ? 'laufen' : 'pausiert'}.`;
+      u.log(name, eingabe, text, true);
+      return { ok: true, text };
+    }
     case 'hafen_bot_status': {
       const e = z.object({ bot: z.string().min(1).max(100), status: z.enum(['laeuft', 'pausiert']) }).parse(eingabe);
       const b = finden(await flotte(), e.bot);
@@ -465,8 +555,9 @@ export async function hafenAufrufen(name: HafenWerkzeug, eingabe: unknown, u: Ha
         return { ok: true, text: backtestText(j) };
       }
       if (!e.bot && !e.einstellung) {
-        const l = await h.anfrage<{ bereich: { von: string | null; bis: string | null }; jobs: KryptoBacktest[] }>('GET', '/backtests');
-        const text = `Aufzeichnungen: ${l.bereich.von?.slice(0, 16) ?? '–'} bis ${l.bereich.bis?.slice(0, 16) ?? '–'} UTC\n${l.jobs.slice(0, 10).map((j) => `- ${j.id} · ${j.name} · ${j.status}${j.ergebnis ? ` · ${sol(j.ergebnis.kennzahlen.gewinnSol)}` : ''}`).join('\n') || '(noch keine Backtests)'}`;
+        const l = await h.anfrage<{ bereich: { von: string | null; bis: string | null }; bereichDex?: { von: string | null; bis: string | null }; jobs: KryptoBacktest[] }>('GET', '/backtests');
+        const dexB = l.bereichDex?.von ? ` · Markt dex: ${l.bereichDex.von.slice(0, 16)} bis ${l.bereichDex.bis?.slice(0, 16) ?? '–'} UTC` : ' · Markt dex: noch keine';
+        const text = `Aufzeichnungen Pump.fun: ${l.bereich.von?.slice(0, 16) ?? '–'} bis ${l.bereich.bis?.slice(0, 16) ?? '–'} UTC${dexB}\n${l.jobs.slice(0, 10).map((j) => `- ${j.id} · ${j.name} · ${j.status}${j.ergebnis ? ` · ${sol(j.ergebnis.kennzahlen.gewinnSol)}` : ''}`).join('\n') || '(noch keine Backtests)'}`;
         u.log(name, eingabe, `${l.jobs.length} Backtests`, true);
         return { ok: true, text };
       }
@@ -485,9 +576,14 @@ export async function hafenAufrufen(name: HafenWerkzeug, eingabe: unknown, u: Ha
       return { ok: true, text: `${backtestText(j)}\nMit hafen_backtest {"id": "${j.id}"} abfragen.` };
     }
     case 'hafen_bot_loeschen': {
-      const e = z.object({ bot: z.string().min(1).max(100), grund: z.string().trim().min(3).max(200) }).parse(eingabe);
+      const e = z.object({ bot: z.string().min(1).max(100), grund: z.string().trim().min(3).max(200), turnier: z.boolean().default(false) }).parse(eingabe);
       const b = finden(await flotte(), e.bot);
       nurPaper(b);
+      if (b.gruppe === 'turnier' && !e.turnier) {
+        const t = `${b.einstellung.name} gehört zur Gruppe turnier – nicht zu deiner Flotte. Nur auf Leifs Wunsch mit turnier: true löschen.`;
+        u.log(name, eingabe, t, false);
+        return { ok: false, text: t };
+      }
       if (!agentenBots(u.db).includes(b.id)) {
         const t = `${b.einstellung.name} ist Leifs Bot – löschen darf ihn nur Leif. Du kannst ihn höchstens empfehlen.`;
         u.log(name, eingabe, t, false);

@@ -532,6 +532,13 @@ export async function dorfStarten(
     await hafen.anfrage('DELETE', `/bots/${x.id}`);
     return `Bot „${x.name}“ wieder gelöscht.`;
   });
+  // E278: viele Bots auf einmal (hafen_bots_anlegen) – ein Eintrag, alle wieder weg (schon gelöschte zählen nicht)
+  agenten.rueckgaengig.registrieren('hafen_bots_angelegt', async (x: { ids: string[]; gruppe?: string }) => {
+    const da = new Set((await hafen.anfrage<KryptoUebersicht>('GET', '/uebersicht')).bots.map((b) => b.id));
+    let n = 0;
+    for (const id of x.ids) if (da.has(id)) (await hafen.anfrage('DELETE', `/bots/${id}`), n++);
+    return `${n} Bots${x.gruppe ? ` der Gruppe ${x.gruppe}` : ''} wieder gelöscht.`;
+  });
   agenten.rueckgaengig.registrieren('hafen_bot_geaendert', async (x: { id: string; vorher: unknown }) => {
     const f = await hafen.anfrage<KryptoUebersicht>('GET', '/uebersicht');
     const b = f.bots.find((y) => y.id === x.id);
@@ -681,7 +688,7 @@ export async function dorfStarten(
   planTakt?.unref();
   const dorfplan = new Dorfplan({ db, uhr, hub, vault, uni, wetter, todos, kirchturm });
   // E227: Hafen – Kryptowerk (eigener Container) + LLM-Bewertung für Prompt-Bots auf dem internen Port
-  kryptoInternRouten(intern, konfig.kryptoGeheimnis, kryptoBewertenBauen({ db, uhr, ...(ki ? { ki } : {}) }));
+  kryptoInternRouten(intern, konfig.kryptoGeheimnis, kryptoBewertenBauen({ db, uhr, ...(ki ? { ki } : {}), ...(konfig.turnierLlmTagUsd ? { turnierTagUsd: konfig.turnierLlmTagUsd } : {}) }));
   const app = await appBauen({ konfig, ki, lernziele, db, uhr, vault, suche, hub, agenten, schreibtisch, buergermeister, telegram, uni, postbote, morgenzeitung, aufwachen, dorfplan, automatik, listen, bank, corps, boerse, saxo, kirchturm, googleKalender, wochenrueckblick, karten, gewohnheiten, wochenziele, notizen, noten, hafen, apps });
   // Abhaken in Obsidian kommt ohne Ereignis an → zusätzlich alle 10 Minuten abgleichen
   const uniTodoTakt = opt.beobachten !== false ? setInterval(() => uniTodosAnstossen(), 600_000) : undefined;

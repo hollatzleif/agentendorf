@@ -81,6 +81,11 @@ apps/server     Node + Fastify + SQLite (better-sqlite3). Einstieg: src/start.ts
   agenten/werkzeuge-hafen.ts E231: hafen_* für Agenten (werkzeuge: [hafen], Helfer-Fähigkeit hafen, Bürgermeister) – Flotte lesen, PAPER-Bots
                   anlegen/ändern/Status (Rückgängig), eigene Paper-Bots löschen (dorf_stand hafen_agentenbots), Backtest (Regeln), Not-Aus (Meldung,
                   Rückgängig = aufheben); nie scharf/auszahlen/Wallet/Leifs Bots löschen/Live ändern
+  krypto/dex*.ts  E276–E278 Markt dex (nur Paper): dex.ts (DexMarkt: DexScreener + GeckoTerminal, Solana-Pools, Kurse jede Minute → dex_kurse/
+                  dex_tokens; DexWiedergabe für den Backtest), dexstrategie.ts (Filter, Sortierung, Gebühren – PumpSwap/Raydium AMM belegt, sonst
+                  DEX_GEBUEHR_ANNAHME 1 %), dexwerk.ts (Ein-/Ausstiege full/split/runner, Paper in USD → SOL, Turnier-Brief → LLM, Gruppe turnier ≤ 50,
+                  nie scharf); xbuzz.ts (E277: X-API Counts, nur X_BEARER_TOKEN aus krypto.env, Tagesdeckel, ohne Schlüssel = unbekannt = Cash);
+                  backtest-worker.ts (E276: Backtests in worker_threads, Hauptprozess bleibt frei)
   krypto/muster/  E235: merkmale.ts (27 Merkmale aus Strom-Ticks, label), gbdt.ts (Gradient Boosting), rl.ts (Q-Agent, Zeitraffer), training.ts
                   (Zeit-Split, Aktiv-Regel mit Token-Bootstrap; E236: 9 Modelle je Schlüssel, signale.ts musterSignale; E241 Archiv muster_archiv, Vergleich auf denselben Testdaten; E243 Ertrags-Modell + ertragLabel, RL lernt nur den Ausstieg; E246 Einstiegs-Regel gelernt: rlEinstiegWaehlen; E247 Einsatz-Staffel rlEinsatz), dienst.ts (Training alle 5 h, muster_modelle, GET/POST /muster) – nur Code, keine Abhängigkeit
   src/krypto-dorf.ts E227: /api/krypto/* (Durchreiche), /intern/krypto/bewerten (LLM für Prompt-Bots, nur JSON, ≤ 0,50 $ je Bot/Tag, Auslöser
@@ -88,6 +93,8 @@ apps/server     Node + Fastify + SQLite (better-sqlite3). Einstieg: src/start.ts
   src/paketwerk.ts E230: /api/paketwerk* → Runner im Container paketwerk (gleiches Image wie der Rechenraum, RECHENRAUM_MODUS=paketwerk,
                   NUR /konsole/*, Internet über paketnetz, schreibt nur /pakete = /srv/dorf/rechenraum-pakete, pip --user); Rechenraum hängt
                   /pakete nur lesend ein (PYTHONUSERBASE). Nur Leifs Klick (App /paketwerk) – Agenten schlagen Befehle vor (Link /paketwerk?befehl=…)
+  agenten/renderer.ts E275: Klient für den Renderer-Container (web_rendern in werkzeuge-extra.ts, nur mit web; apps/browser/src/rendern.ts +
+                  netzsperre.ts: nur öffentliche Adressen nach DNS-Auflösung, nur GET, kein Moodle-Zugang; RENDER_GEHEIMNIS legt dorf deploy an)
   src/ablage.ts   E258 Zwischenablage: dorf_stand 'zwischenablage' (≤ 50, Live), Datei/Ordner/Chat (gespiegelt)/Text; pfadePruefen –
                   Anhängen bleibt ein Vault-Pfad (JSON anhaenge an Chat-Nachricht, Aktion starten, Schreibtisch)
   src/reader.ts   E259 Reader: /api/reader/info|aendern, dokumentAendern (PDF/Word → Rechenraum dorfwerk.py pdf_aendern/docx_aendern mit
@@ -367,6 +374,7 @@ Lokal: `COOKIE_SICHER=false` setzen, wenn ohne HTTPS getestet wird (Dev-Server �
 - [x] E213 (22.11.): Handschrift kann Mathe – Formeln ($…$ oder schlicht), Rechenwege am „=“ ausgerichtet, Brüche/Wurzeln/∑∫, Markdown-Tabellen mit Handgitter (handformel.py + Hershey); „=“ wird nicht mehr zu „-“
 - [x] E214 (22.11.): Handschrift realistischer – gerade Linien wie GoodNotes (Tabellen, Bruchstriche), ruhigere Formeln, gleichmäßiger Stift, Logik-Zeichen (∧ ∨ ¬ ↔ ⊢ ⊨ ⊤ ⊥ □), Wahrheitstafeln mittig
 - [x] E215 (22.11.): Handschrift `stil: einheitlich` (Standard) – EINE Hand für Text, Formeln und Tabellen (Schreiber-Profil je Dokument, jedes Zeichen einmalig verformt, Wortgrundlinien, Unterschneiden); `stil: ki` = KI-Modell für freien Fließtext
+- [x] E275–E278 (08.12.): „Letzte Chats“ repariert; web_rendern (eigener Renderer-Container, Netzsperre, eingebettetes JSON → Ablage); Hafen-Markt dex (DexScreener + GeckoTerminal, Bausteine wie im Turnier „Grok Arena“, Backtest im Worker); X-Buzz (X-API Counts, `dorf krypto-x-einrichten`); Gruppe turnier (≤ 50 Paper-Bots, `hafen_bots_anlegen`, Brief → LLM in der Persönlichkeit, 0,10 $/Bot/Tag) – echte dex-Läufe, X-Schlüssel und das Nachbauen der 40 Bots auf dem Server abzunehmen
 - [x] E274 (07.12.): Fable nirgends mehr – groß = Opus xhigh (Vorlage, Leifs modelle.md einmal umgestellt, bestehende Chats per Migration); Modell-Limit → einmal eine Stufe tiefer weitermachen, Fehlertext deutsch statt „success: …“; Deploy prüft vorher den Platz, schreibt Geheimnis-Dateien nie halb, behält 2 Versionen und räumt ungenutzte Images auf
 - [x] E273 (06.12.): Parakeet v3 schreibt ab (Cardputer, Telegram-Sprachnachrichten, Audio/Video) – schneller, ohne „* Musik *“ bei Stille, 25 Sprachen von selbst; whisper als Rückfall; Rechenraum 2 GB – Image (+~700 MB) kommt mit dem Deploy, Abnahme mit echten Aufnahmen steht aus
 - [x] E272 (06.12.): Reader mit dem Apple Pencil wie GoodNotes – Pencil schreibt, Finger verschiebt/zoomt, Handballen ignoriert, ↶/↷ statt Karte nach jedem Strich, Radierer, Strichstärken, automatisch speichern (gebündelt: ein Archiv/Rückgängig je 15 min) – Rechenraum-Image kommt mit dem Deploy, Abnahme am iPad steht aus

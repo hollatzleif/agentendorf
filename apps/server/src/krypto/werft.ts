@@ -87,7 +87,7 @@ export function profilVon(json: string | null | undefined, e: KryptoEinstellung)
 
 /** Text eines Profils („TP +30/+60 % · SL −15 % · Trail 12 % · ≤ 20 min“) */
 export function profilText(p: Pick<Profil, 'takeProfit' | 'stopLossProzent' | 'trailingProzent' | 'maxHaltMinuten'>) {
-  return `TP +${p.takeProfit.map((t) => t.beiProzent).join('/+')} % · SL −${p.stopLossProzent} %${p.trailingProzent ? ` · Trail ${p.trailingProzent} %` : ''} · ≤ ${p.maxHaltMinuten} min`;
+  return `TP +${p.takeProfit.map((t) => t.beiProzent).join('/+')} % · SL −${p.stopLossProzent} %${p.trailingProzent ? ` · Trail ${p.trailingProzent} %` : ''} · ${p.maxHaltMinuten > 0 ? `≤ ${p.maxHaltMinuten} min` : 'ohne Zeitgrenze'}`;
 }
 
 // ---- Lern-Bot -------------------------------------------------------------------------------------

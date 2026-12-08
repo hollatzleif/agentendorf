@@ -6,6 +6,8 @@ import {
   KRYPTO_RL_STANDARD,
   KRYPTO_STANDARD,
   KRYPTO_PAPER_MINDESTENS_STUNDEN,
+  KRYPTO_GRUPPEN,
+  KRYPTO_TURNIER_MAX,
   type KryptoBot,
   type KryptoBotStatus,
   type KryptoEinstellung,
@@ -40,6 +42,8 @@ import { ratAus, schichtUrteil } from './muster/merkmale.js';
 import { rlEinsatz, rlEinstiegErfuellt, rlEinstiegText, rlEinstiegWert, rlHandlung, type RlLageMitAlarm } from './muster/rl.js';
 import { alarmAus, musterSignale as signaleRechnen } from './muster/signale.js';
 import type { MusterSignale, Tick } from './muster/typen.js';
+import type { DexMarkt, DexSicht } from './dex.js';
+import { DexWerk, type DexBuzzQuelle } from './dexwerk.js';
 import { banditGezogen, banditLernen, banditZuruecksetzen, banditStaende, banditZiehen, besteWahrscheinlichkeiten, armSchaetzung, kurveFortschritt, profilBauen, profilText, profilVon, sigmaProzent, type Profil } from './werft.js';
 
 /** E252: Werft-Module erscheinen im Agenten-Kreis nur, wenn der Bot sie nutzt */
@@ -136,6 +140,17 @@ const MIGRATIONEN = [
   `ALTER TABLE positionen ADD COLUMN profil_json TEXT;
    CREATE TABLE bandit_arme (bot_id TEXT NOT NULL, arm TEXT NOT NULL, n INTEGER NOT NULL, summe REAL NOT NULL, summe_q REAL NOT NULL,
      ziehungen INTEGER NOT NULL, letzte INTEGER, PRIMARY KEY (bot_id, arm)) WITHOUT ROWID;`,
+  // E276: Markt dex – Tokens und Kurse (jede Minute, 5 Tage) für Paper und Backtest; Position merkt sich ihren Markt und den
+  // Ausstiegs-Stand in US-Dollar (Einstieg, Hoch, Stopp, Runner); E277: X-Buzz-Aufzeichnung; E278: Gruppe je Bot (turnier)
+  `CREATE TABLE dex_tokens (mint TEXT PRIMARY KEY, symbol TEXT NOT NULL, name TEXT NOT NULL, pool TEXT, dex TEXT, labels TEXT,
+     erstellt INTEGER, zuerst INTEGER NOT NULL, zuletzt INTEGER NOT NULL);
+   CREATE TABLE dex_kurse (mint TEXT NOT NULL, zeit INTEGER NOT NULL, preis_usd REAL NOT NULL, sol_usd REAL, liq_usd REAL, mcap REAL, fdv REAL,
+     vol_m5 REAL, vol_h1 REAL, chg_m5 REAL, chg_h1 REAL, kaeufe_m5 INTEGER, verkaeufe_m5 INTEGER, tx_h1 INTEGER, tags TEXT, PRIMARY KEY (mint, zeit));
+   CREATE INDEX dex_kurse_zeit ON dex_kurse (zeit);
+   CREATE TABLE dex_buzz (mint TEXT NOT NULL, zeit INTEGER NOT NULL, minuten INTEGER NOT NULL, posts INTEGER NOT NULL, PRIMARY KEY (mint, zeit, minuten)) WITHOUT ROWID;
+   ALTER TABLE positionen ADD COLUMN markt TEXT;
+   ALTER TABLE positionen ADD COLUMN dex_json TEXT;
+   ALTER TABLE bots ADD COLUMN gruppe TEXT;`,
 ];
 
 export function kryptoDb(datei: string): KDB {
@@ -159,6 +174,8 @@ export interface LlmAnfrage {
   botId: string;
   botName: string;
   prompt: string;
+  /** E278: Turnier-Bot – Brief mit mehreren Kandidaten, eigenes Budget */
+  art?: 'turnier';
   daten: Record<string, unknown>;
 }
 export interface LlmAntwort {
@@ -245,6 +262,8 @@ interface BotZeile {
   abschnitt_seit: number | null;
   live_json: string | null;
   paper_bilanz_json: string | null;
+  /** E278: Gruppe (turnier) – fest ab dem Anlegen */
+  gruppe?: string | null;
 }
 
 interface PositionZeile {
@@ -267,6 +286,9 @@ interface PositionZeile {
   gewinn_sol: number | null;
   /** E252 */
   profil_json?: string | null;
+  /** E276: 'dex' = Markt dex (sonst null) und Ausstiegs-Stand */
+  markt?: string | null;
+  dex_json?: string | null;
 }
 
 const MINUTE = 60_000;
@@ -382,8 +404,40 @@ export class Kryptowerk {
       /** E244: Smart Money (Helius) und Pump.fun-Metadaten (IPFS) – fehlen → Signale „keine Daten“ */
       smart?: SmartMoney;
       metadaten?: Metadaten;
+      /** E276: Markt dex – live (DexMarkt holt selbst) oder im Backtest nur die Sicht (Wiedergabe) */
+      dexMarkt?: DexMarkt;
+      dexSicht?: DexSicht;
+      /** E277: X-Buzz (fehlt → Bots, die ihn brauchen, bleiben in Cash) */
+      xbuzz?: DexBuzzQuelle;
+      /** E276 (Backtest): Turnier-Bots entscheiden nach der Regel */
+      dexOhneLlm?: boolean;
     },
-  ) {}
+  ) {
+    const sicht = o.dexMarkt ?? o.dexSicht;
+    if (sicht)
+      this.dex = new DexWerk({
+        db: o.db,
+        uhr: o.uhr,
+        sicht,
+        zufall: o.zufall,
+        log: o.log,
+        notaus: () => this.notaus,
+        bots: () => this.botZeilen().map((b) => ({ id: b.id, status: b.status, kasse_sol: b.kasse_sol, e: this.einstellung(b) })).filter((b) => b.e.markt === 'dex'),
+        heuteSol: (id) => this.heute(id, this.einstellung(this.botZeile(id))),
+        entscheidung: (...a) => this.entscheidungMerken(...a),
+        modul: (...a) => this.modulMerken(...a),
+        llm: o.llm,
+        buzz: o.xbuzz,
+        ohneLlm: o.dexOhneLlm,
+      });
+  }
+
+  /** E276: Maschine des Markts dex (fehlt ohne DexMarkt/Sicht) */
+  readonly dex: DexWerk | null = null;
+  /** E276: Bot handelt im Markt dex */
+  private istDex(b: BotZeile) {
+    return b.einstellung_json.includes('"markt":"dex"');
+  }
 
   /** E232: letzter Kurs aus dem Strom je Token + Ticks für Kerzen und Kauf/Verkauf */
   private stromKurs = new Map<string, { zeit: number; preis: number; vSol: number; echtSol: number }>();
@@ -471,7 +525,7 @@ export class Kryptowerk {
   }
 
   private verbindungPruefen() {
-    const laeuft = this.botZeilen().some((b) => b.status === 'laeuft') && !this.notaus;
+    const laeuft = this.botZeilen().some((b) => b.status === 'laeuft' && !this.istDex(b)) && !this.notaus;
     if (laeuft) this.o.portal?.start();
     else if (!this.offenePositionen().length) this.o.portal?.stop();
   }
@@ -514,12 +568,37 @@ export class Kryptowerk {
     return e;
   }
 
-  anlegen(roh: unknown, modus: unknown = 'paper'): KryptoBot {
+  /** E276: SOL-Kurs für US-Dollar-Grenzen (dex-Markt, sonst DexScreener-Paare des Markts pumpfun) */
+  solKurs(): number | null {
+    return this.o.dexMarkt?.solUsd() ?? this.o.dexSicht?.solUsd() ?? this.solUsd;
+  }
+
+  /** E276: budgetUsd → startkapitalSol zum aktuellen SOL-Kurs (ohne Kurs: Fehler statt geratenem Kapital) */
+  private budgetUmrechnen(e: KryptoEinstellung) {
+    if (e.limits.budgetUsd == null) return;
+    const sol = this.solKurs();
+    if (!sol) throw new KryptoFehler(409, 'Noch kein SOL-Kurs bekannt – budgetUsd lässt sich erst umrechnen, wenn das Kryptowerk Kurse hat (oder startkapitalSol angeben).');
+    e.startkapitalSol = Math.min(10_000, Math.max(0.1, +(e.limits.budgetUsd / sol).toFixed(4)));
+  }
+
+  /** E278: Gruppe eines Bots */
+  gruppe(id: string): string | null {
+    return this.botZeile(id).gruppe ?? null;
+  }
+
+  anlegen(roh: unknown, modus: unknown = 'paper', o: { gruppe?: string; starten?: boolean } = {}): KryptoBot {
     if (modus !== 'paper') throw new KryptoFehler(400, 'Live-Trading ist noch nicht gebaut – jeder Bot startet im Paper Trading.');
     const e = einstellungPruefen(roh);
+    if (o.gruppe != null && !(KRYPTO_GRUPPEN as readonly string[]).includes(o.gruppe)) throw new KryptoFehler(400, `Unbekannte Gruppe ${o.gruppe}`);
+    if (o.gruppe === 'turnier') {
+      const n = (this.o.db.prepare("SELECT COUNT(*) AS n FROM bots WHERE gruppe = 'turnier'").get() as { n: number }).n;
+      if (n >= KRYPTO_TURNIER_MAX) throw new KryptoFehler(409, `Die Gruppe „turnier“ ist voll (${KRYPTO_TURNIER_MAX} Bots).`);
+    }
+    this.budgetUmrechnen(e);
     const jetzt = this.o.uhr.jetzt();
     const id = crypto.randomUUID();
-    this.o.db.prepare("INSERT INTO bots (id, einstellung_json, modus, status, kasse_sol, erstellt, geaendert, abschnitt_seit) VALUES (?, ?, 'paper', ?, ?, ?, ?, ?)").run(id, JSON.stringify(e), this.notaus ? 'gestoppt' : 'laeuft', e.startkapitalSol, jetzt, jetzt, jetzt);
+    const status = this.notaus ? 'gestoppt' : o.starten === false ? 'pausiert' : 'laeuft';
+    this.o.db.prepare("INSERT INTO bots (id, einstellung_json, modus, status, kasse_sol, erstellt, geaendert, abschnitt_seit, gruppe) VALUES (?, ?, 'paper', ?, ?, ?, ?, ?, ?)").run(id, JSON.stringify(e), status, e.startkapitalSol, jetzt, jetzt, jetzt, o.gruppe ?? null);
     // jeder Bot bekommt ein EIGENES, neu erzeugtes Wallet (nur mit Hauptschlüssel)
     this.o.tresor?.erzeugen(id);
     this.o.db.prepare('INSERT INTO equity (bot_id, zeit, wert) VALUES (?, ?, ?)').run(id, Math.floor(jetzt / MINUTE) * MINUTE, e.startkapitalSol);
@@ -531,6 +610,10 @@ export class Kryptowerk {
     const b = this.botZeile(id);
     const e = einstellungPruefen(roh);
     const alt = this.einstellung(b);
+    // E276: Markt wechseln nur ohne offene Positionen (sonst wüsste keine Maschine mehr, wer sie verkauft)
+    if ((e.markt ?? 'pumpfun') !== (alt.markt ?? 'pumpfun') && this.offenePositionen(id, true).length) throw new KryptoFehler(409, 'Erst alle Positionen schließen – dann lässt sich der Markt wechseln.');
+    if (e.limits.budgetUsd != null && e.limits.budgetUsd !== alt.limits.budgetUsd) this.budgetUmrechnen(e);
+    else if (e.limits.budgetUsd != null) e.startkapitalSol = alt.startkapitalSol;
     if (b.modus === 'live' && (e.art === 'rl') !== (alt.art === 'rl')) throw new KryptoFehler(400, 'Ein scharfer Bot kann nicht zum RL-Bot werden (RL-Bots laufen nur im Paper Trading).');
     const handel = (this.o.db.prepare('SELECT COUNT(*) AS n FROM trades WHERE bot_id = ?').get(id) as { n: number }).n;
     if (handel && e.startkapitalSol !== alt.startkapitalSol) throw new KryptoFehler(400, 'Das Startkapital lässt sich nach dem ersten Trade nicht mehr ändern (sonst stimmen die Kennzahlen nicht).');
@@ -567,6 +650,7 @@ export class Kryptowerk {
     });
     tx();
     this.auftraege = this.auftraege.filter((a) => a.botId !== id);
+    this.dex?.vergessen(id);
     this.module.delete(id);
     this.verbindungPruefen();
   }
@@ -764,12 +848,14 @@ export class Kryptowerk {
     return r;
   }
 
-  private offenePositionen(botId?: string): PositionZeile[] {
-    return (botId ? this.o.db.prepare('SELECT * FROM positionen WHERE offen = 1 AND bot_id = ?').all(botId) : this.o.db.prepare('SELECT * FROM positionen WHERE offen = 1').all()) as PositionZeile[];
+  /** offene Positionen im Markt pumpfun (alle = auch dex, E276 – für Kennzahlen, Terminal, Wert) */
+  private offenePositionen(botId?: string, alle = false): PositionZeile[] {
+    const markt = alle ? '' : ' AND markt IS NULL';
+    return (botId ? this.o.db.prepare(`SELECT * FROM positionen WHERE offen = 1${markt} AND bot_id = ?`).all(botId) : this.o.db.prepare(`SELECT * FROM positionen WHERE offen = 1${markt}`).all()) as PositionZeile[];
   }
 
   private laufendeBots() {
-    return this.notaus ? [] : this.botZeilen().filter((b) => b.status === 'laeuft');
+    return this.notaus ? [] : this.botZeilen().filter((b) => b.status === 'laeuft' && !this.istDex(b));
   }
 
   /** ein Takt: Kurse holen, Aufträge ausführen, Positionen pflegen, Neues bewerten, Equity merken */
@@ -818,6 +904,7 @@ export class Kryptowerk {
       this.ticksSchreiben();
       this.auftraegeAusfuehren();
       this.positionenPflegen();
+      await this.dexSchritt();
       this.musterRlSichern();
       await this.boostsHolen();
       this.metadatenHolen();
@@ -834,6 +921,16 @@ export class Kryptowerk {
       this.taktLaeuft = false;
       this.zaehler.summeTaktMs += Math.round(performance.now() - t0);
     }
+  }
+
+  /** E276: Markt dex – Kurse holen (im Hintergrund, eigene Sperre), dann Ausstiege/Einstiege der dex-Bots */
+  private async dexSchritt() {
+    if (!this.dex) return;
+    if (this.o.dexMarkt) {
+      const aktiv = !this.notaus && this.botZeilen().some((b) => b.status === 'laeuft' && this.istDex(b));
+      void this.o.dexMarkt.schritt(this.dex.gehalten(), aktiv).catch((e) => this.o.log?.(`dex-Markt: ${(e as Error).message}`));
+    }
+    await this.dex.takt();
   }
 
   private fensterSek() {
@@ -893,7 +990,7 @@ export class Kryptowerk {
   /** E237: Nachlauf = so lange nach dem Beobachtungsfenster werden Kandidaten und Gekauftes weiter abgefragt (längste Haltedauer) */
   private nachlaufMs() {
     const bots = this.laufendeBots();
-    return bots.length ? Math.max(...bots.map((b) => this.einstellung(b).ausstieg.maxHaltMinuten)) * MINUTE : 0;
+    return bots.length ? Math.max(...bots.map((b) => this.einstellung(b).ausstieg.maxHaltMinuten || 240)) * MINUTE : 0;
   }
 
   private schnappschuesseUebernehmen(antwort: Awaited<ReturnType<DexScreener['paare']>>, abgefragt: string[], gehalten: Set<string>, jetzt: number) {
@@ -1799,6 +1896,9 @@ export class Kryptowerk {
   async scharfSchalten(id: string, o: { budgetSol: number }) {
     const b = this.botZeile(id);
     if (this.einstellung(b).art === 'rl') throw new KryptoFehler(400, 'RL-Bots laufen nur im Paper Trading.');
+    // E278: Turnier-Gruppe nie scharf – egal wer fragt; E276: der Markt dex hat keinen Live-Weg
+    if (b.gruppe === 'turnier') throw new KryptoFehler(400, 'Bots der Gruppe „turnier“ laufen nur im Paper Trading.');
+    if (this.istDex(b)) throw new KryptoFehler(400, 'Im Markt dex gibt es nur Paper Trading (kein Live-Weg).');
     if (b.modus === 'live') throw new KryptoFehler(409, 'Der Bot ist schon scharf.');
     if (this.notaus) throw new KryptoFehler(409, 'Not-Aus ist aktiv.');
     if (!this.o.tresor?.bereit) throw new KryptoFehler(503, 'Live ist nicht eingerichtet: der Hauptschlüssel der Wallets fehlt (kommt mit dorf deploy).');
@@ -1957,7 +2057,7 @@ export class Kryptowerk {
       const zs = pr.zeitStopp;
       if (plus <= -pr.stopLossProzent) verkauf(p.rest_token, `Stop-Loss ${plus.toFixed(1)} %${pr.sigma != null ? ` (σ-Stopp −${pr.stopLossProzent} %)` : ''}`, 'sl');
       else if (pr.trailingProzent > 0 && hoechst > p.einstieg_spot && kurs <= hoechst * (1 - pr.trailingProzent / 100)) verkauf(p.rest_token, `Trailing Stop ${((kurs / hoechst - 1) * 100).toFixed(1)} % vom Hoch`, 'sl');
-      else if (jetzt - p.geoeffnet >= pr.maxHaltMinuten * MINUTE) verkauf(p.rest_token, `Haltedauer ${pr.maxHaltMinuten} min erreicht`, 'sl');
+      else if (pr.maxHaltMinuten > 0 && jetzt - p.geoeffnet >= pr.maxHaltMinuten * MINUTE) verkauf(p.rest_token, `Haltedauer ${pr.maxHaltMinuten} min erreicht`, 'sl');
       else if (zs && zs.minuten > 0 && jetzt - p.geoeffnet >= zs.minuten * MINUTE && plus < zs.minPlusProzent) verkauf(p.rest_token, `Zeit-Stopp: nach ${zs.minuten} min nur ${plus >= 0 ? '+' : ''}${plus.toFixed(1)} % (< ${zs.minPlusProzent} %)`, 'sl');
       else {
         const stufe = pr.takeProfit[p.tp_stufe];
@@ -1988,7 +2088,11 @@ export class Kryptowerk {
   private equityWert(botId: string, kasse: number) {
     let wert = kasse;
     const satz = this.portalSatz(this.einstellung(this.botZeile(botId)));
-    for (const p of this.offenePositionen(botId)) {
+    for (const p of this.offenePositionen(botId, true)) {
+      if (p.markt === 'dex') {
+        wert += this.dex?.wertSol(p) ?? p.einsatz_sol;
+        continue;
+      }
       const s = this.tokens.get(p.mint)?.letzter;
       const m = s ? marktAus(s) : null;
       wert += m ? verkaufsWert(m, p.rest_token, satz) : p.einsatz_sol;
@@ -2102,7 +2206,7 @@ export class Kryptowerk {
       verloren: zu.length - gewonnen,
       trefferquote: zu.length ? gewonnen / zu.length : null,
       maxDrawdownProzent: dd * 100,
-      offen: this.offenePositionen(id).length,
+      offen: this.offenePositionen(id, true).length,
       gebuehrenSol: g.pump + g.portal + g.netz,
       gebuehrenArt: { pumpSol: g.pump, portalSol: g.portal, netzSol: g.netz },
       umsatzSol: g.umsatz,
@@ -2148,6 +2252,7 @@ export class Kryptowerk {
       live: b.live_json ? (JSON.parse(b.live_json) as KryptoBot['live']) : null,
       paperBilanz: b.paper_bilanz_json ? (JSON.parse(b.paper_bilanz_json) as KryptoKennzahlen) : null,
       abschnittSeit: new Date(this.seit(b)).toISOString(),
+      ...(b.gruppe ? { gruppe: b.gruppe as KryptoBot['gruppe'] } : {}),
     };
   }
 
@@ -2245,7 +2350,14 @@ export class Kryptowerk {
     const bot = this.bot(id);
     const e = bot.einstellung;
     const kerzen = this.equityKerzen(id, takt, jetzt, bot.kennzahlen.kapitalSol);
-    const positionen: KryptoPosition[] = this.offenePositionen(id).map((p) => {
+    const positionen: KryptoPosition[] = this.offenePositionen(id, true).map((p) => {
+      if (p.markt === 'dex') {
+        // E276: dex – Kurs in SOL aus dem US-Dollar-Kurs, Prozent wie die Ausstiege (US-Dollar)
+        const st = this.o.dexMarkt?.stand(p.mint) ?? this.o.dexSicht?.stand(p.mint) ?? null;
+        const pr = this.dex?.profil(p);
+        const preis = st?.solUsd ? st.preisUsd / st.solUsd : null;
+        return { id: p.id, mint: p.mint, symbol: p.symbol, name: p.name, geoeffnet: p.geoeffnet, einsatzSol: p.einsatz_sol, einstiegPreis: p.einstieg_spot, preis, wertSol: this.dex?.wertSol(p) ?? null, prozent: st && pr ? (st.preisUsd / pr.einstiegUsd - 1) * 100 : null, tpStufe: p.tp_stufe };
+      }
       const s = this.tokens.get(p.mint)?.letzter ?? null;
       const m = s ? marktAus(s) : null;
       const wert = m ? verkaufsWert(m, p.rest_token) : null;

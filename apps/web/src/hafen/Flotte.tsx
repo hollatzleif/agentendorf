@@ -10,6 +10,7 @@ import { prozent, sol, solVz, uhrzeit } from './format';
 import { useDesign } from '../apple/design';
 import { Em, EmText } from './zeichen';
 import { BausteineFelder, VariantenFelder, VorlagenWahl } from './werft';
+import { DexFelder, dexStatusText } from './dex';
 import './hafen.css';
 
 /** feste Farbreihenfolge je Bot (nach Anlage), nie zyklisch nach Rang */
@@ -46,9 +47,12 @@ export function HafenFlotte() {
   const eurJeSol = eurJeSolAus(u.solUsd, u.usdJeEur);
   // E238: Bots der Agenten (Hafenmeister, Muster-Meister, andere) getrennt von Leifs eigenen
   const vonJe = new Map((u.agentenBots ?? []).map((x) => [x.id, x.von] as const));
-  const eigene = u.bots.filter((b) => !vonJe.has(b.id));
-  const agenten = u.bots.filter((b) => vonJe.has(b.id));
-  const imVergleich = agentenImVergleich ? u.bots : eigene;
+  // E278: Gruppe turnier in eigenem Abschnitt, nach Gewinn sortiert (Rangliste)
+  const turnier = u.bots.filter((b) => b.gruppe === 'turnier').sort((a, b) => b.kennzahlen.gewinnSol - a.kennzahlen.gewinnSol);
+  const eigene = u.bots.filter((b) => !vonJe.has(b.id) && b.gruppe !== 'turnier');
+  const agenten = u.bots.filter((b) => vonJe.has(b.id) && b.gruppe !== 'turnier');
+  const dexText = dexStatusText(u);
+  const imVergleich = agentenImVergleich ? [...eigene, ...agenten] : eigene;
   const karte = (b: KryptoBot) => (
     <BotKarte
       key={b.id}
@@ -88,6 +92,12 @@ export function HafenFlotte() {
                 '🔴 Kryptowerk nicht erreichbar'
               )}
             </span>
+            {dexText && (
+              <span className="leise" data-testid="hafen-dex">
+                {' · '}
+                {dexText}
+              </span>
+            )}
             {eurJeSol != null && (
               <span className="leise hafen-kurs" title={KURS_QUELLE} data-testid="hafen-kurs">
                 {' · '}
@@ -191,6 +201,14 @@ export function HafenFlotte() {
             </div>
           </section>
         )}
+        {turnier.length > 0 && (
+          <section aria-label="Turnier" data-testid="turnier-bots" style={{ display: 'grid', gap: '0.5rem' }}>
+            <h3 style={{ margin: 0 }}>
+              <Em e="🏆" /> Turnier ({turnier.length}) · nur Paper, nach Gewinn
+            </h3>
+            <div className="hafen-bots">{turnier.map(karte)}</div>
+          </section>
+        )}
       </div>
     </EuroKurs.Provider>
   );
@@ -217,7 +235,7 @@ function BotKarte({ b, farbe, notaus, bearbeiten, tun, liveMoeglich, auszahlung,
             <span className={`hafen-bot-status ${b.status}`}>
               <EmText t={b.status === 'laeuft' ? '🟢 läuft' : b.status === 'pausiert' ? '⏸ pausiert' : '🛑 gestoppt'} />
             </span>{' '}
-            · {live ? <b className="hafen-live">LIVE · echtes Geld</b> : 'Paper'} · {e.art === 'prompt' ? 'Prompt' : e.art === 'rl' ? <EmText t="🧠 RL" /> : e.art === 'bandit' ? <EmText t="🎰 Lern-Bot" /> : 'Regeln'}
+            · {live ? <b className="hafen-live">LIVE · echtes Geld</b> : 'Paper'} · {e.markt === 'dex' ? 'DEX · ' : ''}{e.art === 'prompt' ? 'Prompt' : e.art === 'turnier' ? <EmText t="🏆 Turnier" /> : e.art === 'rl' ? <EmText t="🧠 RL" /> : e.art === 'bandit' ? <EmText t="🎰 Lern-Bot" /> : 'Regeln'}
           </div>
         </div>
         <strong className={k.gewinnSol >= 0 ? 'plus' : 'minus'}>{prozent(k.gewinnProzent)}</strong>
@@ -284,12 +302,12 @@ function BotKarte({ b, farbe, notaus, bearbeiten, tun, liveMoeglich, auszahlung,
         <a className="knopf klein" href={`/hafen/${b.id}`} onClick={linkKlick}>
           Terminal öffnen
         </a>
-        {!live && (e.art === 'regeln' || e.art === 'bandit') && (
+        {!live && (e.art === 'regeln' || e.art === 'bandit' || (e.art === 'turnier' && e.markt === 'dex')) && (
           <button type="button" className="klein" onClick={() => oeffnen('backtest')}>
             Backtest
           </button>
         )}
-        {!live && liveMoeglich && b.wallet && e.art !== 'rl' && (
+        {!live && liveMoeglich && b.wallet && e.art !== 'rl' && e.markt !== 'dex' && b.gruppe !== 'turnier' && (
           <button type="button" className="klein" onClick={() => oeffnen('scharf')}>
             <EmText t="🎯 Scharf schalten" />
           </button>
@@ -485,6 +503,21 @@ function BotFormular({ start, id, fertig, abbrechen }: { start: KryptoEinstellun
             <option value="prompt">Prompt (LLM schlägt vor, Code entscheidet)</option>
             <option value="rl">🧠 RL (Muster-Modell)</option>
             <option value="bandit">🎰 Lern-Bot (probiert Varianten, lernt die beste)</option>
+            {e.markt === 'dex' && <option value="turnier">🏆 Turnier (Brief → LLM in der Persönlichkeit, nur dex)</option>}
+          </select>
+        </label>
+        <label title="pumpfun: neue Tokens auf der Bonding Curve. dex: Solana-Pools (PumpSwap, Raydium, Meteora, Orca) über DexScreener + GeckoTerminal, Kurse jede Minute.">
+          Markt
+          <select
+            data-testid="bot-markt"
+            value={e.markt ?? 'pumpfun'}
+            onChange={(ev) => {
+              const markt = ev.target.value as 'pumpfun' | 'dex';
+              setE((x) => ({ ...x, markt, ...(markt !== 'dex' && x.art === 'turnier' ? { art: 'regeln' as const } : {}) }));
+            }}
+          >
+            <option value="pumpfun">Pump.fun (neue Tokens)</option>
+            <option value="dex">DEX (Solana-Pools)</option>
           </select>
         </label>
         {e.art === 'rl' ? (
@@ -570,7 +603,13 @@ function BotFormular({ start, id, fertig, abbrechen }: { start: KryptoEinstellun
             </small>
           </>
         )}
-        {e.art === 'rl' ? null : e.art === 'prompt' ? (
+        {e.art === 'rl' ? null : e.art === 'turnier' ? (
+          <label className="breit">
+            Persönlichkeit und Strategie (wie der Grok-Bot)
+            <textarea rows={4} value={e.prompt} maxLength={4000} onChange={(ev) => setzen('prompt', ev.target.value)} placeholder="z. B. Ich bin frech, liebe Boosts und kaufe Dips von 5–20 % unter dem Hoch." />
+            <small className="leise">Der Code baut jede Runde den Brief (Top-Kandidaten nach Filtern und Sortierung), das LLM wählt in dieser Persönlichkeit – höchstens 0,10 $ je Bot und Tag, danach kauft Platz 1 des Briefs.</small>
+          </label>
+        ) : e.art === 'prompt' ? (
           <>
             <label className="breit">
               Strategie in deinen Worten
@@ -587,6 +626,7 @@ function BotFormular({ start, id, fertig, abbrechen }: { start: KryptoEinstellun
         )}
       </fieldset>
       {e.art === 'bandit' && <VariantenFelder e={e} setzen={setE} />}
+      {e.markt === 'dex' && <DexFelder e={e} setzen={setE} />}
       {e.art !== 'rl' && <BausteineFelder e={e} setzen={setE} />}
       <fieldset>
         <legend>Filter (harte Regeln)</legend>
@@ -1080,7 +1120,7 @@ function BacktestPanel({ bot, schliessen }: { bot: KryptoBot; schliessen: () => 
   const [stunden, setStunden] = useState<number | null>(24);
   const [id, setId] = useState<string | null>(null);
   const [fehler, setFehler] = useState<string | null>(null);
-  const liste = useQuery({ queryKey: ['krypto', 'backtests'], queryFn: () => api<{ bereich: { von: string | null; bis: string | null }; jobs: KryptoBacktest[] }>('/api/krypto/backtests') });
+  const liste = useQuery({ queryKey: ['krypto', 'backtests'], queryFn: () => api<{ bereich: { von: string | null; bis: string | null }; bereichDex?: { von: string | null; bis: string | null }; jobs: KryptoBacktest[] }>('/api/krypto/backtests') });
   const job = useQuery({ queryKey: ['krypto', 'backtest', id], queryFn: () => api<KryptoBacktest>(`/api/krypto/backtests/${id}`), enabled: !!id, refetchInterval: (q) => (q.state.data?.status === 'laeuft' ? 1000 : false) });
   const starten = async () => {
     setFehler(null);
@@ -1091,7 +1131,8 @@ function BacktestPanel({ bot, schliessen }: { bot: KryptoBot; schliessen: () => 
       setFehler(x instanceof ApiFehler ? x.message : String(x));
     }
   };
-  const b = liste.data?.bereich;
+  const dex = bot.einstellung.markt === 'dex';
+  const b = dex ? liste.data?.bereichDex : liste.data?.bereich;
   const j = job.data;
   const k = j?.ergebnis?.kennzahlen;
   return (
@@ -1103,7 +1144,7 @@ function BacktestPanel({ bot, schliessen }: { bot: KryptoBot; schliessen: () => 
         </button>
       </div>
       <p className="leise">
-        Spielt die aufgezeichneten Pump.fun-Daten {b?.von ? `(${new Date(b.von).toLocaleString('de-AT')} bis ${new Date(b.bis!).toLocaleString('de-AT')})` : '(noch keine)'} mit genau diesen Regeln ab – gleiche Filter, gleiches Gate, gleiche Gebühren, Slippage, Verzögerung, Fehlschläge.
+        Spielt die aufgezeichneten {dex ? 'DEX-Kurse (je Minute)' : 'Pump.fun-Daten'} {b?.von ? `(${new Date(b.von).toLocaleString('de-AT')} bis ${new Date(b.bis!).toLocaleString('de-AT')})` : '(noch keine)'} mit genau diesen Regeln ab – gleiche Filter, gleiches Gate, gleiche Gebühren, Slippage, Verzögerung, Fehlschläge.
         Die Aufzeichnung kennt Kurse alle paar Sekunden, nicht jeden Trade: gut zum Vergleichen von Strategien, kein Versprechen.
       </p>
       <div className="hafen-knoepfe">

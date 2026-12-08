@@ -978,6 +978,20 @@ cmd_krypto_rpc() {
   gruen "RPC gespeichert. Live-Trading ist jetzt möglich (scharf schalten in der App, mit Passwort)."
 }
 
+# E277: X-Buzz – Bearer-Token der X-API (console.x.com → App → Keys and tokens → Bearer Token, Pay-per-use mit Guthaben)
+cmd_krypto_x_einrichten() {
+  echo "X-Buzz für den Hafen: Bearer Token aus console.x.com (deine App → Keys and tokens → Bearer Token)."
+  echo "Jede Abfrage kostet (Pay-per-use) – das Kryptowerk deckelt bei ${1:-1} \$ am Tag. Die Eingabe ist unsichtbar."
+  local tok deckel=${1:-1}
+  [[ "$deckel" =~ ^[0-9]+([.][0-9]+)?$ ]] || { echo "Aufruf: dorf krypto-x-einrichten [Tagesdeckel in \$, Standard 1]"; return 1; }
+  read -rsp "Bearer Token: " tok; echo
+  [[ "$tok" =~ ^[A-Za-z0-9%._~+/=-]{30,400}$ ]] || { rot "Sieht nicht nach einem Bearer Token aus – nichts gespeichert."; return 1; }
+  krypto_env_setzen X_BEARER_TOKEN "$tok" || return 1
+  krypto_env_setzen KRYPTO_X_TAGES_USD "$deckel" || return 1
+  compose up -d --force-recreate kryptowerk
+  gruen "X-Buzz eingerichtet (Deckel $deckel \$ am Tag). Bots mit xBuzz bzw. sortierung buzz/buzzDip handeln ab jetzt."
+}
+
 cmd_krypto_auszahlung() {
   local adr=${1:-}
   [[ "$adr" =~ ^[1-9A-HJ-NP-Za-km-z]{32,44}$ ]] || { echo "Aufruf: dorf krypto-auszahlung <deine Solana-Adresse, z. B. aus Phantom>"; return 1; }
@@ -1060,6 +1074,7 @@ Agentendorf – Befehle auf dem Server
   dorf syncthing-id              Geräte-ID des Servers für Syncthing
   dorf syncthing-geraet <ID> <Name>  Gerät (Mac/PC) mit dem Vault koppeln
   dorf krypto-rpc                Hafen: Solana-RPC (z. B. Helius) für echte Trades eintragen
+  dorf krypto-x-einrichten [\$]  Hafen: X-API Bearer Token für X-Buzz (Tagesdeckel, Standard 1 \$)
   dorf krypto-auszahlung <Adr>   Hafen: feste Auszahlungsadresse (nur dorthin darf ausgezahlt werden)
   dorf krypto-hauptschluessel    Hafen: Hauptschlüssel der Bot-Wallets anzeigen (im Passwortmanager sichern)
   dorf krypto-wallets            Hafen: alle Bot-Wallets (auch von gelöschten Bots)
@@ -1103,6 +1118,7 @@ case "$befehl" in
   gmail-anmelden) cmd_gmail_anmelden ;;
   syncthing-geraet) cmd_syncthing_geraet "$@" ;;
   krypto-rpc) cmd_krypto_rpc ;;
+  krypto-x-einrichten) cmd_krypto_x_einrichten "$@" ;;
   krypto-auszahlung) cmd_krypto_auszahlung "$@" ;;
   krypto-hauptschluessel) cmd_krypto_hauptschluessel ;;
   krypto-hauptschluessel-setzen) cmd_krypto_hauptschluessel_setzen ;;

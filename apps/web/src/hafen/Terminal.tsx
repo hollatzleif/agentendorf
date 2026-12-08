@@ -129,7 +129,7 @@ function Terminal({ t, jetzt, takt, taktWaehlen }: { t: KryptoTerminal; jetzt: n
               <span>{uhrzeit(jetzt, true)}</span>
               <span>seit {tage ? `${tage} T` : uhrzeit(seit)}</span>
               <span>Pump.fun · Solana</span>
-              <span>{e.art === 'prompt' ? 'Prompt + LLM' : e.art === 'rl' ? 'RL + Muster-Modell' : e.art === 'bandit' ? 'Lern-Bot (Thompson Sampling)' : 'Regeln'}</span>
+              <span>{e.markt === 'dex' ? 'DEX · ' : ''}{e.art === 'prompt' ? 'Prompt + LLM' : e.art === 'turnier' ? 'Turnier (Brief → LLM)' : e.art === 'rl' ? 'RL + Muster-Modell' : e.art === 'bandit' ? 'Lern-Bot (Thompson Sampling)' : 'Regeln'}</span>
               <span className={`kw-online${t.datenOnline ? '' : ' aus'}`}>{t.datenOnline ? 'online' : 'offline'}</span>
               {eurJeSol != null && (
                 <span title={KURS_QUELLE} data-testid="kw-kurs">

@@ -16,7 +16,13 @@ export interface KryptoEinstellung {
   /** ein Emoji als Avatar */
   avatar: string;
   /** E235: rl = handelt nach Muster-Modell + RL-Agent (nur Paper); E252: bandit = Lern-Bot (Regeln + Thompson Sampling über Varianten) */
-  art: 'regeln' | 'prompt' | 'rl' | 'bandit';
+  art: 'regeln' | 'prompt' | 'rl' | 'bandit' | 'turnier';
+  /**
+   * E276: Markt – pumpfun (Standard: neue Tokens auf der Bonding Curve) oder dex (Solana-Pools PumpSwap/Raydium/Meteora/Orca über
+   * DexScreener + GeckoTerminal, Kurse jede Minute, wie im Turnier „Grok Arena“). Für dex gelten die Filter/Regeln/Ausstiege mit
+   * „(dex)“; Pump.fun-Filter (Rug, Dev, Kurve …) wirken dort nicht.
+   */
+  markt?: 'pumpfun' | 'dex';
   /** E252: nur bei art = bandit – die Varianten, unter denen er online lernt */
   bandit?: KryptoBandit;
   /** E235: nur bei art = rl – Grenzen, die der Hafenmeister alle 5 h nachstellt */
@@ -50,6 +56,22 @@ export interface KryptoEinstellung {
     /** E252: Füllstand der Bonding Curve in % (0 = frisch, 100 = Abschluss → PumpSwap) – nur Tokens dazwischen (0/100 = aus) */
     kurveMinProzent?: number;
     kurveMaxProzent?: number;
+    /** E276 (dex): Pool-Liquidität in US-Dollar mindestens / höchstens (unter max, „Gebühren-Bremse“) */
+    minLiquiditaetUsd?: number;
+    maxLiquiditaetUsd?: number;
+    /** E276 (dex): Trades (Käufe + Verkäufe) der letzten Stunde mindestens */
+    minTxH1?: number;
+    /** E276 (dex): so lange muss das Dorf den Token schon beobachten (Kurse jede Minute), bevor er gekauft wird */
+    minHistorieMinuten?: number;
+    /** E276 (dex): Abstand zum beobachteten 60-min-Hoch – kaufen nur im Rücksetzer (z. B. 3–30 % unter dem Hoch) */
+    ruecksetzer60m?: { minProzent: number; maxProzent: number };
+    /** E276 (dex): „nicht hinterherlaufen“ – Kursänderung 1 h / 5 min höchstens (in %) */
+    maxAenderungH1?: number;
+    maxAenderungM5?: number;
+    /** E276 (dex): Kursänderung 1 h mindestens als Betrag (kein flaches Momentum) */
+    minAbsAenderungH1?: number;
+    /** E276 (dex): Rug-Filter für junge Pools – unter `unterStunden` alt muss Liquidität ÷ Marktwert unter `grenze` liegen (Marktwert unbekannt = kein Kauf) */
+    maxLiqZuMcap?: { grenze: number; unterStunden: number };
   };
   regeln: {
     /** Punkte (0–100) ab denen gekauft wird */
@@ -72,10 +94,21 @@ export interface KryptoEinstellung {
      *  boost: DexScreener-Boost aktiv / Top-Boost / Profil bezahlt; socials: X, Telegram, Website (Pump.fun-Metadaten, DexScreener);
      *  smart: Smart-Money-Wallets unter den ersten Käufern (über Leifs Helius-RPC)
      */
-    signale?: { boost: boolean; socials: boolean; smart: boolean };
+    signale?: { boost: boolean; socials: boolean; smart: boolean; xBuzz?: KryptoXBuzz };
     /** E252: Schwarm – wie viele ANDERE Bots der Flotte den Token in den letzten `minuten` gekauft haben: je Bot +10 Punkte (≤ 30);
      *  mit `pflicht` kein Kauf unter `minBots` */
     schwarm?: { an: boolean; minBots: number; minuten: number; pflicht: boolean };
+    /**
+     * E276 (dex): Reihenfolge der Kandidaten, die alle Filter bestehen (wie das Turnier-Starter-Kit):
+     *  trending = Top-Boost/GeckoTerminal-Trending zuerst, dann Rücksetzer −5…−20 % in 1 h, dann Volumen 1 h;
+     *  buzz = X-Posts zuerst; volumenSpike = Volumen 5 min × 12 ÷ Volumen 1 h; juengste = jüngster Pool zuerst;
+     *  buzzDip = ≥ 5 X-Posts UND 8–30 % unter dem 60-min-Hoch zuerst
+     */
+    sortierung?: 'trending' | 'buzz' | 'volumenSpike' | 'juengste' | 'buzzDip';
+    /** E276 (dex): nur die besten N Kandidaten kommen in Frage (bzw. in den Brief des Turnier-Bots) */
+    topN?: number;
+    /** E276 (dex): Einstiege nur alle N Minuten prüfen (Ausstiege laufen jede Minute) */
+    taktMinuten?: number;
   };
   /** nur bei art = prompt: Kauf erst ab dieser Sicherheit des LLM (0–1) */
   minSicherheit: number;
@@ -89,6 +122,12 @@ export interface KryptoEinstellung {
     maxOffen: number;
     /** höchstens so viele LLM-Bewertungen am Tag (nur Prompt-Bots) */
     maxLlmProTag: number;
+    /** E276: in US-Dollar – Startkapital (beim Anlegen zum aktuellen SOL-Kurs in SOL umgerechnet, ersetzt startkapitalSol) */
+    budgetUsd?: number;
+    /** E276: Einsatz je Trade in US-Dollar (zum Kurs beim Kauf; ersetzt einsatzProTradeSol) */
+    einsatzProTradeUsd?: number;
+    /** E276: Tagesverlust in US-Dollar (ersetzt maxTagesverlustSol) */
+    maxTagesverlustUsd?: number;
   };
   ausstieg: {
     takeProfit: KryptoTakeProfit[];
@@ -96,7 +135,18 @@ export interface KryptoEinstellung {
     stopLossProzent: number;
     /** Rückgang vom Höchstkurs seit Einstieg in % (0 = aus) */
     trailingProzent: number;
+    /** 0 = aus (E276) */
     maxHaltMinuten: number;
+    /**
+     * E276 (dex): Ausstiegs-Stil wie im Turnier – Take-Profit ist die erste Stufe von takeProfit (beiProzent):
+     *  full = alles verkaufen; split = tpVerkaufProzent verkaufen, Rest läuft mit Stopp auf Einstand + Trailing (runnerTrailProzent);
+     *  runner = nur tpVerkaufProzent (Standard 25 %) verkaufen, Rest läuft genauso
+     */
+    stil?: 'full' | 'split' | 'runner';
+    tpVerkaufProzent?: number;
+    runnerTrailProzent?: number;
+    /** E276 (dex): fällt die Pool-Liquidität unter so viele US-Dollar, sofort alles verkaufen (0 = aus) */
+    liquiditaetNotausUsd?: number;
     /** E234: fällt die echte SOL-Liquidität der Kurve in EINEM Trade um so viel %, sofort verkaufen (0 = aus) */
     notausEinzelverkaufProzent?: number;
     /** E252: Stop/Trailing/Take-Profit nach der Schwankung der letzten 2 min (σ aus dem Echtzeit-Strom, beim Kauf festgehalten):
@@ -114,10 +164,29 @@ export interface KryptoEinstellung {
     fehlschlagProzent: number;
     /** Gebühr des Ausführungswegs (PumpPortal Local: 0,5 %) – auch im Paper Trading, damit Paper = Live */
     portalGebuehrProzent?: number;
+    /**
+     * E276 (dex): realistisch = Pool-Gebühr + Preiseinfluss nach Liquidität + Netzgebühr, Verzögerung, Fehlschläge;
+     * flat = genau gebuehrProSeiteProzent je Kauf und Verkauf, sonst nichts (Turnier-Regeln: 0,5 %, keine Slippage)
+     */
+    gebuehrModell?: 'realistisch' | 'flat';
+    gebuehrProSeiteProzent?: number;
   };
   /** nur Live: erlaubte Abweichung beim Ausführen in % (an PumpPortal) */
   slippageProzent?: number;
 }
+
+/** E277: X-Buzz – Posts auf X über den Token in den letzten `minuten` (X-API Counts); Kauf nur ab `minPosts` */
+export interface KryptoXBuzz {
+  an: boolean;
+  minPosts: number;
+  minuten: number;
+}
+
+/** E278: Gruppen von Bots (Turnier: nur Paper, eigene Grenze, zählen nicht in die Flotte) */
+export const KRYPTO_GRUPPEN = ['turnier'] as const;
+export type KryptoGruppe = (typeof KRYPTO_GRUPPEN)[number];
+/** E278: höchstens so viele Bots in der Gruppe „turnier“ */
+export const KRYPTO_TURNIER_MAX = 50;
 
 /** E252: eine Variante des Lern-Bots – Einstiegsschwelle + Ausstiegsprofil */
 export interface KryptoBanditArm {
@@ -479,6 +548,8 @@ export interface KryptoBot {
   paperBilanz: KryptoKennzahlen | null;
   /** seit wann der aktuelle Abschnitt (Paper oder Live) läuft */
   abschnittSeit: string;
+  /** E278: Gruppe (turnier: nur Paper, zählt nicht in die Grenzen der Flotte) */
+  gruppe?: KryptoGruppe;
 }
 
 export interface KryptoBacktest {
@@ -728,6 +799,15 @@ export interface KryptoUebersicht {
   echtzeit?: KryptoEchtzeit | null;
   /** E238: Bots, die Agenten angelegt haben (vom Dorf ergänzt) – alle übrigen sind Leifs */
   agentenBots?: { id: string; von: KryptoBotVon }[];
+  /** E276/E277: Markt dex (beobachtete Pools, letzter Fehler) und X-Buzz (Abfragen/Kosten heute, Deckel) */
+  dex?: KryptoDexStatus;
+}
+
+export interface KryptoDexStatus {
+  beobachtet: number;
+  fehler: string | null;
+  solUsd: number | null;
+  xbuzz: { eingerichtet: boolean; abfragenHeute: number; usdHeute: number; deckelUsd: number; fehler: string | null } | null;
 }
 
 /** E238: wer einen Agenten-Bot angelegt hat (RL-Bot → Muster-Meister, Name „HM …“ → Hafenmeister, sonst ein Agent) */

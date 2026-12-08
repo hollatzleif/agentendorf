@@ -711,3 +711,56 @@ test('E252: Werft – Vorlage Lern-Bot im Formular (Varianten, Bausteine), Werft
   }
   await w.screenshot({ path: info.outputPath('werft.png') });
 });
+
+test('E278: Turnier-Gruppe in eigenem Abschnitt (Rangliste, DEX · Turnier), dex/X-Buzz im Kopf, Formular mit Markt dex', async ({ page }, info) => {
+  const { uebersichtMitTurnier } = await import('./hafen-daten');
+  let gesendet: unknown = null;
+  await page.route('**/api/krypto**', async (r) => {
+    const url = new URL(r.request().url());
+    if (url.pathname === '/api/krypto') return r.fulfill({ json: uebersichtMitTurnier() });
+    if (url.pathname === '/api/krypto/muster') return r.fulfill({ json: muster() });
+    if (url.pathname === '/api/krypto/bots' && r.request().method() === 'POST') gesendet = r.request().postDataJSON();
+    return r.fulfill({ json: { ok: true } });
+  });
+  await anmelden(page);
+  await page.goto('/gebaeude/Hafen');
+  await expect(page.getByTestId('hafen-dex')).toContainText('DEX: 132 Pools im Blick');
+  await expect(page.getByTestId('hafen-dex')).toContainText('X-Buzz nicht eingerichtet');
+  const turnier = page.getByTestId('turnier-bots');
+  await expect(turnier.getByRole('heading')).toContainText('Turnier (2)');
+  await expect(turnier.getByRole('article')).toHaveCount(2);
+  await expect(turnier.getByRole('article').first()).toHaveAccessibleName('Bot grok-stark');
+  await expect(turnier.getByRole('article').first()).toContainText('DEX · ');
+  await expect(turnier.getByRole('article').first()).toContainText('Turnier');
+  await expect(page.getByTestId('eigene-bots').getByRole('article')).toHaveCount(2);
+  await expect(page.getByTestId('agenten-bots').getByRole('article')).toHaveCount(0);
+  // Turnier-Bots nicht im Vergleich (40 Linien wären unlesbar)
+  await expect(page.getByRole('list', { name: 'Legende' }).locator('li')).toHaveCount(2);
+  await page.screenshot({ path: info.outputPath('turnier.png'), fullPage: true });
+
+  // Formular: Markt dex → DEX-Bausteine, Strategie Turnier
+  await page.getByRole('button', { name: '+ Neuer Bot' }).click();
+  const form = page.getByRole('region', { name: 'Neuer Bot' });
+  await expect(form.getByTestId('dex-felder')).toHaveCount(0);
+  await form.getByTestId('bot-markt').selectOption('dex');
+  await expect(form.getByTestId('dex-felder')).toBeVisible();
+  await form.getByLabel('Strategie').selectOption('turnier');
+  await form.getByLabel(/Persönlichkeit und Strategie/).fill('Ich bin frech und kaufe Dips von 5–20 %.');
+  await form.getByTestId('dex-minLiquiditaetUsd').fill('20000');
+  await form.getByTestId('dex-maxLiquiditaetUsd').fill('150000');
+  await form.getByTestId('dex-sortierung').selectOption('trending');
+  await form.getByTestId('dex-stil').selectOption('split');
+  await form.getByTestId('dex-gebuehrModell').selectOption('flat');
+  await form.getByTestId('dex-gebuehrProSeiteProzent').fill('0.5');
+  await form.getByTestId('dex-xbuzz').check();
+  await form.getByRole('button', { name: 'Bot anlegen (Paper)' }).click();
+  await expect.poll(() => gesendet).not.toBeNull();
+  const e = (gesendet as { einstellung: Record<string, any> }).einstellung;
+  expect(e.markt).toBe('dex');
+  expect(e.art).toBe('turnier');
+  expect(e.filter).toMatchObject({ minLiquiditaetUsd: 20000, maxLiquiditaetUsd: 150000 });
+  expect(e.regeln.sortierung).toBe('trending');
+  expect(e.regeln.signale.xBuzz).toEqual({ an: true, minPosts: 5, minuten: 15 });
+  expect(e.ausstieg.stil).toBe('split');
+  expect(e.simulation).toMatchObject({ gebuehrModell: 'flat', gebuehrProSeiteProzent: 0.5 });
+});

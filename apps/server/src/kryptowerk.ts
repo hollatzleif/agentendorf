@@ -14,6 +14,8 @@ import { LiveAusfuehrer } from './krypto/ausfuehrung.js';
 import { Backtests } from './krypto/backtest.js';
 import { KurveStrom, wssAusRpc } from './krypto/strom.js';
 import { MusterDienst } from './krypto/muster/dienst.js';
+import { DexApi, DexMarkt } from './krypto/dex.js';
+import { XBuzz } from './krypto/xbuzz.js';
 
 const geheimnis = process.env.KRYPTO_GEHEIMNIS ?? '';
 const daten = process.env.KRYPTO_DATEN ?? '/krypto';
@@ -50,6 +52,9 @@ const grenzeMb = Number(process.env.KRYPTO_ECHTZEIT_MB_TAG ?? '') || undefined;
 const strom = wss ? new KurveStrom({ url: wss, tick: (m, s, z) => werk.kurveTick(m, s, z), log, ...(grenzeMb ? { grenzeMb } : {}) }) : undefined;
 // E235: Muster-Modell + RL-Agent – Training alle KRYPTO_MUSTER_STUNDEN (Standard 5) Stunden, erstes 10 min nach dem Start
 const muster = new MusterDienst({ db, uhr: systemUhr, stunden: Number(process.env.KRYPTO_MUSTER_STUNDEN ?? '') || 5, log });
+// E276: Markt dex (DexScreener + GeckoTerminal, nur solange ein dex-Bot läuft); E277: X-Buzz nur mit X_BEARER_TOKEN (krypto.env)
+const dexMarkt = new DexMarkt({ db, api: new DexApi(), jetzt: () => systemUhr.jetzt(), log });
+const xbuzz = new XBuzz({ db, jetzt: () => systemUhr.jetzt(), token: process.env.X_BEARER_TOKEN?.trim() || undefined, tagesUsd: Number(process.env.KRYPTO_X_TAGES_USD ?? '') || 1, preisUsd: Number(process.env.KRYPTO_X_PREIS_USD ?? '') || undefined, log });
 const portal = new PumpPortal({ neu: (t, zeit) => werk.neuerToken(t, zeit), log });
 werk = new Kryptowerk({
   db,
@@ -60,6 +65,8 @@ werk = new Kryptowerk({
   log,
   tresor,
   muster,
+  dexMarkt,
+  xbuzz,
   // E244: Pump.fun-Metadaten (nur IPFS über gateway.pinata.cloud) und Smart Money über Leifs Helius-RPC (eigene Tagesgrenze)
   metadaten: new Metadaten(),
   smart: new SmartMoney({ db, rpcUrl: rpcUrl ?? null, creditsTag: Number(process.env.KRYPTO_SMART_CREDITS_TAG ?? '') || undefined }),
@@ -84,8 +91,9 @@ const backtests = new Backtests({
   db,
   ...(fs.existsSync(workerDatei) ? { worker: { datei: workerDatei, dbPfad: path.join(daten, 'krypto.db'), speicherMb: Number(process.env.KRYPTO_BACKTEST_MB ?? '') || 384 } } : {}),
 });
-const app = kryptoServer(werk, geheimnis, backtests, muster);
+const app = kryptoServer(werk, geheimnis, backtests, muster, { dexMarkt, xbuzz });
 if (!tresor.bereit) log('Hauptschlüssel fehlt – Bots bekommen kein Wallet, Live ist aus (dorf deploy legt ihn an).');
+if (!xbuzz.eingerichtet) log('Kein X_BEARER_TOKEN – X-Buzz ist aus (dorf krypto-x-einrichten); Bots, die ihn brauchen, bleiben in Cash.');
 if (!rpcUrl) log('Kein RPC – Live und Echtzeit-Kurse sind aus (dorf krypto-rpc).');
 werk.starten();
 muster.starten();

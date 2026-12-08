@@ -303,3 +303,21 @@ export function musterVerlauf(version: number | null, laeuft = false): KryptoMus
     },
   };
 }
+
+/** E278: Turnier-Gruppe im Markt dex (zwei Bots, Rangliste nach Gewinn) + dex-/X-Buzz-Status */
+export function uebersichtMitTurnier(): KryptoUebersicht {
+  const u = uebersicht();
+  const t = (id: string, name: string, faktor: number): KryptoBot => {
+    const b = bot(id, name, '🏆', faktor);
+    return { ...b, gruppe: 'turnier', einstellung: { ...b.einstellung, art: 'turnier', markt: 'dex', prompt: 'Frech, liebt Boosts.' } };
+  };
+  return {
+    ...u,
+    bots: [...u.bots, t('aaaaaaaa-2222-4333-8444-000000000001', 'grok-schwach', 0.9), t('aaaaaaaa-2222-4333-8444-000000000002', 'grok-stark', 1.3)],
+    agentenBots: [
+      { id: 'aaaaaaaa-2222-4333-8444-000000000001', von: 'agent' },
+      { id: 'aaaaaaaa-2222-4333-8444-000000000002', von: 'agent' },
+    ],
+    dex: { beobachtet: 132, fehler: null, solUsd: 200, xbuzz: { eingerichtet: false, abfragenHeute: 0, usdHeute: 0, deckelUsd: 1, fehler: null } },
+  };
+}

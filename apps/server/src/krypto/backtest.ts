@@ -22,6 +22,9 @@ import { K } from './kurve.js';
 import { KryptoFehler, Kryptowerk, kryptoDb, type KDB } from './motor.js';
 import type { DexScreener, RugBericht, RugCheck, Schnappschuss } from './quellen.js';
 import type { KurveStrom } from './strom.js';
+import { DexWiedergabe, standAusZeile, type DexKursZeile } from './dex.js';
+import { DEX_GEBUEHR_ANNAHME, poolGebuehr } from './dexstrategie.js';
+import { XBuzzAufzeichnung } from './xbuzz.js';
 
 interface KursZeile {
   mint: string;
@@ -125,9 +128,9 @@ export class Backtests {
     return j;
   }
 
-  /** Zeitraum der Aufzeichnungen */
-  bereich(): { von: number | null; bis: number | null } {
-    const r = this.o.db.prepare('SELECT MIN(zeit) AS von, MAX(zeit) AS bis FROM kurse').get() as { von: number | null; bis: number | null };
+  /** Zeitraum der Aufzeichnungen (E276: Markt dex aus dex_kurse) */
+  bereich(markt: 'pumpfun' | 'dex' = 'pumpfun'): { von: number | null; bis: number | null } {
+    const r = this.o.db.prepare(`SELECT MIN(zeit) AS von, MAX(zeit) AS bis FROM ${markt === 'dex' ? 'dex_kurse' : 'kurse'}`).get() as { von: number | null; bis: number | null };
     return r;
   }
 
@@ -135,7 +138,9 @@ export class Backtests {
   starten(roh: unknown, o: { von?: number; bis?: number; lernenFuer?: string } = {}): KryptoBacktest {
     const e = einstellungPruefen(roh);
     if (e.art === 'rl') throw new KryptoFehler(400, 'RL-Bots testet der Zeitraffer im Training.');
-    if (e.art !== 'regeln' && e.art !== 'bandit') throw new KryptoFehler(400, 'Backtests gehen nur mit Regel- und Lern-Bots – die Antworten eines LLM lassen sich nicht wiederholen. Prompt-Bots testest du im Paper Trading.');
+    const dex = e.markt === 'dex';
+    // E278: Turnier-Bots entscheiden im Backtest nach der Regel-Rangfolge (Platz 1 des Briefs) – das steht im Ergebnis
+    if (!(dex && e.art === 'turnier') && e.art !== 'regeln' && e.art !== 'bandit') throw new KryptoFehler(400, 'Backtests gehen nur mit Regel- und Lern-Bots – die Antworten eines LLM lassen sich nicht wiederholen. Prompt-Bots testest du im Paper Trading.');
     if (o.lernenFuer && e.art !== 'bandit') throw new KryptoFehler(400, 'Vortrainieren geht nur mit Lern-Bots (art „bandit“).');
     if (o.lernenFuer) {
       const ziel = this.o.db.prepare('SELECT einstellung_json FROM bots WHERE id = ?').get(o.lernenFuer) as { einstellung_json: string } | undefined;
@@ -145,8 +150,8 @@ export class Backtests {
       if (ze.art !== 'bandit' || namen(ze) !== namen(e)) throw new KryptoFehler(400, 'Vortrainieren nur mit denselben Varianten wie der Ziel-Bot.');
     }
     if (this.laeuft) throw new KryptoFehler(409, 'Es läuft schon ein Backtest – bitte warten.');
-    const b = this.bereich();
-    if (!b.von || !b.bis) throw new KryptoFehler(409, 'Noch keine Aufzeichnungen – das Kryptowerk zeichnet auf, sobald ein Bot läuft.');
+    const b = this.bereich(dex ? 'dex' : 'pumpfun');
+    if (!b.von || !b.bis) throw new KryptoFehler(409, dex ? 'Noch keine dex-Aufzeichnungen – der Markt dex zeichnet auf, sobald ein dex-Bot läuft.' : 'Noch keine Aufzeichnungen – das Kryptowerk zeichnet auf, sobald ein Bot läuft.');
     const von = Math.max(o.von ?? b.von, b.von);
     const bis = Math.min(o.bis ?? b.bis, b.bis);
     if (bis - von < 10 * 60_000) throw new KryptoFehler(409, 'Zu wenig aufgezeichnet (mindestens 10 Minuten).');
@@ -248,6 +253,7 @@ export async function backtestRechnen(
   bis: number,
   o: { schrittMs?: number; fortschritt?: (prozent: number, daten?: KryptoBacktest['daten']) => void } = {},
 ): Promise<BacktestRechnung> {
+  if (e.markt === 'dex') return dexBacktestRechnen(q, e, von, bis, o);
   const job: { daten?: KryptoBacktest['daten']; fortschritt: number } = { fortschritt: 0 };
   // spätestens alle ~25 ms Rechenzeit an das Kryptowerk zurückgeben (Takt, HTTP-Anfragen des Dorfs, Echtzeit-Kurse)
   let letzteAbgabe = Date.now();
@@ -417,4 +423,137 @@ export async function backtestRechnen(
   werk.beenden();
   wdb.close();
   return { daten: job.daten, ergebnis, bandit };
+}
+
+/**
+ * E276: Backtest im Markt dex – dex_kurse (Minuten-Stände aus DexScreener) werden zu ihrer Zeit eingespielt, das Kryptowerk
+ * läuft mit DexWiedergabe statt DexMarkt (dieselben Filter, Rangfolgen, Ausstiege, Gebühren). X-Buzz nur, wo er damals
+ * abgefragt wurde (dex_buzz); Turnier-Bots entscheiden nach der Regel (kein LLM).
+ */
+async function dexBacktestRechnen(
+  q: Database.Database,
+  e: KryptoEinstellung,
+  von: number,
+  bis: number,
+  o: { schrittMs?: number; fortschritt?: (prozent: number, daten?: KryptoBacktest['daten']) => void } = {},
+): Promise<BacktestRechnung> {
+  let letzteAbgabe = Date.now();
+  const abgeben = async () => {
+    await new Promise((r) => setImmediate(r));
+    letzteAbgabe = Date.now();
+  };
+  // Vorlauf 60 min: Historie (60-min-Hoch, minHistorieMinuten) gibt es auch am Anfang des Zeitraums
+  const ab = von - 60 * 60_000;
+  const zaehle = (sql: string, ...p: number[]) => (q.prepare(sql).get(...p) as { n: number }).n;
+  const daten = {
+    tokens: zaehle('SELECT COUNT(DISTINCT mint) AS n FROM dex_kurse WHERE zeit BETWEEN ? AND ?', von, bis),
+    kurse: zaehle('SELECT COUNT(*) AS n FROM dex_kurse WHERE zeit BETWEEN ? AND ?', von, bis),
+    rug: 0,
+  };
+  o.fortschritt?.(0, daten);
+  await abgeben();
+
+  type TokenInfo = { symbol: string; name: string; pool: string | null; dex: string | null; labels: string | null; erstellt: number | null };
+  const tokenSt = q.prepare('SELECT symbol, name, pool, dex, labels, erstellt FROM dex_tokens WHERE mint = ?');
+  const tokens = new Map<string, TokenInfo | undefined>();
+  const info = (m: string) => {
+    if (!tokens.has(m)) tokens.set(m, tokenSt.get(m) as TokenInfo | undefined);
+    return tokens.get(m);
+  };
+  const kurseBis = leser<DexKursZeile>(q.prepare('SELECT mint, zeit, preis_usd, sol_usd, liq_usd, mcap, fdv, vol_m5, vol_h1, chg_m5, chg_h1, kaeufe_m5, verkaeufe_m5, tx_h1, tags FROM dex_kurse WHERE zeit > ? AND zeit <= ? ORDER BY zeit'), ab - 1, bis, 30 * 60_000);
+  const sicht = new DexWiedergabe();
+  sicht.solSetzen((q.prepare('SELECT sol_usd AS s FROM dex_kurse WHERE zeit >= ? AND sol_usd IS NOT NULL ORDER BY zeit LIMIT 1').get(ab) as { s: number } | undefined)?.s ?? null);
+  const buzz = new XBuzzAufzeichnung({ db: q as unknown as KDB, jetzt: () => uhr.jetzt() });
+
+  const uhr = new TestUhr(ab);
+  // der Pump-Teil des Werks bekommt nichts (keine Pump.fun-Tokens im Markt dex)
+  const leer = { async paare() { return { schnappschuesse: [], solUsd: null }; } } as unknown as DexScreener;
+  const rug = { bereit: () => false, async bericht() { throw new Error('Backtest dex: kein RugCheck'); } } as unknown as RugCheck;
+  const strom = { setzen() {}, stop() {} } as unknown as KurveStrom;
+  const wdb = kryptoDb(':memory:');
+  const werk = new Kryptowerk({ db: wdb, uhr, dex: leer, rug, strom, zufall: zufallAus(von), datenDb: q, aufzeichnen: false, dexSicht: sicht, xbuzz: buzz, dexOhneLlm: true });
+  const bot = werk.anlegen(e);
+  const dexWerk = werk.dex!;
+
+  const imZeitraum = new Set<string>();
+  const letzteDaten = new Map<string, number>();
+  const abstaende: number[] = [];
+  const ende = new Map<string, number>();
+  const endeSt = q.prepare('SELECT MAX(zeit) AS z FROM dex_kurse WHERE mint = ? AND zeit <= ?');
+  const endeVon = (mint: string) => {
+    let z = ende.get(mint);
+    if (z == null) ende.set(mint, (z = (endeSt.get(mint, bis) as { z: number | null }).z ?? 0));
+    return z;
+  };
+  let datenende = 0;
+  let angenommen = 0;
+  const offenSt = wdb.prepare('SELECT DISTINCT mint FROM positionen WHERE offen = 1');
+  // Takt wie im Paper (Kurse jede Minute; Ausstiege/Einstiege prüft dexWerk im Takt des Werks)
+  const schritt = Math.max(o.schrittMs ?? 60_000, 10_000);
+  let n = 0;
+  for (let t = ab; t <= bis; t += schritt) {
+    for (const k of kurseBis(t)) {
+      const s = standAusZeile(k, info(k.mint));
+      sicht.einspielen(s);
+      if (k.zeit >= von) imZeitraum.add(k.mint);
+      const vorher = letzteDaten.get(k.mint);
+      if (vorher != null && k.zeit > vorher && abstaende.length < 20_000) abstaende.push((k.zeit - vorher) / 1000);
+      letzteDaten.set(k.mint, Math.max(vorher ?? 0, k.zeit));
+    }
+    uhr.vor(t - uhr.jetzt());
+    // vor dem Zeitraum nur Historie sammeln, nicht handeln
+    if (t < von) continue;
+    await werk.takt();
+    if (++n % 5 === 0) {
+      const halten = new Set((offenSt.all() as { mint: string }[]).map((x) => x.mint));
+      for (const mint of halten) {
+        const zuletzt = letzteDaten.get(mint) ?? 0;
+        if (t - zuletzt <= 5 * 60_000 || endeVon(mint) > t) continue;
+        datenende += dexWerk.datenEnde(mint, `Datenende (Backtest): keine Kurse mehr seit ${uhrzeitIn(zuletzt)}`);
+      }
+      sicht.vergessen(t, halten);
+    }
+    if (n % 20 === 0 && Date.now() - letzteAbgabe > 25) {
+      o.fortschritt?.(Math.round(((t - von) / (bis - von)) * 100));
+      await abgeben();
+    }
+  }
+  const b = werk.bot(bot.id);
+  const p = werk.protokoll(bot.id, { anzahl: 500 });
+  const anzahl = Object.fromEntries((wdb.prepare('SELECT aktion, COUNT(*) AS n FROM entscheidungen WHERE bot_id = ? GROUP BY aktion').all(bot.id) as { aktion: string; n: number }[]).map((x) => [x.aktion, x.n]));
+  const verfallen = (wdb.prepare("SELECT COUNT(*) AS n FROM entscheidungen WHERE bot_id = ? AND grund LIKE 'Kauf verfallen%'").get(bot.id) as { n: number }).n;
+  // Gebühren-Annahme: Käufe in Pools ohne belegte Gebühr
+  for (const { mint } of wdb.prepare("SELECT mint FROM trades WHERE bot_id = ? AND art = 'kauf'").all(bot.id) as { mint: string }[]) {
+    const t = info(mint);
+    if (!poolGebuehr({ dex: t?.dex ?? '?', labels: t?.labels ? t.labels.split(',').filter(Boolean) : [], mcap: null, fdv: null, solUsd: null }).belegt) angenommen++;
+  }
+  const abdeckung: KryptoBacktestAbdeckung = {
+    tokens: imZeitraum.size,
+    mitKurs: imZeitraum.size,
+    mitRug: 0,
+    mitStrom: 0,
+    kursAbstandSek: median(abstaende),
+    ohneAenderungProzent: 0,
+    kaeufeMitStrom: 0,
+    datenende,
+    kaeufeVerfallen: verfallen,
+    musterAus: false,
+  };
+  const hinweise: string[] = ['Markt dex: Minuten-Stände aus DexScreener – Ausstiege nur im Minutentakt, kein RugCheck.'];
+  if (e.art === 'turnier') hinweise.push('Turnier-Bot: im Backtest entscheidet die Regel-Rangfolge (Platz 1 des Briefs) statt des LLM.');
+  if (buzz.fehlend) hinweise.push(`X-Buzz ${buzz.fehlend}× nicht aufgezeichnet (${buzz.treffer}× vorhanden) – dort blieb der Bot in Cash.`);
+  if (e.simulation.gebuehrModell !== 'flat' && angenommen) hinweise.push(`${angenommen} Kauf/Käufe in Pools ohne belegte Gebühr – mit der Annahme ${DEX_GEBUEHR_ANNAHME} % je Swap gerechnet.`);
+  if (datenende) hinweise.push(`${datenende} Position(en) zum letzten Kurs geschlossen, weil die Aufzeichnung des Tokens endete.`);
+  if (!daten.kurse) hinweise.push('Keine dex-Kurse im Zeitraum.');
+  const ergebnis: BacktestRechnung['ergebnis'] = {
+    kennzahlen: b.kennzahlen,
+    kurve: b.kurve,
+    trades: p.trades,
+    entscheidungen: { buy: anzahl.buy ?? 0, hold: anzahl.hold ?? 0, block: anzahl.block ?? 0 },
+    abdeckung,
+    hinweise,
+  };
+  werk.beenden();
+  wdb.close();
+  return { daten, ergebnis };
 }

@@ -3152,3 +3152,90 @@ Anlass: Die Kursübersicht mathe-3 (Zeitplan Montag 05:00, Stufe groß = Fable) 
   - *Geheimnis-Dateien:* `coding_env_setzen`, `krypto_env_setzen` und `rechenraum.env` schreiben erst die vollständige neue Fassung daneben. Nur wenn das klappt, wird ersetzt. Bei `krypto.env` bleibt der Inode, das Ergebnis wird mit `cmp` geprüft.
   - *Backup:* `krypto.env` (Hauptschlüssel der Bot-Wallets) ist jetzt im nächtlichen Backup.
 - **Aufräumen nach jedem Deploy (Leif, gleicher Tag):** Behalten werden nur noch die aktuelle Version und EINE für den Rückweg (vorher 3). Neu ist `images_aufraeumen`. Es entfernt Dorf- und Werkstatt-Images ohne behaltenen Versionsordner (Reste gescheiterter Deploys blieben bisher liegen), Images ohne Namen und den Build-Zwischenspeicher, danach meldet es den freien Platz. Images, die ein Container benutzt, lässt Docker stehen. Anlass: 30 von 48 GB waren Images, davon 17 GB ungenutzt.
+
+## E275 – web_rendern und „Letzte Chats“ repariert (08.12.)
+
+Anlass: Leif wollte die 40 profitablen Bots aus dem Turnier „Grok Arena 3“ nachbauen lassen. Der Bürgermeister konnte die Seite nicht lesen. Die Daten stecken eingebettet als `<script type="application/json">` in 5,8 MB HTML.
+
+- **„Letzte Chats“:** Die Einträge waren schrumpfbare Flex-Kinder und haben im Apple-Design `justify-content:center` und `nowrap` geerbt. Die Variable `--a-subheadline` gibt es nicht, richtig ist `--a-subhead`. Jetzt `flex:none` und eine feste Zeilenhöhe. Der e2e-Test prüft, dass sich nichts überlappt (Dorf und Apple, Desktop und Handy).
+- **Eigener Container `renderer`:** gleiches Image wie der Moodle-Browser, `RENDER_MODUS=allgemein`, eigenes Netz mit Internet. Der Container hat keine Moodle-Zugangsdaten und behält keine Cookies. Ein allgemeiner Web-Renderer kommt so nie an Leifs JKU-Login heran.
+- **Netzsperre (`apps/browser/src/netzsperre.ts`):** Der Renderer lädt nur öffentliche Adressen.
+  - Jede Anfrage wird nach der DNS-Auflösung geprüft, auch Weiterleitungen, Unterressourcen und fetch.
+  - Gesperrt sind private, Loopback-, Link-local- (Cloud-Metadaten), CGNAT-, ULA- und gemappte IPv6-Adressen.
+  - Erlaubt sind nur GET und HEAD. Formulare, Downloads, Service Worker und WebSockets sind zu.
+  - **Restrisiko DNS-Rebinding:** Chromium löst die Adresse selbst noch einmal auf. Ein Angreifer mit eigenem DNS könnte zwischen Prüfung und Abruf umschalten. Das Netz `rendernetz` enthält aber nur Dorf und Renderer, und das Dorf verlangt für alles außer `/api/gesundheit` eine Sitzung. Ich halte das für tragbar.
+- **Werkzeug `web_rendern`** (nur mit `web`):
+  - Liefert den Text, `eingebettet[]` (die JSON-Skripte der Seite) und `antworten[]` (XHR/fetch).
+  - Das Ergebnis lässt sich mit `ab`/`zeichen` seitenweise lesen.
+  - `speichern` legt ein eingebettetes JSON oder eine Antwort als `.json` im Ablage-Ordner ab. Danach liest `daten_abfragen` die Datei direkt.
+  - Fremdinhalt-Hülle und `werkzeug_log` wie bei allen Web-Werkzeugen.
+- **`RENDER_GEHEIMNIS`:** `dorf deploy` legt es in `.env` an (Bearer zwischen Dorf und Renderer). Leif muss nichts tun.
+- **Backtest im Worker (E276, gleicher Anlass):** Ein 72-h-Backtest hielt das Kryptowerk minutenlang an.
+  - Jetzt läuft er in einem `worker_threads`-Worker (`dist/krypto/backtest-worker.js`) mit eigenem, nur lesendem DB-Zugriff und 384 MB.
+  - Absturz oder Zeitgrenze (20 min) setzen nur den Job auf Fehler.
+  - Test: Bei 72 h × 150 Tokens bleibt der Hauptprozess unter 250 ms Lücke.
+
+## E276 – Zweiter Markt „dex“ und neue Bausteine (08.12.)
+
+- **Quellen (öffentlich, ohne Schlüssel, Antworten selbst geprüft):**
+  - DexScreener: `token-profiles/latest`, `token-boosts/latest|top`, `latest/dex/search` (60/min) und `tokens/v1/solana/{≤30}` (300/min).
+  - GeckoTerminal: `trending_pools` und `new_pools` (≤ 30/min).
+  - Nur Solana. Je Token das Paar mit der größten Liquidität unter PumpSwap, Raydium, Meteora und Orca.
+  - Entdeckung alle 2 min, Kurse jede Minute, ≤ 150 Tokens, gehaltene zuerst.
+  - Der Markt läuft nur, solange ein dex-Bot läuft.
+  - Aufzeichnung in `dex_tokens` und `dex_kurse` (5 Tage).
+- **Eine Maschine (`dexwerk.ts`, Regeln in `dexstrategie.ts`):** Paper und Backtest rechnen mit denselben Funktionen.
+  - Entschieden wird in US-Dollar (wie im Turnier), gebucht in SOL in denselben Tabellen. Kennzahlen, Terminal und Rangliste funktionieren deshalb unverändert.
+  - Der Pump-Motor fasst dex-Positionen nicht an (`markt IS NULL`).
+- **Bausteine** (alle optional, ohne Feld „aus“, alte Bots unverändert):
+  - Liquidität in $ min/max, Trades 1 h, Beobachtungsdauer, Rücksetzer vom 60-min-Hoch, „nicht hinterherlaufen“, Liquidität ÷ Marktwert bei jungen Pools.
+  - Sortierung trending/buzz/volumenSpike/juengste/buzzDip, `topN`, `taktMinuten`.
+  - Ausstieg full/split/runner mit Stopp auf Einstand und Trailing, Liquiditäts-Notaus, `maxHaltMinuten: 0` = aus.
+  - Limits in $ (zum SOL-Kurs aus derselben Antwort).
+  - Gebühren `flat` (Turnier: 0,5 % je Seite, keine Slippage) oder `realistisch`.
+- **Gebühren `realistisch`:**
+  - PumpSwap-Staffel laut pump.fun/docs/fees.
+  - Raydium AMM v4 fest 0,25 % laut Raydium-Doku.
+  - Alle anderen Pools (CLMM/CPMM, Meteora, Orca) haben eine Gebühr je Pool, die DexScreener nicht liefert. Dort rechnet das Dorf mit der **Annahme 1 %** (`DEX_GEBUEHR_ANNAHME`) und schreibt „angenommen“ dazu, statt eine Zahl zu erfinden.
+  - Dazu kommen der Preiseinfluss nach konstantem Produkt (halbe Liquidität als Reserve), Netz- und Prioritätsgebühr, Verzögerung und Fehlschläge.
+- **Kein Live im Markt dex:** Es gibt keinen Ausführungsweg. `scharfSchalten` lehnt ab, und die App zeigt den Knopf dort nicht.
+- **Backtest dex:** Spielt `dex_kurse` in 60-s-Schritten mit 60 min Vorlauf ab. Hinweise im Ergebnis: Minuten-Stände statt Trades, X-Buzz nur, wo aufgezeichnet, Gebühren-Annahme, Datenende. „Letzte N Stunden“ zählen vom Ende der dex-Aufzeichnung (vorher fälschlich vom Ende der Pump.fun-Aufzeichnung).
+
+## E277 – X-Buzz über die X-API (08.12.)
+
+Leif: „X-API Counts (Empfohlen)“.
+- **Abfrage:** `GET api.x.com/2/tweets/counts/recent`, Suche `(<mint> OR $SYMBOL) -is:retweet`, Minuten-Raster.
+  - Das Symbol wird auf sichere Zeichen gekürzt. Ohne Buchstaben wird nur nach der Mint gesucht.
+  - Lehnt X den Cashtag ab (400), fragt das Dorf ab dann nur noch die Mint.
+- **Sparsam:**
+  - Abgefragt wird nur für Kandidaten, die alle anderen Filter bestanden haben und unter den Top-N liegen.
+  - Ergebnisse bleiben 10 min zwischengespeichert und werden aufgezeichnet (`dex_buzz`, für den Backtest).
+  - Tagesdeckel `KRYPTO_X_TAGES_USD`, Standard 1 $ bei 0,005 $ je Abfrage, also etwa 200 Abfragen. Der Zähler steht in `stand`.
+- **Ohne Schlüssel, nach dem Deckel oder bei Fehlern** ist der Buzz „unbekannt“. Ein Bot mit `xBuzz.an` kauft dann nicht und bleibt in Cash. Raten wäre schlimmer.
+- **Schlüssel:** `X_BEARER_TOKEN` steht nur in `/srv/dorf/krypto.env`. `dorf krypto-x-einrichten [Deckel]` fragt ihn verdeckt ab, schreibt ihn atomar und startet das Kryptowerk neu. Er kommt nie ins Repo, in den Vault oder in den Chat.
+
+## E278 – Gruppe „turnier“ und Grok-artige Entscheider (08.12.)
+
+Leif: Die Kopien sollen „möglichst so wie ein Grok-Bot funktionieren“.
+- **Bot-Art `turnier`** (nur Markt dex):
+  - Jede Runde baut der Code den Brief: Kandidaten, die die Regeln bestehen, sortiert, Top-N, mit Kennzahlen, 60-min-Hoch und Buzz.
+  - EIN LLM-Aufruf je Bot und Takt entscheidet in der Persönlichkeit des Bots. Es läuft Haiku über `/intern/krypto/bewerten` mit eigenem System-Text; die Persönlichkeit steht in einer eigenen Hülle, die Daten in der Fremdinhalt-Hülle.
+  - Der Code nimmt nur Mints aus dem Brief, kappt den Betrag und prüft das Risk-Gate.
+  - Die Ausstiege bleiben Regeln, wie im Turnier.
+  - Bei einem Fehler oder erreichtem Deckel kauft die Regel (Platz 1 des Briefs), und das Protokoll vermerkt es. Im Backtest entscheidet immer die Regel.
+- **Budget:**
+  - 0,10 $ je Bot und Tag. Der Chat-Titel trägt die volle Bot-ID; mit den ersten 8 Zeichen hätten sich Bots ein Budget geteilt.
+  - Dazu ein Gesamtdeckel für alle Turnier-Bots, Standard 2 $, außerhalb des Tagesbudgets wie der Auslöser `krypto`.
+  - *Abweichung vom Plan:* Der Gesamtdeckel steht in `.env` (`HAFEN_TURNIER_LLM_TAG_USD`), nicht in `00_Stadtordnung/hafen.md`. Die Datei gibt es nicht, und eine neue Vorlage nur für eine Zahl wäre mehr Pflege als Nutzen.
+- **Gruppe `turnier`:**
+  - Bis zu 50 Bots, nur Paper. Der Motor lehnt `scharf` für die Gruppe ab, egal wer fragt.
+  - Die Bots zählen nicht in die 10 eigenen bzw. 20 Flotten-Bots der Agenten.
+  - Werkzeuge: `hafen_bots_anlegen` (bis 50 in einem Aufruf, Ergebnis je Eintrag, EIN Rückgängig für alle) und `hafen_gruppe_status`.
+  - `hafen_uebersicht` zeigt die Rangliste der Gruppe nach Gewinn.
+- **Löschschutz:** Der Hafenmeister löscht täglich seine schwächsten Bots, um höchstens 6 zu behalten. Er hätte die Turnier-Bots nebenbei abgeräumt. `hafen_bot_loeschen` verlangt darum für Turnier-Bots ausdrücklich `turnier: true`.
+- **App:**
+  - Turnier hat einen eigenen Abschnitt mit Rangliste und ist nicht im Vergleichsdiagramm (40 Linien wären unlesbar).
+  - Karten zeigen „DEX · 🏆 Turnier“, ohne „Scharf schalten“.
+  - Der Kopf zeigt Pools im Blick und den X-Buzz-Stand.
+  - Das Formular hat Markt-Auswahl und DEX-Bausteine. Der Backtest-Knopf erscheint auch für Turnier-Bots, mit dem dex-Zeitraum.
+- **Nicht hier geprüft:** echte dex-Läufe und echter X-Schlüssel. Die Abnahme auf dem Server braucht ein paar Stunden Aufzeichnung, bevor der Backtest Sinn ergibt.

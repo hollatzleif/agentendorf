@@ -21,7 +21,9 @@ export const EinstellungSchema = z
     name: z.string().trim().min(1).max(40),
     avatar: z.string().trim().min(1).max(8),
     // E235: rl = Muster-Modell + RL-Agent, nur Paper Trading
-    art: z.enum(['regeln', 'prompt', 'rl', 'bandit']),
+    art: z.enum(['regeln', 'prompt', 'rl', 'bandit', 'turnier']),
+    // E276: Markt (fehlt = pumpfun)
+    markt: z.enum(['pumpfun', 'dex']).optional(),
     // E252: Lern-Bot – 2 bis 10 Varianten mit eindeutigen Namen
     bandit: z
       .object({ arme: z.array(BanditArm).min(2).max(10), vorwissen: zahl(1, 20).default(3) })
@@ -51,6 +53,16 @@ export const EinstellungSchema = z
         // E252: Kurven-Fortschritt (0/100 = aus)
         kurveMinProzent: zahl(0, 100).default(0),
         kurveMaxProzent: zahl(0, 100).default(100),
+        // E276 (dex)
+        minLiquiditaetUsd: zahl(0, 1e9).optional(),
+        maxLiquiditaetUsd: zahl(0, 1e10).optional(),
+        minTxH1: zahl(0, 10_000_000).optional(),
+        minHistorieMinuten: zahl(0, 55).optional(),
+        ruecksetzer60m: z.object({ minProzent: zahl(0, 99), maxProzent: zahl(0, 99.9) }).strict().refine((r) => r.minProzent < r.maxProzent, { message: 'Rücksetzer: Minimum muss kleiner als Maximum sein' }).optional(),
+        maxAenderungH1: zahl(-100, 100_000).optional(),
+        maxAenderungM5: zahl(-100, 100_000).optional(),
+        minAbsAenderungH1: zahl(0, 1000).optional(),
+        maxLiqZuMcap: z.object({ grenze: zahl(0.01, 1), unterStunden: zahl(0, 24 * 365) }).strict().optional(),
       })
       .strict(),
     regeln: z
@@ -62,9 +74,22 @@ export const EinstellungSchema = z
         // E242: Muster-Schicht (zusätzliche Käufe/Verkäufe nach dem Muster-Modell, Kauf-Sperre bei vorhergesagtem Fall)
         musterSchicht: z.object({ an: z.boolean(), fallProzent: zahl(1, 50) }).strict().default({ an: false, fallProzent: 5 }),
         // E244: Boost/Socials/Smart Money je Bot an- und abhaken
-        signale: z.object({ boost: z.boolean(), socials: z.boolean(), smart: z.boolean() }).strict().default({ boost: false, socials: false, smart: false }),
+        signale: z
+          .object({
+            boost: z.boolean(),
+            socials: z.boolean(),
+            smart: z.boolean(),
+            // E277: X-Buzz (nur dex)
+            xBuzz: z.object({ an: z.boolean(), minPosts: z.number().int().min(0).max(100_000), minuten: z.number().int().min(5).max(60 * 24 * 7) }).strict().optional(),
+          })
+          .strict()
+          .default({ boost: false, socials: false, smart: false }),
         // E252: Schwarm – andere Bots der Flotte im selben Token
         schwarm: z.object({ an: z.boolean(), minBots: z.number().int().min(1).max(20), minuten: zahl(1, 240), pflicht: z.boolean() }).strict().default({ an: false, minBots: 2, minuten: 10, pflicht: false }),
+        // E276 (dex)
+        sortierung: z.enum(['trending', 'buzz', 'volumenSpike', 'juengste', 'buzzDip']).optional(),
+        topN: z.number().int().min(1).max(50).optional(),
+        taktMinuten: z.number().int().min(1).max(24 * 60).optional(),
       })
       .strict(),
     minSicherheit: zahl(0, 1),
@@ -75,6 +100,10 @@ export const EinstellungSchema = z
         maxTagesverlustSol: zahl(0.01, 10_000),
         maxOffen: z.number().int().min(1).max(20),
         maxLlmProTag: z.number().int().min(0).max(2000),
+        // E276: Grenzen in US-Dollar (zum SOL-Kurs umgerechnet)
+        budgetUsd: zahl(1, 10_000_000).optional(),
+        einsatzProTradeUsd: zahl(0.5, 1_000_000).optional(),
+        maxTagesverlustUsd: zahl(0.5, 10_000_000).optional(),
       })
       .strict(),
     ausstieg: z
@@ -82,7 +111,13 @@ export const EinstellungSchema = z
         takeProfit: TakeProfit,
         stopLossProzent: zahl(1, 99),
         trailingProzent: zahl(0, 99),
-        maxHaltMinuten: zahl(1, 30 * 24 * 60),
+        // E276: 0 = aus
+        maxHaltMinuten: zahl(0, 30 * 24 * 60),
+        // E276 (dex): Ausstiegs-Stil wie im Turnier
+        stil: z.enum(['full', 'split', 'runner']).optional(),
+        tpVerkaufProzent: zahl(1, 100).optional(),
+        runnerTrailProzent: zahl(1, 99).optional(),
+        liquiditaetNotausUsd: zahl(0, 1e9).optional(),
         notausEinzelverkaufProzent: zahl(0, 100).default(15),
         // E252: Ausstiege nach Schwankung, Zeit-Stopp
         volatil: z.object({ an: z.boolean(), slFaktor: zahl(0.5, 10), tpFaktor: zahl(0.5, 20) }).strict().default({ an: false, slFaktor: 2, tpFaktor: 3 }),
@@ -96,6 +131,9 @@ export const EinstellungSchema = z
         prioritaetSol: zahl(0, 0.1),
         fehlschlagProzent: zahl(0, 90),
         portalGebuehrProzent: zahl(0, 5).default(0.5),
+        // E276 (dex)
+        gebuehrModell: z.enum(['realistisch', 'flat']).optional(),
+        gebuehrProSeiteProzent: zahl(0, 10).optional(),
       })
       .strict(),
     slippageProzent: zahl(1, 50).default(15),
@@ -104,7 +142,12 @@ export const EinstellungSchema = z
   .refine((e) => e.filter.minAlterSek < e.filter.maxAlterSek, { message: 'Mindestalter muss kleiner als Höchstalter sein' })
   .refine((e) => e.filter.minMarketCapUsd < e.filter.maxMarketCapUsd, { message: 'Mindest-Marktwert muss kleiner als Höchst-Marktwert sein' })
   .refine((e) => e.filter.kurveMinProzent < e.filter.kurveMaxProzent, { message: 'Kurven-Fortschritt: Minimum muss kleiner als Maximum sein' })
-  .refine((e) => e.art !== 'prompt' || e.prompt.trim().length >= 10, { message: 'Ein Prompt-Bot braucht eine Strategie in Textform (mindestens 10 Zeichen)' });
+  .refine((e) => e.art !== 'prompt' || e.prompt.trim().length >= 10, { message: 'Ein Prompt-Bot braucht eine Strategie in Textform (mindestens 10 Zeichen)' })
+  // E276/E278: im Markt dex gibt es Regel- und Turnier-Bots; Turnier-Bots nur dort
+  .refine((e) => e.markt !== 'dex' || e.art === 'regeln' || e.art === 'turnier', { message: 'Im Markt dex gibt es nur die Arten „regeln“ und „turnier“' })
+  .refine((e) => e.art !== 'turnier' || e.markt === 'dex', { message: 'Turnier-Bots (art „turnier“) handeln nur im Markt dex' })
+  .refine((e) => e.art !== 'turnier' || e.prompt.trim().length >= 10, { message: 'Ein Turnier-Bot braucht Persönlichkeit und Strategie im prompt (mindestens 10 Zeichen)' })
+  .refine((e) => e.filter.minLiquiditaetUsd == null || e.filter.maxLiquiditaetUsd == null || e.filter.minLiquiditaetUsd < e.filter.maxLiquiditaetUsd, { message: 'Liquidität: Minimum muss kleiner als Maximum sein' });
 
 export function einstellungPruefen(roh: unknown): KryptoEinstellung {
   const e = EinstellungSchema.parse(roh) as KryptoEinstellung;
