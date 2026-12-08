@@ -2180,14 +2180,17 @@ def aufraeumen_alt():
 # ---- E281: Maia (lc0) – menschenähnlicher Gegner in Leifs Stärke ------------------------------------------------------
 # lc0 v0.32.1 (GPL-3) mit den Maia-Gewichten (CSSLab, GPL-3) aus /opt/maia, gebaut im Image (Stufe maiabau). Ein lc0-Prozess je
 # Stufe, höchstens MAIA_PROZESSE gleichzeitig, nach MAIA_RUHE_S ohne Zug beendet. „go nodes 1“ = reine Policy (so wurde Maia
-# gemessen); damit Partien nicht immer gleich laufen, zieht der Runner aus der Policy (VerboseMoveStats, „P: 42.30%“) – Züge
-# unter MAIA_MIN_P fallen weg. Kein Netz, kein Vault; nur FEN rein, ein UCI-Zug raus.
+# gemessen); damit Partien nicht immer gleich laufen, zieht der Runner aus der Policy (VerboseMoveStats, „P: 42.30%“) – aber
+# nur unter Zügen, die fast so naheliegend sind wie der häufigste (≥ MAIA_NAH · bester, ≥ MAIA_MIN_P). E287: vorher zog er aus
+# allen Zügen ab 1 % – über eine Partie fiel so regelmäßig ein 2–5-%-Patzer, und Maia 1900 spielte weit unter 1900 (die Stufen
+# sind am häufigsten Zug gemessen). Kein Netz, kein Vault; nur FEN rein, ein UCI-Zug raus.
 MAIA_DIR = os.environ.get("MAIA_DIR", "/opt/maia")
 MAIA_PROZESSE = 2
 MAIA_RUHE_S = 600
 MAIA_ZEIT_S = 15
 MAIA_SPEICHER = 1024 * 1024 * 1024
-MAIA_MIN_P = 1.0
+MAIA_MIN_P = 5.0
+MAIA_NAH = 0.4
 FEN_MUSTER = re.compile(r"^[1-8pnbrqkPNBRQK/]{15,92} [wb] (-|[KQkq]{1,4}) (-|[a-h][36]) \d{1,3} \d{1,4}$")
 UCI_ZUG = re.compile(r"^[a-h][1-8][a-h][1-8][qrbn]?$")
 POLICY_ZEILE = re.compile(r"^info string ([a-h][1-8][a-h][1-8][qrbn]?)\s.*\(P:\s*([0-9.]+)%\)")
@@ -2271,7 +2274,8 @@ class MaiaProzess:
             self.zuletzt = time.monotonic()
         best = zeilen[-1].split()[1] if len(zeilen[-1].split()) > 1 else ""
         policy = [(m.group(1), float(m.group(2))) for m in (POLICY_ZEILE.match(z) for z in zeilen) if m]
-        kandidaten = [(z, p) for z, p in policy if p >= MAIA_MIN_P]
+        p_max = max((p for _, p in policy), default=0.0)
+        kandidaten = [(z, p) for z, p in policy if p >= MAIA_MIN_P and p >= MAIA_NAH * p_max]
         if zufall and kandidaten:
             summe = sum(p for _, p in kandidaten)
             r = secrets.randbelow(10**6) / 10**6 * summe

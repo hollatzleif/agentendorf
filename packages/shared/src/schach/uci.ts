@@ -19,12 +19,18 @@ export interface AnalyseAuftrag {
   ms?: number;
   /** Anzahl Varianten (Standard 3) */
   multipv?: number;
+  /** E287: Spielstärke für den Gegnerzug – Stockfish begrenzt sich selbst (UCI_LimitStrength/UCI_Elo, geeicht, ab 1320);
+   *  gilt nur für diesen Auftrag, danach rechnet die Engine wieder voll. Liefert eine Zeile (den gewählten Zug). */
+  staerke?: number;
 }
 
-/** Stockfish begrenzt sich selbst erst ab 1320 Elo (UCI_Elo) – darunter, und der Einheitlichkeit halber überall, wählt der Code (zugWaehlen) */
+/** E287: Bedenkzeit des begrenzten Gegners (Stockfish eicht UCI_Elo auf Zeit, nicht auf Tiefe) */
+export const GEGNER_MS = 1000;
+
+/** Stockfish begrenzt sich selbst erst ab 1320 Elo (UCI_Elo) – ab da geeicht über `staerke` (E287), darunter wählt der Code (zugWaehlen) */
 export const STOCKFISH_ELO_MIN = 1320;
 
-/** Suchtiefe für den Computer-Gegner je Spielstärke (Näherung, keine geeichte Elo) */
+/** Suchtiefe für den Computer-Gegner unter 1320 Elo (Näherung, keine geeichte Elo) */
 export function gegnerTiefe(elo: number): number {
   return elo < 900 ? 5 : elo < 1300 ? 8 : elo < 1700 ? 11 : elo < 2100 ? 14 : 18;
 }
@@ -126,11 +132,15 @@ export class UciEngine {
     const c = new Chess(a.fen);
     const amZug = c.turn();
     if (c.isGameOver()) return { fen: c.fen(), tiefe: 0, zeilen: [] };
-    const multipv = Math.max(1, Math.min(10, a.multipv ?? 3, c.moves().length));
+    const staerke = a.staerke !== undefined ? Math.round(Math.max(STOCKFISH_ELO_MIN, Math.min(3190, a.staerke))) : null;
+    const multipv = staerke !== null ? 1 : Math.max(1, Math.min(10, a.multipv ?? 3, c.moves().length));
     const zeilen = new Map<number, EngineZeile & { tiefe: number }>();
     let tiefe = 0;
     const rq = this.warteAuf((z) => z.startsWith('readyok'));
     this.kanal.senden(`setoption name MultiPV value ${multipv}`);
+    // E287: Begrenzung nur für diesen Auftrag – ohne `staerke` immer ausdrücklich aus (auch nach einem Abbruch)
+    this.kanal.senden(`setoption name UCI_LimitStrength value ${staerke !== null}`);
+    if (staerke !== null) this.kanal.senden(`setoption name UCI_Elo value ${staerke}`);
     this.kanal.senden('isready');
     await rq;
     const p = this.warteAuf(
@@ -146,11 +156,14 @@ export class UciEngine {
     this.kanal.senden(`position fen ${a.fen}`);
     // E286: Tiefe UND Zeit zusammen = was zuerst erreicht ist (Stockfish beendet die Suche dann)
     const tiefeBefehl = `depth ${Math.max(1, Math.min(30, a.tiefe ?? 14))}`;
-    this.kanal.senden(a.ms && a.tiefe ? `go ${tiefeBefehl} movetime ${Math.round(a.ms)}` : a.ms ? `go movetime ${Math.round(a.ms)}` : `go ${tiefeBefehl}`);
+    if (staerke !== null) this.kanal.senden(`go movetime ${Math.round(a.ms ?? GEGNER_MS)}`);
+    else this.kanal.senden(a.ms && a.tiefe ? `go ${tiefeBefehl} movetime ${Math.round(a.ms)}` : a.ms ? `go movetime ${Math.round(a.ms)}` : `go ${tiefeBefehl}`);
     const best = await p;
     const liste = [...zeilen.entries()].sort((x, y) => x[0] - y[0]).map(([, z]) => ({ zug: z.zug, wert: z.wert, pv: z.pv }));
     // Absichern: bestmove an die Spitze, falls die Engine unvollständig berichtet hat
     const bm = best.split(/\s+/)[1];
+    // E287: Mit Begrenzung wählt Stockfish absichtlich NICHT immer die beste Zeile – nur sein bestmove zählt
+    if (staerke !== null) return { fen: c.fen(), tiefe, zeilen: bm && bm !== '(none)' ? [{ zug: bm, wert: zeilen.get(1)?.wert ?? { cp: 0 }, pv: [bm] }] : [] };
     if (bm && bm !== '(none)' && liste[0]?.zug !== bm) {
       const i = liste.findIndex((z) => z.zug === bm);
       if (i > 0) liste.unshift(...liste.splice(i, 1));

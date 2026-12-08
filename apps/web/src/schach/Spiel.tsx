@@ -8,6 +8,7 @@ import {
   EINSTUFUNG_TEXT,
   EINSTUFUNG_ZEICHEN,
   gegnerTiefe,
+  STOCKFISH_ELO_MIN,
   gegnerVarianten,
   gewinnchanceWeiss,
   MAIA_STUFEN,
@@ -310,8 +311,13 @@ export function SpielAnsicht({ einstellungen, maiaDa, start, onGestartet }: { ei
         }
         if (!uci) {
           const voll = p.gegnerArt !== 'stockfish';
-          const a = await analysieren({ fen: f, tiefe: voll ? 18 : gegnerTiefe(p.elo), multipv: voll ? 1 : gegnerVarianten(p.elo) });
-          uci = voll ? (a.zeilen[0]?.zug ?? null) : zugWaehlen(a, p.elo);
+          if (!voll && p.elo >= STOCKFISH_ELO_MIN) {
+            // E287: ab 1320 begrenzt sich Stockfish selbst (geeichte Elo) – vorher eigene Näherung, spielte zu schwach
+            uci = (await analysieren({ fen: f, staerke: p.elo })).zeilen[0]?.zug ?? null;
+          } else {
+            const a = await analysieren({ fen: f, tiefe: voll ? 18 : gegnerTiefe(p.elo), multipv: voll ? 1 : gegnerVarianten(p.elo) });
+            uci = voll ? (a.zeilen[0]?.zug ?? null) : zugWaehlen(a, p.elo);
+          }
         }
         await warten;
         if (!uci || ref.current?.id !== p.id || ref.current.zuege.length !== p.zuege.length) return;
@@ -792,8 +798,12 @@ function Startauswahl({ onStart, einstellungen, maiaDa }: { onStart: (s: SpielSt
           </label>
         ) : (
           <label>
-            Stärke ≈ <strong>{e.elo}</strong>
-            <input type="range" min={600} max={2400} step={50} value={e.elo} onChange={(x) => setzen.mutate({ elo: Number(x.target.value) })} data-testid="schach-elo" />
+            Stärke {e.elo >= STOCKFISH_ELO_MIN ? '' : '≈ '}
+            <strong>{e.elo}</strong>
+            <small className="leise" title="Ab 1320 begrenzt sich Stockfish selbst (geeichte Elo), darunter eine Näherung">
+              {e.elo >= STOCKFISH_ELO_MIN ? ' geeicht' : ' angenähert'}
+            </small>
+            <input type="range" min={600} max={2800} step={50} value={e.elo} onChange={(x) => setzen.mutate({ elo: Number(x.target.value) })} data-testid="schach-elo" />
           </label>
         )}
         <label>

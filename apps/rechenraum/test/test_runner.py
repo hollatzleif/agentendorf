@@ -733,6 +733,13 @@ for z in sys.stdin:
     elif z == "go nodes 1":
         if "8/8/8/8/8/8/8/K6k" in fen:
             sys.exit(3)  # Absturz
+        if "r1bqkbnr" in fen:  # E287: flachere Policy mit einem 4-%-Zug
+            print("info string h7h6  (30  ) N:       0 (+ 0) (P:  4.00%) (WL:  -.-----) (D: -.---) (M:  -.-) (Q: -0.04624) (U: 0.00263) (S: -0.04360) (V:  -.----) ")
+            print("info string g8f6  (40  ) N:       0 (+ 0) (P: 25.00%) (WL:  -.-----) (D: -.---) (M:  -.-) (Q: -0.04624) (U: 0.21686) (S:  0.17062) (V:  -.----) ")
+            print("info string d7d5  (50  ) N:       0 (+ 0) (P: 50.00%) (WL:  -.-----) (D: -.---) (M:  -.-) (Q: -0.04624) (U: 0.73813) (S:  0.69190) (V:  -.----) ")
+            print("bestmove d7d5")
+            sys.stdout.flush()
+            continue
         print("info depth 1 seldepth 1 time 32 nodes 1 score cp -115 tbhits 0 pv e7e5")
         print("info string b8a6  (34  ) N:       0 (+ 0) (P:  0.15%) (WL:  -.-----) (D: -.---) (M:  -.-) (Q: -0.04624) (U: 0.00263) (S: -0.04360) (V:  -.----) ")
         print("info string c7c5  (264 ) N:       0 (+ 0) (P: 30.00%) (WL:  -.-----) (D: -.---) (M:  -.-) (Q: -0.04624) (U: 0.21686) (S:  0.17062) (V:  -.----) ")
@@ -746,7 +753,7 @@ for z in sys.stdin:
 
 
 class MaiaTest(RunnerTest):
-    """E281: Maia (lc0) – Stufe nach Elo, Zug aus der Policy gezogen (Züge unter 1 % nie), Eingaben geprüft, Absturz/Hänger."""
+    """E281: Maia (lc0) – Stufe nach Elo, Zug aus der Policy gezogen (E287: nur fast so naheliegende Züge), Eingaben geprüft, Absturz/Hänger."""
 
     MAIA = tempfile.mkdtemp()
     ENV_EXTRA = {"MAIA_DIR": MAIA}
@@ -779,6 +786,14 @@ class MaiaTest(RunnerTest):
         self.assertGreater(zuege.count("c7c5"), 0)
         ohne = {self.post("/schach/maia", {"fen": self.START, "elo": 1100, "zufall": False})[1]["zug"] for _ in range(5)}
         self.assertEqual(ohne, {"e7e5"})
+
+    def test_kein_zufaelliger_patzer(self):
+        # E287: 4 % liegt über der alten 1-%-Grenze, ist aber kein naheliegender Zug – nie gezogen; 25 % neben 50 % schon
+        fen = "r1bqkbnr/pppppppp/2n5/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 1 2"
+        zuege = [self.post("/schach/maia", {"fen": fen, "elo": 1900})[1]["zug"] for _ in range(60)]
+        self.assertNotIn("h7h6", zuege)
+        self.assertGreater(zuege.count("g8f6"), 0)
+        self.assertGreater(zuege.count("d7d5"), zuege.count("g8f6"))
 
     def test_eingaben_geprueft(self):
         for fen in ("", "startpos", self.START + "\ngo infinite", "x" * 100, self.START.replace(" b ", " w ; quit ")):

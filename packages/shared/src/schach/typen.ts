@@ -7,7 +7,7 @@ import type { Phase } from './fakten.js';
 export type SchachGegnerArt = 'stockfish' | 'maia';
 
 export interface SchachEinstellungen {
-  /** Spielstärke des Stockfish-Gegners (Näherung; 600–2400) */
+  /** Spielstärke des Stockfish-Gegners (600–2800; ab 1320 geeicht über UCI_Elo, darunter Näherung – E287) */
   elo: number;
   gegner: SchachGegnerArt;
   /** Maia-Stufe (1100–1900, in Hunderter-Schritten) */

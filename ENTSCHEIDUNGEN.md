@@ -3375,3 +3375,18 @@ Leif wollte die 40 Turnier-Bots über den Bürgermeister anlegen lassen. Der fan
 - Maia-Satz: `POST /api/schach/maia/anteil` (Policy aus dem Rechenraum, nur legale Züge) – „Spieler um 1100 spielen hier zu N % e3 …“. Nur in der Anzeige, nicht in der gespeicherten Partie; ohne Maia entfällt er.
 
 **Western-Türen:** Die Scheinfassade (`fassade`) liegt bei zv + 0,04 und ist 0,1 dick – Türen und Fenster bei z = zv steckten darin (Corpshaus/Saloon, Bank, Rathaus, Post … zeigten nur Bretter). `laden()` gibt jetzt `zf` (Fassaden-Vorderseite) zurück, alle Front-Türen/-Fenster sitzen dort. Die Fassade nach hinten zu verschieben wäre ein Einzeiler gewesen, hätte aber alle Tafeln/Schilder (für die Vorderseite gebaut) schweben lassen.
+
+## E287 – Gegner spielen ihrer Stärke entsprechend (08.12.)
+
+**Anlass:** Leif: „Stockfish und Maia spielen auch auf hoher Elo echt Kacke – liegt es daran, dass ich schnell spiele?“
+
+**Befund:** Nein, das Tempo ist egal. Der Gegnerzug hat keine Zeitgrenze, wird nie abgebrochen, und Leif kann nicht ziehen, solange er rechnet. Die Ursachen lagen in der Zugwahl:
+- **Maia** zog aus der ganzen Policy (jeder Zug ≥ 1 %, nach Wahrscheinlichkeit). Maias Stufen sind aber am häufigsten Zug gemessen – über ~40 Züge fiel so regelmäßig ein 2–5-%-Patzer.
+- **Stockfish** war eine eigene Näherung (Tiefe je Elo + Würfeln unter 4–10 flach gerechneten Kandidaten), laut Kommentar „keine geeichte Elo“.
+
+**Geändert:**
+- Maia (runner.py): Würfeln nur noch unter Zügen mit p ≥ 40 % des häufigsten und ≥ 5 % (`MAIA_NAH`, `MAIA_MIN_P`) – Abwechslung bei gleichwertigen Zügen, keine zufälligen Patzer. Rechenraum-Image kommt mit dem Deploy.
+- Stockfish ab 1320: `AnalyseAuftrag.staerke` → `UCI_LimitStrength` + `UCI_Elo` (von Stockfish geeicht, 1320–3190; die Browser-Version stockfish-19-lite meldet beide Optionen), `go movetime 1000`, MultiPV 1, der `bestmove` zählt. Jeder Auftrag ohne `staerke` setzt `UCI_LimitStrength false` – Leifs Analysen rechnen immer voll. Unter 1320 bleibt die Näherung (`zugWaehlen`).
+- Schieber bis 2800 (Server erlaubt 2800), Hinweis „geeicht“/„angenähert“.
+
+**Grenze:** Stockfish eicht UCI_Elo auf Zeit mit üblicher Hardware; am Handy mit einem Kern in WASM rechnet er etwas weniger tief – eher leicht schwächer als angegeben.
