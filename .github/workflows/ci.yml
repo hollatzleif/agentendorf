@@ -38,6 +38,13 @@ jobs:
         run: |
           pnpm --filter @dorf/web exec playwright install --with-deps chromium
           pnpm e2e
+      - name: Browser-Tests – Ergebnisse bei Fehler aufheben (Screenshots, Seitenstand)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-ergebnisse
+          path: apps/web/test-results/
+          retention-days: 3
       - name: Moodle-Browser gegen nachgebautes Moodle (Anmeldung, Leine, Download)
         run: pnpm --filter @dorf/browser e2e
       - name: Backup- und Deploy-Tests (7 Tage, Wiederherstellung, Rollback)
