@@ -105,6 +105,10 @@ test('Lichess-Rätsel: laden, Gegnerzug kommt von selbst, lösen, Rätsel-Elo st
     await ziehen(page, 'f3', 'f7');
     await expect(page.getByTestId('schach-raetsel-meldung')).toContainText('Matt', { timeout: 1000 });
   }).toPass({ timeout: 10_000 });
+  // E283: Gegnerzug klickt, Leifs Matt spielt die Fanfare
+  const klaenge = await page.evaluate(() => (globalThis as unknown as { __schachKlang?: string[] }).__schachKlang ?? []);
+  expect(klaenge[0]).toBe('zug');
+  expect(klaenge.at(-1)).toBe('matt');
   await expect(page.getByTestId('schach-raetsel-weiter')).toBeVisible();
   await expect.poll(async () => Number(await page.getByTestId('schach-raetsel-elo').textContent())).toBeGreaterThan(elo);
 });
@@ -177,6 +181,21 @@ test('Matt beendet die Partie auch, wenn die Engine ausfällt; „Nochmal versuc
   await ziehen(page, 'a1', 'a8');
   await expect(page.getByTestId('schach-ende')).toContainText('Gewonnen', { timeout: 20_000 });
   await expect(page.getByTestId('schach-ende')).toContainText('Matt');
+  // E283: Matt-Fanfare statt zusätzlichem Ende-Ton
+  expect(await page.evaluate(() => (globalThis as unknown as { __schachKlang?: string[] }).__schachKlang)).toEqual(['matt']);
+});
+
+test('Töne lassen sich je Gerät ausschalten', async ({ page }) => {
+  await anmelden(page);
+  await page.goto('/schach');
+  const schalter = page.getByTestId('schach-ton');
+  await expect(schalter).toBeChecked();
+  await schalter.uncheck();
+  expect(await page.evaluate(() => localStorage.getItem('schach-ton'))).toBe('aus');
+  await page.reload();
+  await expect(page.getByTestId('schach-ton')).not.toBeChecked();
+  await page.getByTestId('schach-ton').check();
+  expect(await page.evaluate(() => localStorage.getItem('schach-ton'))).toBe('an');
 });
 
 test('Brett größer ziehen bleibt nach dem Neuladen; Endspiel-Karten im Apple-Design umbrechen sauber', async ({ page }, info) => {

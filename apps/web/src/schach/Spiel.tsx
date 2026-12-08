@@ -32,6 +32,7 @@ import { api } from '../api';
 import { Brett } from './Brett';
 import { analysieren, istAbgebrochen } from './engine';
 import { Kurve } from './Kurve';
+import { klangFuerZug, klangSpielen, tonAn, tonSetzen } from './klang';
 
 const ChatSeite = lazy(() => import('../seiten/Chat').then((m) => ({ default: m.ChatSeite })));
 
@@ -195,6 +196,22 @@ export function SpielAnsicht({ einstellungen, maiaDa, start, onGestartet }: { ei
   const [chatId, setChatId] = useState<string | null>(null);
   const gestartet = useRef<SpielStart | null>(null);
   const [eroeffnung, setEroeffnung] = useState<{ id: string; name: string } | null>(null);
+
+  // E283: Ton bei jedem neuen Zug (Leifs und des Gegners) und am Ende der Partie – nicht beim Laden/Zurücknehmen
+  const vorigerStand = useRef<{ id: string; n: number; ergebnis: SchachErgebnis } | null>(partie ? { id: partie.id, n: partie.zuege.length, ergebnis: partie.ergebnis } : null);
+  useEffect(() => {
+    const vor = vorigerStand.current;
+    vorigerStand.current = partie ? { id: partie.id, n: partie.zuege.length, ergebnis: partie.ergebnis } : null;
+    if (!partie || vor?.id !== partie.id) return;
+    let art = null as ReturnType<typeof klangFuerZug>;
+    if (partie.zuege.length === vor.n + 1) {
+      const z = partie.zuege[partie.zuege.length - 1]!;
+      art = klangFuerZug(z.fenVorher, z.uci);
+    }
+    // Ende ohne Matt (Remis, Aufgabe, Zeit) – nach Matt kam die Fanfare schon mit dem Zug
+    if (!art && vor.ergebnis === '*' && partie.ergebnis !== '*' && !new Chess(aktuelleFen(partie)).isCheckmate()) art = 'ende';
+    klangSpielen(art);
+  }, [partie]);
 
   const fen = partie ? aktuelleFen(partie) : START;
   const zeigeFen = partie && ansicht !== null ? aktuelleFen(partie, ansicht) : fen;
@@ -751,6 +768,7 @@ function Startauswahl({ onStart, einstellungen, maiaDa }: { onStart: (s: SpielSt
         <label>
           <input type="checkbox" checked={e.leiste} onChange={(x) => setzen.mutate({ leiste: x.target.checked })} /> Bewertungsleiste
         </label>
+        <TonSchalter />
       </div>
       <p className="knopfreihe">
         <button type="button" className="knopf haupt" onClick={() => onStart({ farbe: 'w' })} data-testid="schach-start-weiss">
@@ -771,3 +789,22 @@ function Startauswahl({ onStart, einstellungen, maiaDa }: { onStart: (s: SpielSt
   );
 }
 
+
+/** E283: Töne an/aus – je Gerät */
+function TonSchalter() {
+  const [an, setAn] = useState(tonAn);
+  return (
+    <label>
+      <input
+        type="checkbox"
+        checked={an}
+        onChange={(x) => {
+          tonSetzen(x.target.checked);
+          setAn(x.target.checked);
+        }}
+        data-testid="schach-ton"
+      />{' '}
+      Töne bei Zügen, Schach und Matt (dieses Gerät)
+    </label>
+  );
+}

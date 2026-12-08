@@ -3307,3 +3307,20 @@ Leif: Er will einen Trainer, der wirklich hilft, nicht bloß einen Gegner. Er sp
   - Standardgröße nach Bildschirmhöhe, höchstens 860 px, vorher fest 560.
   - Griff unten rechts: ziehen oder Pfeiltasten, Doppelklick = Standard. Die Größe gilt je Gerät (`schach-brett-px`, 280–1400). Am Handy gibt es keinen Griff.
 - **Endspiel-Karten im Apple-Design:** Der Text lief aus den Karten, weil die Knopf-Regeln eine feste Höhe und `nowrap` setzten. Die Karten sind jetzt mehrzeilig, links ausgerichtet, mit `button.karte.schach-endspiel`.
+
+## E283 – Töne im Schachhaus (08.12.)
+
+Leif wollte Töne bei Zügen, Schach und Matt.
+- **Selbst erzeugt** mit WebAudio (`apps/web/src/schach/klang.ts`): keine fremden Sound-Dateien, keine Lizenzfragen, nichts im Image.
+  - Zug = Holzklick (Rauschen durch einen Bandpass plus kurzer tiefer Körper)
+  - Schlagen = härterer Doppelklick
+  - Rochade = zwei weiche Klicks
+  - Schach = zwei Töne
+  - Matt = kleine Fanfare
+  - Ende ohne Matt (Remis, Aufgabe) = ruhiger Akkord
+  - Rätsel daneben = tiefer Ton
+- **Welcher Ton** entscheidet `klangFuerZug(fenVorher, uci)` über chess.js, in der Reihenfolge Matt vor Schach vor Schlagen vor Rochade.
+- **Wann:** Gespielt wird bei jedem *neuen* Zug der laufenden Partie, also bei Leifs und beim Gegner. Kein Ton beim Laden, beim Zurücknehmen oder beim Blättern im Verlauf. Nach Matt kommt kein zusätzlicher Ende-Ton.
+- **Ein/aus** gilt je Gerät (`localStorage` `schach-ton`, Standard an). Der Schalter steht bei den Einstellungen vor der Partie.
+- Der AudioContext entsteht erst beim ersten Ton, also nach Leifs Geste, sonst würde der Browser ihn sperren.
+- Testhilfe: `window.__schachKlang` zählt die gespielten Töne mit (e2e).

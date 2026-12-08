@@ -7,6 +7,7 @@ import { MOTIV_TEXT, sanDeutsch, uciZug, zugBeurteilen, type FehlerMotiv, type S
 import { api } from '../api';
 import { Brett } from './Brett';
 import { analysieren } from './engine';
+import { klangFuerZug, klangSpielen } from './klang';
 
 /**
  * E280 – Rätsel: zuerst fällige eigene Fehler (Wiederholung nach Lernkurve), sonst Lichess-Rätsel zu Leifs Schwächen in seiner
@@ -110,6 +111,7 @@ function RaetselBrett({ r, onWeiter }: { r: SchachRaetsel; onWeiter: () => void 
   });
 
   const ziehe = (f: string, uci: string) => {
+    klangSpielen(klangFuerZug(f, uci));
     const c = new Chess(f);
     c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), ...(uci[4] ? { promotion: uci[4] } : {}) });
     setFen(c.fen());
@@ -135,6 +137,7 @@ function RaetselBrett({ r, onWeiter }: { r: SchachRaetsel; onWeiter: () => void 
     if (fertig.current) return;
     fertig.current = true;
     setPhase(geloest ? 'geloest' : 'falsch');
+    if (!geloest) klangSpielen('falsch');
     melden.mutate(geloest);
   };
 
