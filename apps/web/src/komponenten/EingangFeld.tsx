@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { eingangEinordnen, platzhalter, terminAusText, todoAusText, type AuftragsVorlage, type EingangArt } from '@dorf/shared';
 import { api, ApiFehler, offlineGemerkt } from '../api';
 import { Ikon, IkonText } from '../apple/Ikon';
+import { DiktierKnopf, diktatAnhaengen } from './Diktat';
 
 const ARTEN: { art: EingangArt; text: string; e: string }[] = [
   { art: 'todo', text: 'To-do', e: '🧺' },
@@ -163,6 +164,13 @@ export function EingangFeld({ autoFokus = true, fertig, zeilen = 3 }: { autoFoku
         <span className="leise" data-testid="eingang-hinweis">
           {meldung ? <IkonText text={meldung} /> : <IkonText text={hinweis} />}
         </span>
+        <DiktierKnopf
+          onText={(t) => {
+            setText((alt) => diktatAnhaengen(alt, t));
+            feld.current?.focus();
+          }}
+          onFehler={setMeldung}
+        />
         <button type="submit" className="haupt" disabled={laeuft || !inhalt}>
           Abschicken
         </button>

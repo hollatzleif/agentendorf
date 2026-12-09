@@ -573,31 +573,7 @@ export function geraeteRouten(app: FastifyInstance, a: Abhaengigkeiten, o: { ger
   // whisper.cpp als Rückfall – sprache.de.wav sagt whisper die Sprache, Parakeet erkennt sie selbst) ----
   if (!app.hasContentTypeParser('audio/wav'))
     app.addContentTypeParser(['audio/wav', 'audio/x-wav', 'audio/wave'], { parseAs: 'buffer', bodyLimit: SPRACHE_MAX_BYTES }, (_req, body, fertig) => fertig(null, body));
-  app.post('/api/geraet/sprache', { bodyLimit: SPRACHE_MAX_BYTES }, async (req) => {
-    const rr = a.agenten.rechenraum;
-    if (!rr) throw new DorfFehler(503, 'Die Spracherkennung ist gerade nicht verfügbar (Rechenraum fehlt).');
-    const wav = req.body;
-    if (!Buffer.isBuffer(wav) || wav.length < 44 || wav.toString('ascii', 0, 4) !== 'RIFF' || wav.toString('ascii', 8, 12) !== 'WAVE')
-      throw new DorfFehler(400, 'Keine gültige WAV-Aufnahme.');
-    // E195: 503, wenn NICHT transkribiert wurde (whisper/Modell fehlt, Prozessor ohne AVX2, Zeitlimit, Rechenraum weg) –
-    // ein leerer Text mit 200 hieße für das Gerät „nichts verstanden“, und Leif spräche umsonst noch einmal.
-    let e: Awaited<ReturnType<typeof rr.umwandeln>>;
-    const start = Date.now();
-    try {
-      e = await rr.umwandeln(spracheDateiname(), lautAngleichen(wav));
-    } catch (err) {
-      console.warn(`Spracheingabe: Rechenraum – ${(err as Error).message}`);
-      throw new DorfFehler(503, 'Die Spracherkennung ist gerade nicht verfügbar.');
-    }
-    if (!hatTranskript(e.text)) {
-      console.warn(`Spracheingabe: keine Transkription – ${e.hinweise.join(' | ').slice(0, 500) || 'kein Hinweis'}`);
-      throw new DorfFehler(503, 'Die Spracherkennung ist gerade nicht verfügbar.');
-    }
-    const text = transkriptAus(e.text);
-    // E206: nur Größe, Dauer und Länge – nie der Inhalt (`dorf logs` zeigt so, ob Aufnahmen ankommen und ob etwas erkannt wurde)
-    console.info(`Spracheingabe: ${Math.round(wav.length / 1024)} KB, ${Date.now() - start} ms, ${text.length} Zeichen erkannt`);
-    return { text };
-  });
+  app.post('/api/geraet/sprache', { bodyLimit: SPRACHE_MAX_BYTES }, async (req) => spracheErkennen(a.agenten.rechenraum, req.body, 'Spracheingabe'));
 
   // ---- Weiteres ----
   app.get('/api/geraet/gewohnheiten', async () => {
@@ -704,6 +680,36 @@ export function lautAngleichen(wav: Buffer, ziel = 0.7, maxFaktor = 16): Buffer 
   for (let i = daten; i < daten + laenge; i += 2) aus.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(wav.readInt16LE(i) * faktor))), i);
   return aus;
 }
+
+/**
+ * WAV → Text über den Rechenraum (E194; seit E289 auch für das Diktat in der App). Nichts wird gespeichert.
+ * 503, wenn NICHT transkribiert wurde (E195: whisper/Modell fehlt, Zeitlimit, Rechenraum weg) – ein leerer Text mit 200
+ * hieße „nichts verstanden“, und Leif spräche umsonst noch einmal.
+ */
+export async function spracheErkennen(rr: Abhaengigkeiten['agenten']['rechenraum'], wav: unknown, wofuer: string): Promise<{ text: string }> {
+  if (!rr) throw new DorfFehler(503, 'Die Spracherkennung ist gerade nicht verfügbar (Rechenraum fehlt).');
+  if (!Buffer.isBuffer(wav) || wav.length < 44 || wav.toString('ascii', 0, 4) !== 'RIFF' || wav.toString('ascii', 8, 12) !== 'WAVE')
+    throw new DorfFehler(400, 'Keine gültige WAV-Aufnahme.');
+  let e: Awaited<ReturnType<NonNullable<typeof rr>['umwandeln']>>;
+  const start = Date.now();
+  try {
+    e = await rr.umwandeln(spracheDateiname(), lautAngleichen(wav));
+  } catch (err) {
+    console.warn(`${wofuer}: Rechenraum – ${(err as Error).message}`);
+    throw new DorfFehler(503, 'Die Spracherkennung ist gerade nicht verfügbar.');
+  }
+  if (!hatTranskript(e.text)) {
+    console.warn(`${wofuer}: keine Transkription – ${e.hinweise.join(' | ').slice(0, 500) || 'kein Hinweis'}`);
+    throw new DorfFehler(503, 'Die Spracherkennung ist gerade nicht verfügbar.');
+  }
+  const text = transkriptAus(e.text);
+  // E206: nur Größe, Dauer und Länge – nie der Inhalt
+  console.info(`${wofuer}: ${Math.round(wav.length / 1024)} KB, ${Date.now() - start} ms, ${text.length} Zeichen erkannt`);
+  return { text };
+}
+
+/** E289: Diktat in der App – höchstens ≈ 10 min (16 kHz, 16 Bit, mono = 32 KB/s; der Browser rechnet vorher um) */
+export const DIKTAT_MAX_BYTES = 20 * 1024 * 1024;
 
 /** E194: höchstens ≈ 60 s Sprache (16 kHz, 16 Bit, mono = 32 KB/s) */
 export const SPRACHE_MAX_BYTES = 2 * 1024 * 1024;

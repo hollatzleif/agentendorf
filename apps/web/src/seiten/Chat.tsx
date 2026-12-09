@@ -8,6 +8,7 @@ import { bibliothekUrl, linkKlick } from '../router';
 import { useLiveText } from '../live';
 import { Markdown } from '../komponenten/Markdown';
 import { laufStatusText, stufeText } from '../texte';
+import { DiktierKnopf, diktatAnhaengen } from '../komponenten/Diktat';
 import { AnhangWahl, DateiKarten, DateiOeffnenKontext, dateienAus, dateienHinzufuegen, nachrichtTeilen } from '../komponenten/Anhaenge';
 import { DateiSeitenleiste } from '../komponenten/DateiSeitenleiste';
 import { useDesign } from '../apple/design';
@@ -246,6 +247,7 @@ export function ChatSeite({ id, eingebettet }: { id: string; eingebettet?: boole
           </button>
           <AnhangWahl dateien={dateien} setDateien={setDateien} setFehler={setFehler} />
           <AusAblageWahl gewaehlt={ausAblage} setGewaehlt={setAusAblage} />
+          <DiktierKnopf onText={(t) => setText((alt) => diktatAnhaengen(alt, t))} onFehler={setFehler} />
           {aktiv && (
             <button type="button" className="gefahr chat-abbrechen" onClick={() => api(`/api/laeufe/${aktiv.id}/abbrechen`, { body: {} }).catch((e: Error) => setFehler(e.message))}>
               Abbrechen

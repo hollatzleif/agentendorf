@@ -6,6 +6,7 @@ import { bibliothekUrl, linkKlick } from '../router';
 import { zeitKurz } from '../texte';
 import { BuergermeisterTodos } from './BuergermeisterTodos';
 import { AnhangWahl, dateienAus, dateienHinzufuegen } from './Anhaenge';
+import { DiktierKnopf, diktatAnhaengen } from './Diktat';
 import type { AblageEintrag } from '@dorf/shared';
 import { AblageChips, ablageAusZiehen, ablageZuNachricht, AusAblageWahl, istAblageZiehen } from '../ablage/Ablage';
 
@@ -153,6 +154,7 @@ export function Schreibtisch() {
           </button>
           <AnhangWahl dateien={dateien} setDateien={setDateien} setFehler={setFehler} />
           <AusAblageWahl gewaehlt={ausAblage} setGewaehlt={setAusAblage} />
+          <DiktierKnopf onText={(t) => setText((alt) => diktatAnhaengen(alt, t))} onFehler={setFehler} />
           <span className="leise">Word, Excel, PDF, Fotos, Mails, ZIP, Sprachnachrichten … je bis 25 MB – auch hineinziehen oder einfügen</span>
         </div>
         {fehler && <p className="fehler">{fehler}</p>}

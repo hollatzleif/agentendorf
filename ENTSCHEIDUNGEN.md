@@ -3405,3 +3405,10 @@ Leif wollte nach jeder Partie eine Analyse, in der jeder Zug bewertet und erklä
 - **Keine geschätzte Elo:** Dafür gibt es keine belegte Formel. Genauigkeit wird beidseitig und je Phase gezeigt, Buchzüge zählen nicht mit.
 - **Gespeichert** wird der Bericht in der Partie (Zod mit Grenzen) und in der PGN: NAG, `[%eval]` und Kommentar an beiden Seiten, dazu WhiteAccuracy/BlackAccuracy. Fehlerkatalog und Rätsel hängen weiter am Live-Urteil; erneutes Speichern ändert dort nichts.
 - **Bedienung:** Abzeichen auf dem Zielfeld, grüner Pfeil für den besten Zug, „Beste Variante zeigen“, „Nochmal versuchen“ (Verlust unter 5 gilt als richtig), „Erklär's mir“ an den Trainer. Tasten ← → Pos1 Ende F laufen über das Befehlsregister im Bereich `schach`.
+
+## E289 – Diktieren in der App (09.12.)
+Leif wollte dem Bürgermeister auch per Sprache schreiben können, am besten in jedem Chat.
+- **Knopf 🎤** in der Chat-Eingabe, im Schreibtisch (Auftrag an den Bürgermeister) und im Eingang (Taste E). Der Browser nimmt mit MediaRecorder auf (Safari mp4, Chrome webm), rechnet die Aufnahme selbst in WAV um (16 kHz mono, 16 Bit) und schickt sie an `POST /api/sprache`.
+- **Abschreiben** wie beim Cardputer (E194/E273): Rechenraum, Parakeet mit whisper als Rückfall, `spracheErkennen` in `geraete.ts` ist für beide Wege dieselbe Funktion. `/api/sprache` braucht Sitzung und Origin wie jede schreibende Anfrage; die Geräte-Route bleibt nur mit Bearer-Schlüssel und 2 MB. Ein Diktat darf bis 10 min dauern (20 MB). Gespeichert und geloggt wird nur Größe, Dauer und Zeichenzahl, nie der Inhalt.
+- **Der Text kommt ins Feld, nicht sofort in den Chat:** Spracherkennung verhört sich. Leif liest kurz drüber und sendet selbst. Vorhandener Text bleibt, das Diktat wird angehängt.
+- **Grenzen:** Das Mikrofon braucht HTTPS (das Dorf hat es). Im Mac-Programm (WKWebView) kann macOS die Mikrofon-Freigabe verweigern, solange das Programm keinen Mikrofon-Eintrag in der Info.plist hat – dann erscheint „Kein Zugriff aufs Mikrofon“; Telegram-Sprachnachrichten (E190) gehen weiter.

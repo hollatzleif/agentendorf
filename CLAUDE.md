@@ -177,6 +177,7 @@ apps/server     Node + Fastify + SQLite (better-sqlite3). Einstieg: src/start.ts
   src/dorfplan.ts Etappe 5: Layout des Dorfs (DB, Version, 409 bei Konflikt, neue Gebäude automatisch platzieren) + Status (Rauch/Baustelle/Brief/Frist/Figuren)
   src/cli.ts      Verwaltung (passwort, totp-aus, sitzungen-beenden, db-sichern, vault-ergaenzen)
 apps/web        React + Vite, eigener Mini-Router (src/router.ts), TanStack Query, PWA (vite-plugin-pwa)
+  src/komponenten/Diktat.tsx E289: DiktierKnopf (MediaRecorder → WAV 16 kHz mono → POST /api/sprache, Server: spracheErkennen in geraete.ts), Text nur ins Feld
   src/komponenten/EingangFeld.tsx E266: EIN Eingabefeld (Taste E/➕ → Eingang.tsx, Programm-Schnelleingabe), rät per eingangEinordnen, Vorlagen
   src/nutzung.ts  E267: Zähler im Browser bündeln (minütlich/beim Verstecken), useAusgeblendet (Seitenleiste, Dorfplatz, Palette, Reiter)
   src/seiten/Wartet.tsx E265 „Wartet auf dich“; seiten/WochePlanen.tsx mit gefuehrt (/wochenreview, E267)
@@ -381,6 +382,7 @@ Lokal: `COOKIE_SICHER=false` setzen, wenn ohne HTTPS getestet wird (Dev-Server �
 - [x] E213 (22.11.): Handschrift kann Mathe – Formeln ($…$ oder schlicht), Rechenwege am „=“ ausgerichtet, Brüche/Wurzeln/∑∫, Markdown-Tabellen mit Handgitter (handformel.py + Hershey); „=“ wird nicht mehr zu „-“
 - [x] E214 (22.11.): Handschrift realistischer – gerade Linien wie GoodNotes (Tabellen, Bruchstriche), ruhigere Formeln, gleichmäßiger Stift, Logik-Zeichen (∧ ∨ ¬ ↔ ⊢ ⊨ ⊤ ⊥ □), Wahrheitstafeln mittig
 - [x] E215 (22.11.): Handschrift `stil: einheitlich` (Standard) – EINE Hand für Text, Formeln und Tabellen (Schreiber-Profil je Dokument, jedes Zeichen einmalig verformt, Wortgrundlinien, Unterschneiden); `stil: ki` = KI-Modell für freien Fließtext
+- [x] E289 (09.12.): Diktieren – 🎤 in Chat, Schreibtisch und Eingang; Browser nimmt auf → WAV → `/api/sprache` (Rechenraum/Parakeet wie Cardputer), Text kommt zum Prüfen ins Feld – Abnahme am iPhone/Mac steht aus
 - [x] E288 (09.12.): Spielbericht nach jeder Partie – jeder Zug beider Seiten mit Klasse (Brillant … Patzer, Buchzug, Verpasst) und geprüfter Erklärung, Genauigkeit beidseitig und je Phase, Variante zeigen, Nochmal versuchen, Tasten ← →; im PGN als NAG/Kommentar/[%eval]; auch für alte Partien (Reiter Partien); keine Elo-Schätzung
 - [x] E287 (08.12.): Gegner in ihrer Stärke – Maia würfelt nur unter fast gleich naheliegenden Zügen (keine zufälligen 3-%-Patzer), Stockfish ab 1320 mit geeichtem `UCI_Elo` (`AnalyseAuftrag.staerke`, nur für den Gegnerzug), Schieber bis 2800 – Rechenraum-Image kommt mit dem Deploy
 - [x] E286 (08.12.): Schach-Erklärungen nachprüfbar – Schach wird erwähnt (mit Abwehrzügen), Motive nur, wenn die Engine-Variante Material gewinnt/kostet, `satzPruefen`, tiefer rechnen, „Erklär's mir“ mit allen Fakten, Maia-Satz (`/api/schach/maia/anteil`); Western: Türen/Fenster vor der Scheinfassade (`zf`)

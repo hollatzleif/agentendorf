@@ -41,7 +41,7 @@ import type { Dorfplan } from './dorfplan.js';
 import { normalisieren } from './vault/pfade.js';
 import type { Automatik } from './agenten/automatik.js';
 import { einmaligBauen } from './idempotenz.js';
-import { Geraete, geraeteRouten, type Geraet } from './geraete.js';
+import { DIKTAT_MAX_BYTES, Geraete, geraeteRouten, spracheErkennen, type Geraet } from './geraete.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
@@ -942,6 +942,8 @@ export async function appBauen(a: Abhaengigkeiten): Promise<FastifyInstance> {
   app.get('/api/wartet', async () => wartetAuf({ agenten: a.agenten, todos: a.listen?.todo, uhr, db }));
   // E182: Geräte koppeln (App) und Geräte-API (Cardputer)
   geraeteRouten(app, a, { geraete, drossel, einmalig: einmaligAusfuehren });
+  // E289: Diktat in der App (Chat, Schreibtisch, Eingang) – Sitzung + Origin wie jede schreibende Anfrage; WAV-Parser aus geraeteRouten
+  app.post('/api/sprache', { bodyLimit: DIKTAT_MAX_BYTES }, async (req) => spracheErkennen(a.agenten.rechenraum, req.body, 'Diktat'));
 
   // ---- Telegram (Etappe 2b) -----------------------------------------------------------------
   app.get('/api/telegram/status', async () => {
