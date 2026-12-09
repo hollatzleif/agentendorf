@@ -70,6 +70,7 @@ import { APPS_RUECKLEITUNG, appsRouten } from './apps/routen.js';
 import { codingEditorRouten } from './coding-editor.js';
 import { codingErweiterungenRouten } from './coding-erweiterungen.js';
 import { atelierRouten } from './atelier.js';
+import { atelierBilderRouten } from './atelier-bilder.js';
 import { paketwerkRouten } from './paketwerk.js';
 import { schriftprobeRouten } from './schriftprobe.js';
 import type { AgentenDienst } from './agenten/dienst.js';
@@ -787,6 +788,7 @@ export async function appBauen(a: Abhaengigkeiten): Promise<FastifyInstance> {
   codingEditorRouten(app, { konfig, sitzungen });
   codingErweiterungenRouten(app, { konfig });
   atelierRouten(app, { konfig, vault, rechenraum: () => a.agenten.rechenraum }); // E198
+  atelierBilderRouten(app, { konfig, vault }); // E292
   schriftprobeRouten(app, { vault }); // E216
   aussehenRouten(app, { db: a.db, hub: a.hub }); // E224
   tastenkuerzelRouten(app, { db: a.db, hub: a.hub }); // E261

@@ -56,6 +56,8 @@ export interface BildErgebnis {
 export interface BildKann {
   bilder: boolean;
   hintergrund_entfernen: boolean;
+  /** E292: welches Modell freistellt (isnet = gut, u2netp = Rückfall) */
+  hintergrund_modell?: 'isnet' | 'u2netp' | null;
   hochskalieren: boolean;
   heic: boolean;
   max_pixel: number;

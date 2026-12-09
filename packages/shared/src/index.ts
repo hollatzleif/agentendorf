@@ -260,10 +260,35 @@ export const MAX_ANHANG_BYTES = 25 * 1024 * 1024;
 /** E198 Atelier: so groß darf ein gespeichertes Bild oder Projekt höchstens sein */
 export const ATELIER_MAX_BYTES = 60 * 1024 * 1024;
 /** E198 Atelier: was dieser Server für den Bildeditor kann (Knöpfe ohne Funktion sind ausgegraut und sagen, warum) */
+/** E292: Treffer der Bildsuche im Atelier (Openverse) */
+export interface AtelierFundstueck {
+  id: string;
+  titel: string;
+  urheber: string | null;
+  lizenz: string;
+  lizenzUrl: string | null;
+  quelleUrl: string | null;
+  breite: number | null;
+  hoehe: number | null;
+}
+export interface AtelierSuche {
+  treffer: AtelierFundstueck[];
+  gesamt: number;
+  seiten: number;
+}
+/** E292: geholtes Bild – liegt im Vault, öffnen über /api/atelier/oeffnen */
+export interface AtelierGeholt {
+  pfad: string;
+  titel: string;
+  hinweis: string;
+}
+
 export interface AtelierStand {
   /** Rechenraum erreichbar und kann Bilder (HEIC/TIFF öffnen) */
   rechenraum: boolean;
   hintergrund: boolean;
+  /** E292: Modell zum Freistellen – isnet (gut) oder u2netp (klein, Rückfall) */
+  hintergrundModell: 'isnet' | 'u2netp' | null;
   hochskalieren: boolean;
   heic: boolean;
   skalierenMaxPixel: number;

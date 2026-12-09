@@ -20,6 +20,9 @@ Alle Gebäude, Figuren, Autos, Bäume, Symbole und Effekte des 3D-Dorfs sind **e
 | @xterm/xterm, @xterm/addon-fit | Terminal im Editor des Codehauses (E197) | MIT |
 | onnxruntime 1.19.2 (Microsoft) | Rechenraum: führt die beiden Bildmodelle auf der CPU aus (`apps/rechenraum/Dockerfile`, E198) | MIT |
 | U²-Net „u2netp“ (Qin et al., 2020; ONNX-Datei aus den Releases von danielgatis/rembg) | Rechenraum: „Hintergrund entfernen“ – Modell, 4,6 MB, mit Prüfsumme ins Image geladen | Apache-2.0 |
+| IS-Net „isnet-general-use“ (Qin et al., DIS, 2022; ONNX-Datei aus den Releases von danielgatis/rembg) | Rechenraum: „Hintergrund entfernen“ (E292, vor u2netp) – Modell, 176 MB, mit Prüfsumme ins Image geladen | Apache-2.0 |
+| OpenMoji 17.0.0 (openmoji.org, HfG Schwäbisch Gmünd) | Atelier: Sticker-Packs (E292) – farbige SVGs ohne Hautton-Varianten, beim Bauen der App nach `dist/sticker/` kopiert; Nennung im Sticker-Fenster und bei jedem eingefügten Sticker | CC BY-SA 4.0 |
+| Openverse (WordPress Foundation) | Atelier: Bildsuche im Internet (E292) über die öffentliche API ohne Schlüssel; jedes Bild hat seine eigene CC-Lizenz – das Dorf legt sie als Notiz neben das Bild | Dienst (Bilder: jeweilige Creative-Commons-Lizenz) |
 | Real-ESRGAN „general-x4v3“ (Xintao Wang et al.; ONNX-Fassung von Qualcomm AI Hub, v0.67.0) | Rechenraum: „Hochskalieren“ – Modell, 4,8 MB, mit Prüfsumme ins Image geladen | BSD-3-Clause |
 | Parakeet TDT 0.6B v3 (NVIDIA; int8-ONNX-Export des sherpa-onnx-Projekts, verändert: Export + Quantisierung) | Rechenraum: Sprache abschreiben (E273) – Modell, 670 MB, mit Prüfsumme ins Image geladen; Hinweis in /opt/parakeet/LIZENZ | CC-BY-4.0 |
 | sherpa-onnx 2.0.3 (k2-fsa, mit eigener ONNX Runtime) | Rechenraum: führt Parakeet und Silero-VAD aus (sprache.py) | Apache-2.0 |

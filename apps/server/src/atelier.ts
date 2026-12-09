@@ -166,6 +166,7 @@ export function atelierRouten(
     return {
       rechenraum: !!k?.bilder,
       hintergrund: !!k?.hintergrund_entfernen,
+      hintergrundModell: k?.hintergrund_entfernen ? (k.hintergrund_modell ?? 'u2netp') : null,
       hochskalieren: !!k?.hochskalieren,
       heic: !!k?.heic,
       skalierenMaxPixel: k?.skalieren_max_pixel ?? 0,

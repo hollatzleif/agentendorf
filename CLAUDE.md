@@ -64,6 +64,11 @@ apps/server     Node + Fastify + SQLite (better-sqlite3). Einstieg: src/start.ts
   src/atelier.ts  E198 Atelier: /api/atelier/* – öffnen (HEIC/TIFF/SVG nur über den Rechenraum), speichern (nur PNG/JPG/WebP/.atelier,
                   Anfangsbytes geprüft, VaultDienst mit basisVersion → Konfliktkopie), ki (Hintergrund/Hochskalieren im Rechenraum),
                   generieren/fuellen (Cloudflare Workers AI, nur mit CLOUDFLARE_* – der einzige Weg nach draußen, nur auf Leifs Klick)
+  src/atelier-bilder.ts E292: Bilder aus dem Internet fürs Atelier – Openverse (feste Adresse OPENVERSE_URL, ohne Schlüssel,
+                  100/min · 1000/Tag): /api/atelier/internet/suche|vorschau/:id|holen; Bilder NUR über Openverses thumb-Endpunkt (nie
+                  Adressen aus Antworten, redirect: error), Anfangsbytes geprüft, sandbox; holen → Atelier/bilder/internet/ + Lizenz-Notiz.
+                  Nur Leifs Klick – kein Agenten-Werkzeug. Sticker: OpenMoji (vite.config.ts stickerPacks → dist/sticker/, nicht im PWA-Vorrat);
+                  App: atelier/BildHinzufuegen.tsx (Knopf „＋ Bild“, Internet/Sticker/Datei, gleich freistellen + Frei transformieren)
   src/krypto/     E227 Hafen – Kryptowerk (eigener Container, gleicher Build: dist/kryptowerk.js, eigene SQLite unter /srv/dorf/krypto):
                   quellen.ts (PumpPortal-WS nur newToken/migration, DexScreener ≤ 60/min, RugCheck ≤ 1/2 s – gegen echte Schnittstellen geprüft),
                   kurve.ts (Bonding Curve K = 30·1,073e9, PumpSwap-Pool, Gebühren laut pump.fun/docs/fees), bewertung.ts (12 Prüfmodule,
@@ -237,7 +242,8 @@ apps/werkstatt  eigener Container: unverändertes claude-CLI (Version im Dockerf
 apps/rechenraum eigener Container: pdflatex (texlive), Python (numpy/sympy/scipy/matplotlib), poppler; runner.py nur
                 Standardbibliothek. Internes Netz ohne Internet, kein Vault, Arbeitsordner pro Chat, 120 s pro Befehl.
                 Image-Kennung = Hash(Dockerfile+runner.py), wird nur ausgeliefert, wenn der Server es nicht hat.
-                /bild (E198): Bildbearbeitung für Atelier und bild_bearbeiten – Pillow-Schritte, „Hintergrund entfernen“ (u2netp) und
+                /bild (E198): Bildbearbeitung für Atelier und bild_bearbeiten – Pillow-Schritte, „Hintergrund entfernen“ (E292: IS-Net
+                isnet-general-use, 176 MB, ~870 MB Speicher, Grenze TON_SPEICHER; Rückfall u2netp) und
                 „Hochskalieren“ (Real-ESRGAN general-x4v3) über onnxruntime, Modelle mit Prüfsumme im Image (/opt/bild); eigener
                 Kindprozess wie /umwandeln, belegt beide Umwandlungs-Plätze (Speicher, Messwerte in runner.py).
                 /umwandeln (E190): fremde Dateien → Text/Bilder in eigenem Kindprozess (420 s, 1024 MB Adressraum – kleiner geht nicht, Messwerte in runner.py; Zip-Bomben-Grenzen); dazu ffmpeg,
@@ -383,6 +389,7 @@ Lokal: `COOKIE_SICHER=false` setzen, wenn ohne HTTPS getestet wird (Dev-Server �
 - [x] E213 (22.11.): Handschrift kann Mathe – Formeln ($…$ oder schlicht), Rechenwege am „=“ ausgerichtet, Brüche/Wurzeln/∑∫, Markdown-Tabellen mit Handgitter (handformel.py + Hershey); „=“ wird nicht mehr zu „-“
 - [x] E214 (22.11.): Handschrift realistischer – gerade Linien wie GoodNotes (Tabellen, Bruchstriche), ruhigere Formeln, gleichmäßiger Stift, Logik-Zeichen (∧ ∨ ¬ ↔ ⊢ ⊨ ⊤ ⊥ □), Wahrheitstafeln mittig
 - [x] E215 (22.11.): Handschrift `stil: einheitlich` (Standard) – EINE Hand für Text, Formeln und Tabellen (Schreiber-Profil je Dokument, jedes Zeichen einmalig verformt, Wortgrundlinien, Unterschneiden); `stil: ki` = KI-Modell für freien Fließtext
+- [x] E292 (09.12.): Atelier „＋ Bild“ – Bilder im Internet suchen (Openverse, freie CC-Bilder, landen mit Lizenz-Notiz in Atelier/bilder/internet/), Sticker-Packs (OpenMoji), als neue Ebene in die Mitte + gleich transformieren, „Hintergrund gleich entfernen“ mit besserem Modell (IS-Net) – Rechenraum-Image (+176 MB) kommt mit dem Deploy, Abnahme am Gerät steht aus
 - [x] E291 (09.12.): Reader mit schwebender Schnellleiste unten (Text · Stift · Radierer), Fensterleiste klebt beim Scrollen oben (Dorf + Apple)
 - [x] E290 (09.12.): Turnier-Regeln wie in „Grok Arena 3“ – Pflicht je Runde mit Last Call, mindestHaltenBisPflicht, trailAbProzent, glockeZurRunde, Crowd-Cap der Gruppe mit Überlauf (`hafen_gruppe_einstellen`), junge Coins, LLM-Budget je Bot/Gruppe, Rangliste nach Netto je Runde – an den 40 Bots einzuschalten und auf dem Server abzunehmen
 - [x] E289 (09.12.): Diktieren – 🎤 in Chat, Schreibtisch und Eingang; Browser nimmt auf → WAV → `/api/sprache` (Rechenraum/Parakeet wie Cardputer), Text kommt zum Prüfen ins Feld – Abnahme am iPhone/Mac steht aus

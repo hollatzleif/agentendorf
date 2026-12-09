@@ -1787,6 +1787,12 @@ BILD_MAX_SCHRITTE = 20
 # das Dorf nimmt höchstens 80 MB an. BILD_AUSGABE_MAX nur für Tests anders.
 BILD_AUSGABE_MAX = int(os.environ.get("BILD_AUSGABE_MAX", str(40 * 1024 * 1024)))
 BILD_MODELL_HINTERGRUND = os.environ.get("BILD_MODELL_HINTERGRUND", "/opt/bild/u2netp.onnx")
+# E292: IS-Net „isnet-general-use“ (DIS, 176 MB, Apache-2.0, aus den rembg-Releases) stellt deutlich sauberer frei als u2netp
+# (Kanten, dünne Teile wie Rollen oder Haare). Gemessen mit onnxruntime 1.29.0, 1 Thread, Eingang immer 1024×1024:
+#   869 MB belegt (VmHWM), 1109 MB Adressraum, 3,3 s je Bild. BiRefNet (lite, MIT) wäre noch etwas genauer, belegte aber
+#   6,9 GB und 25 s – zu schwer für den Rechenraum. Fehlt IS-Net im Image, nimmt der Runner u2netp.
+#   Darum bekommt /bild die Adressraum-Grenze der Ton-Umwandlung (TON_SPEICHER) – es belegt ohnehin BEIDE Plätze.
+BILD_MODELL_ISNET = os.environ.get("BILD_MODELL_ISNET", "/opt/bild/isnet-general-use.onnx")
 BILD_MODELL_SKALIEREN = os.environ.get("BILD_MODELL_SKALIEREN", "/opt/bild/real_esrgan_general_x4v3.onnx")
 # Hochskalieren: Eingang höchstens so viele Pixel (4× → 16,8 MP Ergebnis; ~81 Kacheln je Megapixel)
 SKALIEREN_MAX_PIXEL = 1_050_000
@@ -1836,7 +1842,8 @@ def bild_faehigkeiten():
     return {
         "version": BILD_VERSION,
         "bilder": modul("PIL"),
-        "hintergrund_entfernen": bool(ort and os.path.isfile(BILD_MODELL_HINTERGRUND)),
+        "hintergrund_entfernen": bool(ort and (os.path.isfile(BILD_MODELL_ISNET) or os.path.isfile(BILD_MODELL_HINTERGRUND))),
+        "hintergrund_modell": ("isnet" if os.path.isfile(BILD_MODELL_ISNET) else "u2netp" if os.path.isfile(BILD_MODELL_HINTERGRUND) else None) if ort else None,
         "hochskalieren": bool(ort and os.path.isfile(BILD_MODELL_SKALIEREN)),
         "heic": _hat("heif-convert"),
         "max_pixel": BILD_MAX_PIXEL,
@@ -1912,13 +1919,19 @@ def _onnx_sitzung(modell, was):
 
 
 def bild_hintergrund_entfernen(b):
-    """U²-Net (u2netp): Maske des Hauptmotivs bei 320×320, auf Bildgröße gebracht und als Deckkraft gesetzt."""
+    """Maske des Hauptmotivs, auf Bildgröße gebracht und als Deckkraft gesetzt: IS-Net bei 1024×1024 (E292), sonst
+    U²-Net (u2netp) bei 320×320. Vorverarbeitung wie in rembg (IS-Net: /255, Mittel 0,5, Streuung 1; u2netp: ImageNet)."""
     import numpy as np
     from PIL import Image
-    s = _onnx_sitzung(BILD_MODELL_HINTERGRUND, "Hintergrund entfernen")
-    klein = np.asarray(b.convert("RGB").resize((320, 320), Image.Resampling.LANCZOS), dtype=np.float32)
-    klein = klein / max(float(klein.max()), 1e-6)
-    klein = (klein - np.array([0.485, 0.456, 0.406], dtype=np.float32)) / np.array([0.229, 0.224, 0.225], dtype=np.float32)
+    if os.path.isfile(BILD_MODELL_ISNET):
+        s = _onnx_sitzung(BILD_MODELL_ISNET, "Hintergrund entfernen")
+        klein = np.asarray(b.convert("RGB").resize((1024, 1024), Image.Resampling.BILINEAR), dtype=np.float32) / 255.0
+        klein = klein - 0.5
+    else:
+        s = _onnx_sitzung(BILD_MODELL_HINTERGRUND, "Hintergrund entfernen")
+        klein = np.asarray(b.convert("RGB").resize((320, 320), Image.Resampling.LANCZOS), dtype=np.float32)
+        klein = klein / max(float(klein.max()), 1e-6)
+        klein = (klein - np.array([0.485, 0.456, 0.406], dtype=np.float32)) / np.array([0.229, 0.224, 0.225], dtype=np.float32)
     ein = s.get_inputs()[0]
     aus = s.run([s.get_outputs()[0].name], {ein.name: klein.transpose(2, 0, 1)[None].astype(np.float32)})[0][0, 0]
     del s
@@ -2131,11 +2144,12 @@ def bild(name, inhalt, schritte, fmt, qualitaet=None):
                     "PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": d, "TMPDIR": d, "LANG": "C.UTF-8",
                     "PYTHONDONTWRITEBYTECODE": "1", "UMWANDELN_REST_S": str(UMWANDELN_ZEITLIMIT - 5), "OMP_NUM_THREADS": "2",
                 }
-                for k in ("WHISPER_THREADS", "UMWANDELN_SPEICHER_MB", "UMWANDELN_ZEITLIMIT_S", "BILD_MODELL_HINTERGRUND", "BILD_MODELL_SKALIEREN"):
+                for k in ("WHISPER_THREADS", "UMWANDELN_SPEICHER_MB", "UMWANDELN_ZEITLIMIT_S", "BILD_MODELL_HINTERGRUND", "BILD_MODELL_SKALIEREN",
+                          "BILD_MODELL_ISNET", "TON_SPEICHER_MB"):
                     if k in os.environ:
                         umgebung[k] = os.environ[k]
                 p = subprocess.Popen([sys.executable, os.path.abspath(__file__), "--bild", datei, auftrag, ausgang], cwd=d, env=umgebung,
-                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, preexec_fn=_grenzen_setzen)
+                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, preexec_fn=lambda: _grenzen_setzen(TON_SPEICHER))
                 try:
                     aus, fehler = p.communicate(timeout=UMWANDELN_ZEITLIMIT)
                 except subprocess.TimeoutExpired:

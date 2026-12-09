@@ -1,5 +1,6 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import zlib from 'node:zlib';
 
 export const TOKEN = 'abcdef0123456789abcdef0123456789';
 
@@ -59,6 +60,7 @@ export async function moodleAttrappe(port = 0) {
     const g = /^\/calendar\/ical\/(fristen|pflicht)\/private-e2e\/basic\.ics$/.exec(u.pathname);
     if (g) return void res.writeHead(200, { 'content-type': 'text/calendar; charset=utf-8' }).end(s.google[g[1] as 'fristen' | 'pflicht']);
     if (u.pathname === '/lichess/raetsel.csv') return void res.writeHead(200, { 'content-type': 'text/csv' }).end(s.raetsel);
+    if (u.pathname.startsWith('/_openverse/')) return void openverseAttrappe(u, res); // E292
     if (u.pathname === '/calendar/export_execute.php') {
       if (u.searchParams.get('authtoken') !== 'e2e') return void res.writeHead(403).end('Ungültig');
       return void res.writeHead(200, { 'content-type': 'text/calendar; charset=utf-8' }).end(s.ics);
@@ -106,4 +108,54 @@ export async function moodleAttrappe(port = 0) {
   await new Promise<void>((r) => server.listen(port, '127.0.0.1', r));
   basis = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return { s, basis, datei, schliessen: () => new Promise<void>((r) => server.close(() => r())) };
+}
+
+/** E292: Openverse nachgebaut (Browser-Tests) – zwei Treffer, das Bild ist ein rotes PNG 200 × 100 */
+export const OPENVERSE_ID = '8a3c1e52-9f0d-4b7a-a1c2-3d4e5f607182';
+function crc32(b: Buffer) {
+  let c = ~0;
+  for (const x of b) {
+    c ^= x;
+    for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1;
+  }
+  return ~c >>> 0;
+}
+export function pngFarbe(b: number, h: number, [r, g, bl, a]: [number, number, number, number]) {
+  const teil = (typ: string, daten: Buffer) => {
+    const l = Buffer.alloc(4);
+    l.writeUInt32BE(daten.length);
+    const td = Buffer.concat([Buffer.from(typ, 'ascii'), daten]);
+    const c = Buffer.alloc(4);
+    c.writeUInt32BE(crc32(td));
+    return Buffer.concat([l, td, c]);
+  };
+  const kopf = Buffer.alloc(13);
+  kopf.writeUInt32BE(b, 0);
+  kopf.writeUInt32BE(h, 4);
+  kopf.set([8, 6, 0, 0, 0], 8);
+  const zeile = Buffer.concat([Buffer.from([0]), Buffer.alloc(b * 4).map((_, i) => [r, g, bl, a][i % 4]!)]);
+  const roh = Buffer.concat(Array.from({ length: h }, () => zeile));
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), teil('IHDR', kopf), teil('IDAT', zlib.deflateSync(roh)), teil('IEND', Buffer.alloc(0))]);
+}
+const OPENVERSE_BILD = pngFarbe(200, 100, [220, 30, 30, 255]);
+function openverseAttrappe(u: URL, res: http.ServerResponse) {
+  const treffer = (id: string, titel: string) => ({
+    id,
+    title: titel,
+    creator: 'Sk8 Fan',
+    license: 'by',
+    license_version: '2.0',
+    license_url: 'https://creativecommons.org/licenses/by/2.0/',
+    foreign_landing_url: 'https://example.org/skateboard',
+    width: 200,
+    height: 100,
+    attribution: '"Skateboard" by Sk8 Fan is licensed under CC BY 2.0.',
+  });
+  const weg = u.pathname.slice('/_openverse'.length);
+  const json = (o: unknown) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(o));
+  if (weg === '/v1/images/') return json({ result_count: 2, page_count: 1, results: [treffer(OPENVERSE_ID, 'Skateboard'), treffer('11111111-2222-4333-8444-555555555555', 'Board')] });
+  const m = /^\/v1\/images\/([0-9a-f-]{36})\/(thumb\/)?$/.exec(weg);
+  if (m && m[2]) return void res.writeHead(200, { 'content-type': 'image/png' }).end(OPENVERSE_BILD);
+  if (m) return json(treffer(m[1]!, m[1] === OPENVERSE_ID ? 'Skateboard' : 'Board'));
+  res.writeHead(404).end('{}');
 }

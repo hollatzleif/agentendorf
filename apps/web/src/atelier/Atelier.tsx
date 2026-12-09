@@ -8,6 +8,7 @@ import { Buehne, STANDARD_OPTIONEN, type Optionen, type Werkzeug } from './buehn
 import * as filter from './filter';
 import { Dokument, MAX_KANTE, alsBlob, bildLaden, ctxVon, groessePruefen, leinwand } from './kern';
 import { ANPASSUNGEN, AnpassungFenster, EbenenFenster, Fenster, Menue, VerlaufFenster, type MenuePunkt } from './teile';
+import { BildHinzufuegenFenster, stickerLaden, type Einfuegen } from './BildHinzufuegen';
 import './atelier.css';
 import { Zeichen } from '../apple/werkzeug-symbole';
 
@@ -400,15 +401,61 @@ export function AtelierSeite() {
   };
   const hintergrundEntfernen = () =>
     kiLauf('Entferne den Hintergrund … (Rechenraum)', async () => {
+      await freistellen(sitzung!.doc.aktiv);
+      sitzung!.doc.festhalten('Hintergrund entfernen');
+    });
+  /** E292: nur den Bereich der Ebene mit Inhalt schicken (ein eingefügtes Bild füllt sonst nur einen Teil der Fläche –
+   * das Modell sähe vor allem Leere) und das Ergebnis an derselben Stelle zurückzeichnen */
+  const freistellen = async (e: ReturnType<Dokument['ebeneAnlegen']>) => {
+    const d = sitzung!.doc;
+    const px = ctxVon(e.leinwand).getImageData(0, 0, d.breite, d.hoehe);
+    const g = filter.deckendeGrenzen(px.data, px.width, px.height, 0);
+    if (!g) throw new Error('Die Ebene ist leer – hier gibt es keinen Hintergrund zu entfernen.');
+    const teil = leinwand(g.b, g.h);
+    ctxVon(teil).drawImage(e.leinwand, -g.x, -g.y);
+    const { blob } = await holeBlob('/api/atelier/ki?art=hintergrund', { method: 'POST', body: formularMit(await alsBlob(teil), 'ebene.png') });
+    const bild = await bildLaden(blob);
+    const neuB = leinwand(d.breite, d.hoehe);
+    ctxVon(neuB).drawImage(bild, g.x, g.y, g.b, g.h);
+    bild.close();
+    d.ersetzenMitAuswahl(e, neuB);
+    d.beruehrt(e);
+  };
+
+  /** E292: Bild/Sticker als neue Ebene in die Mitte, gut sichtbar, aber nicht bildfüllend – danach gleich Frei transformieren */
+  const hinzufuegen = (was: Einfuegen) =>
+    kiLauf(was.art === 'internet' ? (was.freistellen ? 'Füge ein und entferne den Hintergrund … (Rechenraum)' : 'Füge ein …') : 'Füge den Sticker ein …', async () => {
       const d = sitzung!.doc;
-      const e = d.aktiv;
-      const { blob } = await holeBlob('/api/atelier/ki?art=hintergrund', { method: 'POST', body: formularMit(await alsBlob(e.leinwand), 'ebene.png') });
-      const bild = await bildLaden(blob);
-      const neuB = leinwand(d.breite, d.hoehe);
-      ctxVon(neuB).drawImage(bild, 0, 0, d.breite, d.hoehe);
-      bild.close();
-      d.ersetzenMitAuswahl(e, neuB);
-      d.festhalten('Hintergrund entfernen');
+      const bu = buehneRef.current;
+      if (bu?.transform) bu.transformAnwenden();
+      if (d.auswahl) d.auswahlSetzen(null, 'neu', 'Auswahl aufheben');
+      let bild: (CanvasImageSource & { width: number; height: number }) | null = null;
+      let name: string;
+      if (was.art === 'internet') {
+        const { blob } = await holeBlob(`/api/atelier/oeffnen?pfad=${encodeURIComponent(was.geholt.pfad)}`);
+        bild = await bildLaden(blob);
+        name = was.geholt.titel;
+      } else {
+        bild = await stickerLaden(was.datei, Math.max(64, Math.min(1024, Math.round(Math.min(d.breite, d.hoehe) * 0.35))));
+        name = was.name;
+      }
+      const f = Math.min(1, (d.breite * 0.6) / bild.width, (d.hoehe * 0.6) / bild.height);
+      const bb = Math.max(1, Math.round(bild.width * f));
+      const hh = Math.max(1, Math.round(bild.height * f));
+      const e = alsEbene(bild, name, { x: Math.round((d.breite - bb) / 2), y: Math.round((d.hoehe - hh) / 2), b: bb, h: hh }, null);
+      if ('close' in bild) (bild as ImageBitmap).close();
+      let hinweisText = was.art === 'internet' ? `Eingefügt: ${was.geholt.hinweis} – gespeichert unter ${was.geholt.pfad}` : `Sticker „${name}“ eingefügt (OpenMoji, CC BY-SA 4.0).`;
+      if (was.art === 'internet' && was.freistellen) {
+        try {
+          await freistellen(e);
+        } catch (x) {
+          hinweisText += ` · Hintergrund entfernen ging nicht: ${(x as Error).message}`;
+        }
+      }
+      d.festhalten(was.art === 'internet' ? 'Bild hinzufügen' : 'Sticker hinzufügen');
+      melden(`${hinweisText} · Ziehen zum Platzieren, an den Ecken skalieren, dann ✓ Anwenden.`);
+      werkzeug('verschieben');
+      bu?.transformStarten();
     });
   const hochskalieren = (faktor: 2 | 4) =>
     kiLauf('Skaliere hoch … (Rechenraum, bis zu einer Minute)', async () => {
@@ -596,6 +643,7 @@ export function AtelierSeite() {
         [
           { t: 'Neu …', tun: () => setFenster({ art: 'neu' }) },
           { t: 'Öffnen …', k: 'Strg+O', tun: () => setFenster({ art: 'oeffnen', daten: 'neu' }) },
+          { t: 'Bild hinzufügen …', tun: () => setFenster({ art: 'hinzu' }), test: 'menue-bild-hinzu' },
           { t: 'Als Ebene einfügen …', tun: () => setFenster({ art: 'oeffnen', daten: 'ebene' }) },
           'trenner',
           { t: 'Speichern', k: 'Strg+S', tun: speichern, test: 'menue-speichern' },
@@ -646,6 +694,7 @@ export function AtelierSeite() {
         'Ebene',
         [
           { t: 'Neue Ebene', k: 'Strg+⇧+N', tun: () => d.neueEbene() },
+          { t: 'Bild oder Sticker hinzufügen …', tun: () => setFenster({ art: 'hinzu' }) },
           { t: 'Ebene duplizieren', k: 'Strg+J', tun: () => d.ebeneDuplizieren() },
           { t: 'Ebene löschen', tun: () => d.ebeneLoeschen(), aus: d.ebenen.length <= 1 && 'Die letzte Ebene bleibt.' },
           'trenner',
@@ -858,6 +907,9 @@ export function AtelierSeite() {
             <Menue key={titel} titel={titel} punkte={punkte} offen={menue} setOffen={setMenue} beiGesperrt={(g) => melden(g, true)} />
           ))}
         </nav>
+        <button type="button" className="at-hinzu-knopf" data-testid="at-bild-hinzu" aria-label="Bild hinzufügen" title="Bild hinzufügen – aus dem Internet, Sticker oder eigene Datei" onClick={() => setFenster({ art: 'hinzu' })}>
+          <b aria-hidden="true">＋</b> <span className="at-nur-breit">Bild</span>
+        </button>
         <span className="at-datei" data-testid="at-datei" title={sitzung?.pfad ?? 'noch nicht im Vault gespeichert'}>
           {sitzung?.name}
           {doc?.geaendert ? ' •' : ''}
@@ -1006,6 +1058,9 @@ export function AtelierSeite() {
       {fenster?.art === 'generieren' && doc && <PromptFenster titel="Bild generieren" hinweis="Der Text geht an Cloudflare Workers AI (FLUX.2 klein). Das Ergebnis kommt als neue Ebene." masse={[doc.breite, doc.hoehe]} zu={() => setFenster(null)} los={(p, bb, hh) => void generieren(p, bb, hh)} />}
       {fenster?.art === 'fuellen' && doc && <PromptFenster titel="Generatives Füllen" hinweis="Der ausgewählte Bildausschnitt und der Text gehen an Cloudflare Workers AI. Beschreibe, wie der Ausschnitt aussehen soll – das Ergebnis kommt als neue Ebene, nur innerhalb der Auswahl." zu={() => setFenster(null)} los={(p) => void generativFuellen(p)} />}
       {fenster?.art === 'hilfe' && <HilfeFenster zu={() => setFenster(null)} />}
+      {fenster?.art === 'hinzu' && doc && (
+        <BildHinzufuegenFenster zu={() => setFenster(null)} einfuegen={(x) => void hinzufuegen(x)} eigeneDatei={() => setFenster({ art: 'oeffnen', daten: 'ebene' })} freistellenMoeglich={ausHintergrund} arbeitet={!!arbeit} />
+      )}
     </div>
   );
 

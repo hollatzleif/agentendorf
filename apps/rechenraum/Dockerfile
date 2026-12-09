@@ -66,6 +66,10 @@ RUN pip3 install --no-cache-dir --break-system-packages --no-deps --target /ort 
 RUN if curl -fsSL -o /bild/u2netp.onnx https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx; then \
       echo "309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8  /bild/u2netp.onnx" | sha256sum -c -; \
     else echo "WARNUNG: u2netp nicht geladen – Hintergrund entfernen fehlt in diesem Image"; rm -f /bild/u2netp.onnx; fi
+# E292: IS-Net „isnet-general-use“ (176 MB, Apache-2.0, rembg-Releases) – stellt sauberer frei als u2netp (das bleibt als Rückfall)
+RUN if curl -fsSL -o /bild/isnet-general-use.onnx https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx; then \
+      echo "60920e99c45464f2ba57bee2ad08c919a52bbf852739e96947fbb4358c0d964a  /bild/isnet-general-use.onnx" | sha256sum -c -; \
+    else echo "WARNUNG: IS-Net nicht geladen – Hintergrund entfernen nimmt u2netp"; rm -f /bild/isnet-general-use.onnx; fi
 RUN if curl -fsSL -o /tmp/esr.zip https://qaihub-public-assets.s3.us-west-2.amazonaws.com/qai-hub-models/models/real_esrgan_general_x4v3/releases/v0.67.0/real_esrgan_general_x4v3-onnx-float.zip; then \
       echo "4f3619c89eb0727ff9170b977578d160fa4d696680a0cac4c7f870b52973033b  /tmp/esr.zip" | sha256sum -c - \
       && python3 -m zipfile -e /tmp/esr.zip /tmp/esr \

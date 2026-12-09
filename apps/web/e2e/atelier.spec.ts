@@ -483,3 +483,108 @@ test('Atelier im 3D-Dorf: das Gebäude steht da und führt zu den Bildern', asyn
   await expect(knoepfe).toBeVisible();
   await expect(knoepfe.getByRole('button', { name: 'Bilder' })).toBeVisible();
 });
+
+/**
+ * E292 – Bild hinzufügen: Internet-Suche (Openverse ist im Testserver nachgebaut: zwei Treffer, Bild = rotes PNG 200 × 100),
+ * Bild landet im Vault und als eigene Ebene in der Mitte, Frei transformieren läuft gleich; Sticker (OpenMoji) ebenso;
+ * „Hintergrund gleich entfernen“ schickt nur den Bereich mit Inhalt an den Rechenraum.
+ */
+test('Atelier: Bild aus dem Internet hinzufügen – Suche, Vault, neue Ebene, gleich transformieren', async ({ page }) => {
+  await anmelden(page);
+  await imEditor(page);
+  const [B, H] = await doc(page, (d) => [d.breite, d.hoehe]);
+  await page.getByTestId('at-bild-hinzu').click();
+  const fenster = page.getByRole('dialog', { name: 'Bild hinzufügen' });
+  await expect(fenster).toBeVisible();
+  // ohne Rechenraum: Freistellen ehrlich ausgegraut
+  await expect(fenster.getByRole('checkbox', { name: /Hintergrund gleich entfernen/ })).toBeDisabled();
+  await fenster.getByRole('searchbox', { name: 'Bilder im Internet suchen' }).fill('skateboard');
+  await fenster.getByRole('button', { name: 'Suchen' }).click();
+  const funde = fenster.getByTestId('at-funde').getByRole('button');
+  await expect(funde).toHaveCount(2);
+  await expect(funde.first()).toContainText('CC BY 2.0');
+  // Vorschau kommt über das Dorf (nie direkt aus dem Netz)
+  await expect(fenster.getByTestId('at-funde').locator('img').first()).toHaveAttribute('src', /^\/api\/atelier\/internet\/vorschau\//);
+  await funde.first().click();
+  await expect(fenster).toBeHidden();
+  await page.waitForFunction(() => window.__atelier?.doc.ebenen.length === 2 && !!window.__atelier.buehne.transform);
+  expect(await doc(page, (d) => d.aktiv.name)).toBe('Skateboard');
+  await expect(page.getByTestId('at-hinweis')).toContainText('CC BY 2.0');
+  // klein genug, um es zu platzieren: in der Mitte, Originalgröße (passt in 60 % der Fläche)
+  expect(await pixel(page, Math.round(B / 2), Math.round(H / 2), 'ebene')).toEqual([220, 30, 30, 255]);
+  expect(await pixel(page, Math.round(B / 2) - 105, Math.round(H / 2), 'ebene')).toEqual([0, 0, 0, 0]);
+  // verschieben und anwenden
+  await ziehen(page, [B / 2, H / 2], [B / 2 + 150, H / 2]);
+  await page.getByRole('button', { name: 'Anwenden' }).click();
+  await page.waitForFunction(() => !window.__atelier?.buehne.transform);
+  expect((await pixel(page, Math.round(B / 2) + 150, Math.round(H / 2), 'ebene'))[3]).toBe(255);
+  expect(await pixel(page, Math.round(B / 2) - 60, Math.round(H / 2), 'ebene')).toEqual([0, 0, 0, 0]);
+  // im Vault liegen Bild und Lizenz-Notiz
+  const liste = await page.evaluate(async () => (await (await fetch('/api/vault/baum')).text()) as string);
+  expect(liste).toMatch(/Atelier\/bilder\/internet\/\d{4}-\d{2}-\d{2}_Skateboard_8a3c1e52\.png/);
+  expect(liste).toMatch(/_Skateboard_8a3c1e52\.md/);
+  // ein Schritt Rückgängig nimmt das Verschieben zurück, zwei das Einfügen
+  await page.getByRole('button', { name: 'Rückgängig' }).click();
+  await page.getByRole('button', { name: 'Rückgängig' }).click();
+  await page.waitForFunction(() => window.__atelier?.doc.ebenen.length === 1);
+});
+
+test('Atelier: Sticker hinzufügen (OpenMoji) – Pack, Suche, neue Ebene', async ({ page }) => {
+  await anmelden(page);
+  await imEditor(page);
+  const [B, H] = await doc(page, (d) => [d.breite, d.hoehe]);
+  await menue(page, 'Ebene', 'Bild oder Sticker hinzufügen …');
+  const fenster = page.getByRole('dialog', { name: 'Bild hinzufügen' });
+  await fenster.getByRole('tab', { name: /Sticker/ }).click();
+  await expect(fenster.getByRole('tab', { name: /Tiere & Natur/ })).toBeVisible();
+  await fenster.getByRole('searchbox', { name: 'Sticker suchen' }).fill('skateboard');
+  await fenster.getByRole('button', { name: 'Sticker skateboard', exact: true }).click();
+  await page.waitForFunction(() => window.__atelier?.doc.ebenen.length === 2 && !!window.__atelier.buehne.transform);
+  expect(await doc(page, (d) => d.aktiv.name)).toBe('skateboard');
+  await page.getByRole('button', { name: 'Anwenden' }).click();
+  // der Sticker liegt in der Mitte, ringsum bleibt die Ebene leer
+  const bunt = await page.evaluate(
+    ([b, h]) => {
+      const c = window.__atelier!.doc.aktiv.leinwand.getContext('2d')!;
+      const d = c.getImageData(b! / 2 - 100, h! / 2 - 100, 200, 200).data;
+      let n = 0;
+      for (let i = 3; i < d.length; i += 4) if (d[i]! > 200) n++;
+      return n;
+    },
+    [B, H],
+  );
+  expect(bunt).toBeGreaterThan(500);
+  expect(await pixel(page, 2, 2, 'ebene')).toEqual([0, 0, 0, 0]);
+});
+
+test('Atelier: „Hintergrund gleich entfernen“ schickt nur den Bildbereich an den Rechenraum', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'einmal genügt');
+  await anmelden(page);
+  // Rechenraum mit Freistell-Modell vortäuschen; die Antwort ist eine halb durchsichtige Fläche
+  await page.route('**/api/atelier/stand', (r) => r.fulfill({ json: { rechenraum: true, hintergrund: true, hintergrundModell: 'isnet', hochskalieren: true, heic: true, skalierenMaxPixel: 4_000_000, generieren: false, maxBytes: 25 * 1024 * 1024 } }));
+  const gesendet: number[] = [];
+  await page.route('**/api/atelier/ki?art=hintergrund', async (r) => {
+    gesendet.push(r.request().postDataBuffer()?.length ?? 0);
+    // 2 × 1 Pixel: links durchsichtig, rechts grün → wird auf den Bereich des eingefügten Bildes gestreckt
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADklEQVR4nGNgAIETDP8BA2AByJwJaYUAAAAASUVORK5CYII=', 'base64');
+    await r.fulfill({ status: 200, contentType: 'image/png', body: png });
+  });
+  await imEditor(page);
+  const [B, H] = await doc(page, (d) => [d.breite, d.hoehe]);
+  await page.getByTestId('at-bild-hinzu').click();
+  const fenster = page.getByRole('dialog', { name: 'Bild hinzufügen' });
+  await fenster.getByRole('tab', { name: /Internet/ }).click();
+  const haken = fenster.getByRole('checkbox', { name: /Hintergrund gleich entfernen/ });
+  await expect(haken).toBeEnabled();
+  await expect(haken).toBeChecked();
+  await fenster.getByRole('searchbox', { name: 'Bilder im Internet suchen' }).fill('skateboard');
+  await fenster.getByRole('button', { name: 'Suchen' }).click();
+  await fenster.getByTestId('at-funde').getByRole('button').first().click();
+  await page.waitForFunction(() => window.__atelier?.doc.ebenen.length === 2 && !!window.__atelier.buehne.transform);
+  expect(gesendet).toHaveLength(1);
+  await page.getByRole('button', { name: 'Anwenden' }).click();
+  // links im Bildbereich durchsichtig, rechts deckend – außerhalb des Bildbereichs nichts
+  expect((await pixel(page, Math.round(B / 2) - 50, Math.round(H / 2), 'ebene'))[3]).toBeLessThan(30);
+  expect((await pixel(page, Math.round(B / 2) + 50, Math.round(H / 2), 'ebene'))[3]).toBeGreaterThan(200);
+  expect((await pixel(page, Math.round(B / 2) + 130, Math.round(H / 2), 'ebene'))[3]).toBe(0);
+});

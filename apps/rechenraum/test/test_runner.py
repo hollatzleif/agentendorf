@@ -523,7 +523,8 @@ def _modell(name, standard):
 
 
 HAT_ORT = hat_modul("PIL") and hat_modul("numpy") and hat_modul("onnxruntime")
-HAT_HINTERGRUND = HAT_ORT and os.path.isfile(_modell("BILD_MODELL_HINTERGRUND", "/opt/bild/u2netp.onnx"))
+HAT_ISNET = HAT_ORT and os.path.isfile(_modell("BILD_MODELL_ISNET", "/opt/bild/isnet-general-use.onnx"))
+HAT_HINTERGRUND = HAT_ISNET or (HAT_ORT and os.path.isfile(_modell("BILD_MODELL_HINTERGRUND", "/opt/bild/u2netp.onnx")))
 HAT_SKALIEREN = HAT_ORT and os.path.isfile(_modell("BILD_MODELL_SKALIEREN", "/opt/bild/real_esrgan_general_x4v3.onnx"))
 
 
@@ -672,6 +673,8 @@ class BildTest(RunnerTest):
         self.assertEqual(a.size, (400, 300))
         self.assertLess(a.getpixel((5, 5)), 40)        # Ecke: Hintergrund weg
         self.assertGreater(a.getpixel((200, 200)), 200)  # Motiv bleibt
+        s, k = self.post("/bild/kann", {})
+        self.assertEqual(k["hintergrund_modell"], "isnet" if HAT_ISNET else "u2netp")
 
     @unittest.skipUnless(HAT_SKALIEREN, "onnxruntime/Real-ESRGAN fehlen (nur im Image)")
     def test_hochskalieren(self):

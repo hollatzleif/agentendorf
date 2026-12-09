@@ -147,3 +147,24 @@
   .at-fenster-grund.seitlich { place-items: end center; padding: 0 0.4rem 4.2rem; }
   .at-fenster-grund.seitlich .at-fenster { width: 100%; max-height: 46dvh; }
 }
+
+/* E292 Bild hinzufügen: Internet (Openverse), Sticker (OpenMoji), eigene Datei */
+.at-hinzu-knopf { white-space: nowrap; background: #2f6fb0 !important; border-color: #123a66 !important; color: #fff !important; }
+.at-reiter, .at-packs { display: flex; gap: 0.25rem; flex-wrap: wrap; }
+.at-reiter button { flex: 1; }
+.at-packs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; padding-bottom: 2px; }
+.at-packs button { display: inline-flex; align-items: center; gap: 0.3rem; white-space: nowrap; flex: none; font-weight: 500; }
+.at-packs img { width: 1.3rem; height: 1.3rem; }
+.at-hinzu .at-suche { display: flex; gap: 0.3rem; }
+.at-hinzu .at-suche input { flex: 1; min-width: 0; }
+.at-hinzu .at-suche select { width: auto !important; }
+.at-funde, .at-sticker { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 50dvh; overflow-y: auto; }
+.at-funde { grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr)); }
+.at-sticker { grid-template-columns: repeat(auto-fill, minmax(3.6rem, 1fr)); }
+.at-funde button, .at-sticker button { position: relative; width: 100%; padding: 0; overflow: hidden; display: grid; place-items: center; background: #1b1e24; }
+.at-funde button { aspect-ratio: 4 / 3; }
+.at-sticker button { aspect-ratio: 1; padding: 0.3rem; }
+.at-funde img { width: 100%; height: 100%; object-fit: cover; }
+.at-sticker img { width: 100%; height: 100%; object-fit: contain; }
+.at-funde .at-kreisel { position: absolute; }
+.at-fund-lizenz { position: absolute; left: 3px; bottom: 3px; font-size: 0.68rem; font-weight: 600; background: rgb(0 0 0 / 0.65); color: #fff; padding: 0 0.3rem; border-radius: 4px; }

@@ -36,6 +36,8 @@ const Schema = z.object({
   CODING_VSCODE_TOKEN: z.string().optional(),
   // E205: Verzeichnis der Erweiterungen für VS Code im Codehaus (Open VSX, Eclipse Foundation); andere Adresse nur für Tests
   OPENVSX_URL: z.string().default('https://open-vsx.org'),
+  // E292: Bildsuche im Atelier (Openverse, freie CC-Bilder, ohne Schlüssel); andere Adresse nur für Tests
+  OPENVERSE_URL: z.string().default('https://api.openverse.org'),
   TELEGRAM_BOT_TOKEN: z.string().optional(),
   TELEGRAM_CHAT_ID: z.string().optional(),
   TELEGRAM_API_URL: z.string().default('https://api.telegram.org'),
@@ -110,6 +112,7 @@ export interface Konfig {
   codingAdresse?: string;
   codingVscodeToken?: string;
   openvsxUrl: string;
+  openverseUrl: string;
   telegramToken?: string;
   telegramChatId?: string;
   telegramApiUrl: string;
@@ -172,6 +175,7 @@ export function konfigLaden(env: NodeJS.ProcessEnv = process.env): Konfig {
     codingAdresse: e.CODING_ADRESSE?.trim().replace(/\/$/, '') || undefined,
     codingVscodeToken: e.CODING_VSCODE_TOKEN || undefined,
     openvsxUrl: e.OPENVSX_URL.trim().replace(/\/$/, ''),
+    openverseUrl: e.OPENVERSE_URL.trim().replace(/\/$/, ''),
     telegramToken: e.TELEGRAM_BOT_TOKEN || undefined,
     telegramChatId: e.TELEGRAM_CHAT_ID || undefined,
     telegramApiUrl: e.TELEGRAM_API_URL,
