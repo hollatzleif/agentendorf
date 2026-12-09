@@ -1010,6 +1010,7 @@ export class WerkzeugKiste {
         return await hafenAufrufen(name, eingabe, {
           hafen: this.k.hafen,
           db: this.db,
+          uhr: this.uhr,
           log: (...a) => this.log(...a),
           fremd: () => {
             this.fremd = true;

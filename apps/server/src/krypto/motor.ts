@@ -2,6 +2,9 @@
 // Protokoll. Echte Trades gibt es hier nicht: kein Wallet, kein Schlüssel, keine Transaktion.
 import Database from 'better-sqlite3';
 import {
+  KRYPTO_GRUPPE_STANDARD,
+  KRYPTO_PFLICHT_STANDARD,
+  type KryptoGruppenEinstellung,
   KRYPTO_MODULE,
   KRYPTO_RL_STANDARD,
   KRYPTO_STANDARD,
@@ -30,7 +33,7 @@ import {
 import type { Uhr } from '../uhr.js';
 import { tagIn } from '../zeit.js';
 import { type BotLage, type Echtzeit60, type Signal, type TokenInfo, gate, marktAus, positionsGroesse, pruefen, punkte } from './bewertung.js';
-import { einstellungPruefen } from './einstellung.js';
+import { GruppenEinstellungSchema, einstellungPruefen } from './einstellung.js';
 import { GRUNDGEBUEHR_SOL, gebuehrSatz, kaufen, verkaufen, verkaufsWert, ANGEBOT } from './kurve.js';
 import type { LiveAusfuehrer } from './ausfuehrung.js';
 import { istAdresse, type WalletTresor } from './wallet.js';
@@ -170,12 +173,30 @@ export function kryptoDb(datei: string): KDB {
 }
 
 /** Was ein Prompt-Bot vom LLM bekommt (über das Dorf, Haiku, nur JSON) */
+/** E290: Turnier-Regeln wie in „Grok Arena 3“ – nur fehlende Felder ergänzt (nur Markt dex) */
+export function turnierRegeln(e: KryptoEinstellung): KryptoEinstellung {
+  if (e.markt !== 'dex') return e;
+  return {
+    ...e,
+    filter: { ...e.filter, jungeCoins: e.filter.jungeCoins ?? { unterMinuten: 120, stil: 'full', maxUsd: 250 } },
+    regeln: { ...e.regeln, pflicht: e.regeln.pflicht ?? { ...KRYPTO_PFLICHT_STANDARD } },
+    ausstieg: {
+      ...e.ausstieg,
+      mindestHaltenBisPflicht: e.ausstieg.mindestHaltenBisPflicht ?? true,
+      trailAbProzent: e.ausstieg.trailAbProzent ?? 10,
+      glockeZurRunde: e.ausstieg.glockeZurRunde ?? true,
+    },
+  };
+}
+
 export interface LlmAnfrage {
   botId: string;
   botName: string;
   prompt: string;
   /** E278: Turnier-Bot – Brief mit mehreren Kandidaten, eigenes Budget */
   art?: 'turnier';
+  /** E290: Tagesbudget je Bot und Deckel der Gruppe in US-Dollar (das Dorf begrenzt auf 1 $ bzw. 50 $) */
+  budget?: { jeBotUsd: number; gruppeUsd?: number };
   daten: Record<string, unknown>;
 }
 export interface LlmAntwort {
@@ -422,7 +443,8 @@ export class Kryptowerk {
         zufall: o.zufall,
         log: o.log,
         notaus: () => this.notaus,
-        bots: () => this.botZeilen().map((b) => ({ id: b.id, status: b.status, kasse_sol: b.kasse_sol, e: this.einstellung(b) })).filter((b) => b.e.markt === 'dex'),
+        bots: () => this.botZeilen().map((b) => ({ id: b.id, status: b.status, kasse_sol: b.kasse_sol, e: this.einstellung(b), gruppe: b.gruppe ?? null })).filter((b) => b.e.markt === 'dex'),
+        gruppe: (g) => this.gruppenEinstellung(g),
         heuteSol: (id) => this.heute(id, this.einstellung(this.botZeile(id))),
         entscheidung: (...a) => this.entscheidungMerken(...a),
         modul: (...a) => this.modulMerken(...a),
@@ -430,6 +452,24 @@ export class Kryptowerk {
         buzz: o.xbuzz,
         ohneLlm: o.dexOhneLlm,
       });
+    this.turnierRegelnNachziehen();
+  }
+
+  /**
+   * E290: Bots der Gruppe turnier bekommen EINMAL die Turnier-Regeln (Pflicht mit Last Call, Halten bis Pflicht, Trailing ab +10 %,
+   * Glocke zur Runde, junge Coins) – nur fehlende Felder, alles Vorhandene bleibt. Danach ändert sie Leif oder ein Agent wie jedes Feld.
+   */
+  private turnierRegelnNachziehen() {
+    if (this.stand('e290_turnier_regeln')) return;
+    for (const b of this.o.db.prepare("SELECT id, einstellung_json FROM bots WHERE gruppe = 'turnier'").all() as { id: string; einstellung_json: string }[]) {
+      try {
+        const e = turnierRegeln(einstellungPruefen(JSON.parse(b.einstellung_json)));
+        this.o.db.prepare('UPDATE bots SET einstellung_json = ? WHERE id = ?').run(JSON.stringify(einstellungPruefen(e)), b.id);
+      } catch (err) {
+        this.o.log?.(`E290: Turnier-Regeln für ${b.id} nicht ergänzt: ${(err as Error).message}`);
+      }
+    }
+    this.standSetzen('e290_turnier_regeln', '1');
   }
 
   /** E276: Maschine des Markts dex (fehlt ohne DexMarkt/Sicht) */
@@ -541,6 +581,37 @@ export class Kryptowerk {
     this.o.db.prepare('INSERT OR REPLACE INTO stand (schluessel, wert) VALUES (?, ?)').run(k, v);
   }
 
+  // ---- Gruppen (E290) --------------------------------------------------------------------------------
+
+  /** Einstellungen einer Gruppe (Crowd-Cap, Rundenlänge, LLM-Deckel) – fehlt oder kaputt = Turnier-Standard */
+  gruppenEinstellung(g: string): KryptoGruppenEinstellung {
+    const roh = this.stand(`gruppe:${g}`);
+    if (roh) {
+      try {
+        const r = GruppenEinstellungSchema.safeParse(JSON.parse(roh));
+        if (r.success) return r.data;
+      } catch {
+        /* Standard */
+      }
+    }
+    return structuredClone(KRYPTO_GRUPPE_STANDARD);
+  }
+
+  /** Teile der Gruppen-Einstellung ändern (zwei Ebenen zusammengeführt, danach streng geprüft) – gibt vorher/nachher zurück */
+  gruppeEinstellen(g: string, teil: unknown): { vorher: KryptoGruppenEinstellung; nachher: KryptoGruppenEinstellung } {
+    if (!(KRYPTO_GRUPPEN as readonly string[]).includes(g)) throw new KryptoFehler(404, `Unbekannte Gruppe ${g}`);
+    if (!teil || typeof teil !== 'object' || Array.isArray(teil)) throw new KryptoFehler(400, 'Gruppen-Einstellung: Objekt erwartet');
+    const vorher = this.gruppenEinstellung(g);
+    const zus = (a: unknown, b: unknown): unknown =>
+      a && b && typeof a === 'object' && typeof b === 'object' && !Array.isArray(a) && !Array.isArray(b)
+        ? Object.fromEntries([...new Set([...Object.keys(a), ...Object.keys(b)])].map((k) => [k, k in (b as object) ? zus((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]) : (a as Record<string, unknown>)[k]]))
+        : b;
+    const r = GruppenEinstellungSchema.safeParse(zus(vorher, teil));
+    if (!r.success) throw new KryptoFehler(400, `Gruppen-Einstellung ungültig: ${r.error.issues.map((i) => `${i.path.join('.') || '(oben)'}: ${i.message}`).join('; ')}`);
+    this.standSetzen(`gruppe:${g}`, JSON.stringify(r.data));
+    return { vorher, nachher: r.data };
+  }
+
   // ---- Bots -----------------------------------------------------------------------------------------
 
   private botZeilen(): BotZeile[] {
@@ -593,6 +664,8 @@ export class Kryptowerk {
     if (o.gruppe === 'turnier') {
       const n = (this.o.db.prepare("SELECT COUNT(*) AS n FROM bots WHERE gruppe = 'turnier'").get() as { n: number }).n;
       if (n >= KRYPTO_TURNIER_MAX) throw new KryptoFehler(409, `Die Gruppe „turnier“ ist voll (${KRYPTO_TURNIER_MAX} Bots).`);
+      // E290: neue Turnier-Bots bekommen die Turnier-Regeln, soweit die Einstellung sie nicht selbst setzt
+      Object.assign(e, turnierRegeln(e));
     }
     this.budgetUmrechnen(e);
     const jetzt = this.o.uhr.jetzt();
@@ -2214,6 +2287,7 @@ export class Kryptowerk {
       heuteSol: this.heute(id, e),
       tage: this.tage(id, seit),
       ...(e.art === 'rl' || nach.n ? { nachschussSol: nach.sol, nachschuesse: nach.n } : {}),
+      ...(this.dex && e.markt === 'dex' && (e.regeln.pflicht || b.gruppe) ? { runden: this.dex.runden(id, e, seit, b.gruppe) } : {}),
     };
   }
 
@@ -2267,6 +2341,7 @@ export class Kryptowerk {
       solUsd: this.solUsd,
       bots: this.botZeilen().map((b) => this.bot(b.id)),
       echtzeit: this.o.strom?.status() ?? null,
+      gruppen: Object.fromEntries(KRYPTO_GRUPPEN.map((g) => [g, this.gruppenEinstellung(g)])),
       ...(this.fehler || this.o.portal?.fehler ? { fehler: (this.fehler ?? this.o.portal?.fehler) as string } : {}),
     };
   }

@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { ZodError } from 'zod';
-import { KRYPTO_KERZEN_TAKTE, type KryptoDexStatus } from '@dorf/shared';
+import { KRYPTO_GRUPPEN, KRYPTO_KERZEN_TAKTE, type KryptoDexStatus } from '@dorf/shared';
 import { KryptoFehler, type Kryptowerk } from './motor.js';
 import type { Backtests } from './backtest.js';
 import type { MusterDienst } from './muster/dienst.js';
@@ -72,6 +72,9 @@ export function kryptoServer(werk: Kryptowerk, geheimnis: string, backtests?: Ba
     for (const id of ids) werk.statusSetzen(id, status);
     return { gruppe: g, status, bots: ids.length };
   });
+  // E290: Einstellungen einer Gruppe (Crowd-Cap, Rundenlänge, LLM-Deckel) – PUT führt Teile zusammen und prüft streng
+  app.get('/gruppen/:gruppe/einstellung', async (req) => werk.gruppenEinstellung(z.object({ gruppe: z.enum(KRYPTO_GRUPPEN) }).parse(req.params).gruppe));
+  app.put('/gruppen/:gruppe/einstellung', async (req) => werk.gruppeEinstellen(z.object({ gruppe: z.enum(KRYPTO_GRUPPEN) }).parse(req.params).gruppe, z.object({ einstellung: z.unknown() }).parse(req.body).einstellung));
   app.put('/bots/:id', async (req) => werk.aendern(Id.parse(req.params).id, z.object({ einstellung: z.unknown() }).parse(req.body).einstellung));
   app.post('/bots/:id/status', async (req) => werk.statusSetzen(Id.parse(req.params).id, z.object({ status: z.enum(['laeuft', 'pausiert']) }).parse(req.body).status));
   app.delete('/bots/:id', async (req) => {

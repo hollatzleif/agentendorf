@@ -85,7 +85,8 @@ apps/server     Node + Fastify + SQLite (better-sqlite3). Einstieg: src/start.ts
                   dex_tokens; DexWiedergabe für den Backtest), dexstrategie.ts (Filter, Sortierung, Gebühren – PumpSwap/Raydium AMM belegt, sonst
                   DEX_GEBUEHR_ANNAHME 1 %), dexwerk.ts (Ein-/Ausstiege full/split/runner, Paper in USD → SOL, Turnier-Brief → LLM, Gruppe turnier ≤ 50,
                   nie scharf); xbuzz.ts (E277: X-API Counts, nur X_BEARER_TOKEN aus krypto.env, Tagesdeckel, ohne Schlüssel = unbekannt = Cash);
-                  backtest-worker.ts (E276: Backtests in worker_threads, Hauptprozess bleibt frei)
+                  backtest-worker.ts (E276: Backtests in worker_threads, Hauptprozess bleibt frei); E290 Turnier-Regeln in dexwerk.ts (Pflicht/Last Call,
+                  Crowd-Cap mit Gruppen-Einstellung `stand` gruppe:<g>, Glocke, Runden-Bilanz) + dexHarteSperre in dexstrategie.ts
   krypto/muster/  E235: merkmale.ts (27 Merkmale aus Strom-Ticks, label), gbdt.ts (Gradient Boosting), rl.ts (Q-Agent, Zeitraffer), training.ts
                   (Zeit-Split, Aktiv-Regel mit Token-Bootstrap; E236: 9 Modelle je Schlüssel, signale.ts musterSignale; E241 Archiv muster_archiv, Vergleich auf denselben Testdaten; E243 Ertrags-Modell + ertragLabel, RL lernt nur den Ausstieg; E246 Einstiegs-Regel gelernt: rlEinstiegWaehlen; E247 Einsatz-Staffel rlEinsatz), dienst.ts (Training alle 5 h, muster_modelle, GET/POST /muster) – nur Code, keine Abhängigkeit
   src/krypto-dorf.ts E227: /api/krypto/* (Durchreiche), /intern/krypto/bewerten (LLM für Prompt-Bots, nur JSON, ≤ 0,50 $ je Bot/Tag, Auslöser
@@ -382,6 +383,7 @@ Lokal: `COOKIE_SICHER=false` setzen, wenn ohne HTTPS getestet wird (Dev-Server �
 - [x] E213 (22.11.): Handschrift kann Mathe – Formeln ($…$ oder schlicht), Rechenwege am „=“ ausgerichtet, Brüche/Wurzeln/∑∫, Markdown-Tabellen mit Handgitter (handformel.py + Hershey); „=“ wird nicht mehr zu „-“
 - [x] E214 (22.11.): Handschrift realistischer – gerade Linien wie GoodNotes (Tabellen, Bruchstriche), ruhigere Formeln, gleichmäßiger Stift, Logik-Zeichen (∧ ∨ ¬ ↔ ⊢ ⊨ ⊤ ⊥ □), Wahrheitstafeln mittig
 - [x] E215 (22.11.): Handschrift `stil: einheitlich` (Standard) – EINE Hand für Text, Formeln und Tabellen (Schreiber-Profil je Dokument, jedes Zeichen einmalig verformt, Wortgrundlinien, Unterschneiden); `stil: ki` = KI-Modell für freien Fließtext
+- [x] E290 (09.12.): Turnier-Regeln wie in „Grok Arena 3“ – Pflicht je Runde mit Last Call, mindestHaltenBisPflicht, trailAbProzent, glockeZurRunde, Crowd-Cap der Gruppe mit Überlauf (`hafen_gruppe_einstellen`), junge Coins, LLM-Budget je Bot/Gruppe, Rangliste nach Netto je Runde – an den 40 Bots einzuschalten und auf dem Server abzunehmen
 - [x] E289 (09.12.): Diktieren – 🎤 in Chat, Schreibtisch und Eingang; Browser nimmt auf → WAV → `/api/sprache` (Rechenraum/Parakeet wie Cardputer), Text kommt zum Prüfen ins Feld – Abnahme am iPhone/Mac steht aus
 - [x] E288 (09.12.): Spielbericht nach jeder Partie – jeder Zug beider Seiten mit Klasse (Brillant … Patzer, Buchzug, Verpasst) und geprüfter Erklärung, Genauigkeit beidseitig und je Phase, Variante zeigen, Nochmal versuchen, Tasten ← →; im PGN als NAG/Kommentar/[%eval]; auch für alte Partien (Reiter Partien); keine Elo-Schätzung
 - [x] E287 (08.12.): Gegner in ihrer Stärke – Maia würfelt nur unter fast gleich naheliegenden Zügen (keine zufälligen 3-%-Patzer), Stockfish ab 1320 mit geeichtem `UCI_Elo` (`AnalyseAuftrag.staerke`, nur für den Gegnerzug), Schieber bis 2800 – Rechenraum-Image kommt mit dem Deploy

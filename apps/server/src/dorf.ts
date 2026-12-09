@@ -576,6 +576,11 @@ export async function dorfStarten(
     await hafen.anfrage('PUT', `/bots/${x.id}`, { einstellung: x.vorher });
     return `Alte Einstellung von „${b.einstellung.name}“ wiederhergestellt.`;
   });
+  // E290: Gruppen-Einstellung (Crowd-Cap, Runde, LLM-Deckel) – alter Stand zurück
+  agenten.rueckgaengig.registrieren('hafen_gruppe_eingestellt', async (x: { gruppe: string; vorher: unknown }) => {
+    await hafen.anfrage('PUT', `/gruppen/${encodeURIComponent(x.gruppe)}/einstellung`, { einstellung: x.vorher });
+    return `Alte Einstellung der Gruppe ${x.gruppe} wiederhergestellt.`;
+  });
   agenten.rueckgaengig.registrieren('hafen_notaus', async () => {
     await hafen.anfrage('POST', '/notaus/aufheben', {});
     return 'Not-Aus aufgehoben – Bots wieder einzeln starten (Flotte).';

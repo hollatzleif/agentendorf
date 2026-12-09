@@ -1,6 +1,6 @@
 // E227: Einstellungen eines Bots – per Zod geprüft. Die Grenzen sind bewusst eng (Paper Trading, kein Hebel).
 import { z } from 'zod';
-import { KRYPTO_BANDIT_STANDARD, KRYPTO_RL_STANDARD, type KryptoEinstellung } from '@dorf/shared';
+import { KRYPTO_BANDIT_STANDARD, KRYPTO_RL_STANDARD, KRYPTO_TURNIER_LLM_BOT_MAX_USD, KRYPTO_TURNIER_LLM_GRUPPE_MAX_USD, KRYPTO_PFLICHT_STANDARD, type KryptoEinstellung } from '@dorf/shared';
 
 const zahl = (min: number, max: number) => z.number().finite().min(min).max(max);
 const TakeProfit = z.array(z.object({ beiProzent: zahl(1, 100_000), verkaufProzent: zahl(1, 100) }).strict()).max(6);
@@ -13,6 +13,36 @@ const BanditArm = z
     stopLossProzent: zahl(1, 99),
     trailingProzent: zahl(0, 99),
     maxHaltMinuten: zahl(1, 7 * 24 * 60),
+  })
+  .strict();
+
+// E290: Pflicht je Runde – Fenster des Last Call innerhalb der Runde
+export const Pflicht = z
+  .object({
+    an: z.boolean(),
+    rundeMinuten: z.number().int().min(5).max(24 * 60).default(KRYPTO_PFLICHT_STANDARD.rundeMinuten),
+    minUsd: zahl(1, 1_000_000).default(KRYPTO_PFLICHT_STANDARD.minUsd),
+    minDollarMinuten: zahl(0, 1e9).default(KRYPTO_PFLICHT_STANDARD.minDollarMinuten),
+    lastCallAbMin: zahl(0, 24 * 60).default(KRYPTO_PFLICHT_STANDARD.lastCallAbMin),
+    lastCallBisMin: zahl(0, 24 * 60).default(KRYPTO_PFLICHT_STANDARD.lastCallBisMin),
+  })
+  .strict()
+  .refine((p) => p.lastCallAbMin < p.lastCallBisMin && p.lastCallBisMin <= p.rundeMinuten, { message: 'Pflicht: lastCallAbMin < lastCallBisMin ≤ rundeMinuten' });
+
+// E290: Gruppen-Einstellung (Teil-Änderungen werden im Werk zusammengeführt und danach ganz geprüft)
+export const GruppenEinstellungSchema = z
+  .object({
+    rundeMinuten: z.number().int().min(5).max(24 * 60),
+    crowd: z
+      .object({
+        an: z.boolean(),
+        maxBotsJeCoin: z.number().int().min(1).max(50),
+        maxUsdJeCoin: zahl(1, 10_000_000),
+        ueberlauf: z.object({ maxBots: z.number().int().min(0).max(50), maxUsd: zahl(0, 1_000_000) }).strict(),
+      })
+      .strict()
+      .refine((c) => c.ueberlauf.maxBots === 0 || c.ueberlauf.maxBots >= c.maxBotsJeCoin, { message: 'Überlauf: maxBots muss 0 oder mindestens maxBotsJeCoin sein' }),
+    llmTagUsd: zahl(0, KRYPTO_TURNIER_LLM_GRUPPE_MAX_USD),
   })
   .strict();
 
@@ -63,6 +93,8 @@ export const EinstellungSchema = z
         maxAenderungM5: zahl(-100, 100_000).optional(),
         minAbsAenderungH1: zahl(0, 1000).optional(),
         maxLiqZuMcap: z.object({ grenze: zahl(0.01, 1), unterStunden: zahl(0, 24 * 365) }).strict().optional(),
+        // E290: junge Coins – Stil und Höchsteinsatz (Turnier: unter 120 min → full, ≤ 250 $)
+        jungeCoins: z.object({ unterMinuten: zahl(1, 30 * 24 * 60).default(120), stil: z.enum(['full', 'split', 'runner']).default('full'), maxUsd: zahl(1, 1_000_000).default(250) }).strict().optional(),
       })
       .strict(),
     regeln: z
@@ -90,6 +122,8 @@ export const EinstellungSchema = z
         sortierung: z.enum(['trending', 'buzz', 'volumenSpike', 'juengste', 'buzzDip']).optional(),
         topN: z.number().int().min(1).max(50).optional(),
         taktMinuten: z.number().int().min(1).max(24 * 60).optional(),
+        // E290: Pflicht je Runde + Last Call (Turnier)
+        pflicht: Pflicht.optional(),
       })
       .strict(),
     minSicherheit: zahl(0, 1),
@@ -104,6 +138,8 @@ export const EinstellungSchema = z
         budgetUsd: zahl(1, 10_000_000).optional(),
         einsatzProTradeUsd: zahl(0.5, 1_000_000).optional(),
         maxTagesverlustUsd: zahl(0.5, 10_000_000).optional(),
+        // E290: LLM-Budget je Turnier-Bot und Tag (das Dorf schneidet bei 1 $ ab)
+        llmBudgetUsdTag: zahl(0, KRYPTO_TURNIER_LLM_BOT_MAX_USD).optional(),
       })
       .strict(),
     ausstieg: z
@@ -122,6 +158,10 @@ export const EinstellungSchema = z
         // E252: Ausstiege nach Schwankung, Zeit-Stopp
         volatil: z.object({ an: z.boolean(), slFaktor: zahl(0.5, 10), tpFaktor: zahl(0.5, 20) }).strict().default({ an: false, slFaktor: 2, tpFaktor: 3 }),
         zeitStopp: z.object({ minuten: zahl(0, 24 * 60), minPlusProzent: zahl(-50, 500) }).strict().default({ minuten: 0, minPlusProzent: 0 }),
+        // E290 (dex): Turnier-Ausstiege
+        mindestHaltenBisPflicht: z.boolean().optional(),
+        trailAbProzent: zahl(0, 1000).optional(),
+        glockeZurRunde: z.boolean().optional(),
       })
       .strict(),
     simulation: z

@@ -1,8 +1,9 @@
 import { z } from 'zod';
-import { KRYPTO_TURNIER_MAX, KRYPTO_BANDIT_STANDARD, KRYPTO_MUSTER_MODELLE, KRYPTO_RL_STANDARD, KRYPTO_STANDARD, KRYPTO_VORLAGEN, type KryptoWerft, type KryptoBacktest, type KryptoBot, type KryptoEinstellung, type KryptoKennzahlen, type KryptoMusterKonsole, type KryptoMusterModellInfo, type KryptoMusterStatus, type KryptoTerminal, type KryptoUebersicht } from '@dorf/shared';
+import { KRYPTO_GRUPPE_STANDARD, KRYPTO_PFLICHT_STANDARD, KRYPTO_TURNIER_LLM_BOT_MAX_USD, KRYPTO_TURNIER_LLM_GRUPPE_MAX_USD, KRYPTO_TURNIER_MAX, type KryptoGruppenEinstellung, type KryptoRunden, KRYPTO_BANDIT_STANDARD, KRYPTO_MUSTER_MODELLE, KRYPTO_RL_STANDARD, KRYPTO_STANDARD, KRYPTO_VORLAGEN, type KryptoWerft, type KryptoBacktest, type KryptoBot, type KryptoEinstellung, type KryptoKennzahlen, type KryptoMusterKonsole, type KryptoMusterModellInfo, type KryptoMusterStatus, type KryptoTerminal, type KryptoUebersicht } from '@dorf/shared';
 import type { DB } from '../db.js';
+import type { Uhr } from '../uhr.js';
 import { DorfFehler } from '../fehler.js';
-import type { Hafen } from '../krypto-dorf.js';
+import { mitLlmVerbrauch, type Hafen } from '../krypto-dorf.js';
 import { fremdinhaltHuelle } from './leine.js';
 import type { HafenWerkzeug } from './leine-hafen.js';
 import type { RueckgaengigArt } from './rueckgaengig.js';
@@ -35,7 +36,8 @@ const EINSTELLUNG_BESCHREIBUNG =
   'art "bandit" = Lern-Bot: bandit: {arme: [{name (eindeutig, ≤ 24), minPunkte, takeProfit: [{beiProzent, verkaufProzent}], stopLossProzent, trailingProzent, maxHaltMinuten}] (2–10 Varianten), vorwissen 1–20 (Standard 3)} – zieht je Kandidat per Thompson Sampling eine Variante, kauft ab deren minPunkte mit deren Ausstiegen und lernt aus jedem geschlossenen Trade die Rendite nach Gebühren (gute Varianten werden öfter gezogen). Ohne bandit gelten 6 Standard-Varianten. Statt alles selbst zu bauen: hafen_bot_anlegen mit vorlage (siehe hafen_vorlagen). ' +
   'E276 Markt dex (markt: "pumpfun" Standard | "dex"): Solana-DEX-Pools (PumpSwap, Raydium, Meteora, Orca) über DexScreener/GeckoTerminal, Kurse jede Minute in US-Dollar; im Markt dex nur art "regeln" oder "turnier"; Pump.fun-Filter (Rug, Dev, Kurve …) gelten dort nicht, minAlterSek/maxAlterSek = Alter des Pools (bis 30 Tage). Felder (alle optional, fehlend = aus): filter.minLiquiditaetUsd/maxLiquiditaetUsd (Pool-Liquidität in $, max = Gebühren-Bremse), filter.minTxH1 (Trades in 1 h), filter.minHistorieMinuten (so lange selbst beobachtet), filter.ruecksetzer60m: {minProzent, maxProzent} (nur kaufen, wenn der Kurs so viel unter dem 60-min-Hoch liegt, z. B. 8/30), filter.maxAenderungH1/maxAenderungM5 (nicht hinterherlaufen: Kursänderung in % darunter), filter.minAbsAenderungH1 (|Änderung 1 h| mindestens), filter.maxLiqZuMcap: {grenze 0–1, unterStunden} (Rug-Filter für junge Pools: Liquidität ÷ Marktwert darunter); regeln.sortierung: "trending" (Boost-Top/GeckoTerminal-Trending, dann Dip −5…−20 % in 1 h, dann Volumen) | "buzz" (meiste X-Posts) | "volumenSpike" (Volumen 5 min × 12 ÷ Volumen 1 h) | "juengste" | "buzzDip" (≥ 5 X-Posts und 8–30 % unter dem 60-min-Hoch), regeln.topN (so viele Kandidaten in den Brief, Standard 3), regeln.taktMinuten (nur alle N Minuten ein Einstieg, Ausstiege jede Minute), regeln.signale.xBuzz: {an, minPosts, minuten} (X-Posts zur Mint/zum Cashtag; ohne X-Schlüssel oder nach dem Tagesdeckel bleibt der Bot in Cash); limits.budgetUsd (Startkapital in $, wird zum SOL-Kurs umgerechnet), limits.einsatzProTradeUsd, limits.maxTagesverlustUsd; ausstieg.stil: "full" (alles bei TP) | "split" (tpVerkaufProzent, Standard 50 %, verkaufen, Rest-Stopp auf Einstand, dann Trailing) | "runner" (Standard 25 %), ausstieg.tpVerkaufProzent, ausstieg.runnerTrailProzent (Trailing vom Hoch für den Rest, Standard 15), ausstieg.liquiditaetNotausUsd (sofort raus unter dieser Liquidität), ausstieg.maxHaltMinuten 0 = keine Zeitgrenze; TP = takeProfit[0].beiProzent; simulation.gebuehrModell: "realistisch" (Pool-Gebühr, Preiseinfluss, Netzgebühr, Verzögerung, Fehlschläge) | "flat" (nur simulation.gebuehrProSeiteProzent je Kauf/Verkauf, keine Slippage – Turnier-Regeln). ' +
   'Beispiel Starter (trending-list-follower): {"markt":"dex","name":"trending-list-follower","filter":{"minAlterSek":0,"maxAlterSek":2592000,"minLiquiditaetUsd":20000,"maxLiquiditaetUsd":150000},"regeln":{"sortierung":"trending","topN":3},"limits":{"budgetUsd":1000,"einsatzProTradeUsd":100,"positionProzent":100,"maxOffen":3},"ausstieg":{"takeProfit":[{"beiProzent":8,"verkaufProzent":50}],"stopLossProzent":20,"stil":"split","runnerTrailProzent":15,"maxHaltMinuten":0},"simulation":{"gebuehrModell":"flat","gebuehrProSeiteProzent":0.5}}. ' +
-  'E278 art "turnier" (nur markt dex, prompt = Persönlichkeit + Strategie wie im Turnier, ≥ 10 Zeichen): der Code filtert und sortiert, ein LLM wählt aus den Top-N wie diese Persönlichkeit (höchstens 0,10 $ je Bot und Tag, Tagesdeckel für alle) – ist ein Deckel erreicht, kauft die Regel Platz 1.';
+  'E278 art "turnier" (nur markt dex, prompt = Persönlichkeit + Strategie wie im Turnier, ≥ 10 Zeichen): der Code filtert und sortiert, ein LLM wählt aus den Top-N wie diese Persönlichkeit (höchstens 0,10 $ je Bot und Tag, Tagesdeckel für alle) – ist ein Deckel erreicht, kauft die Regel Platz 1. ' +
+  `E290 Turnier-Regeln wie in „Grok Arena 3“ (alle optional, ohne sie verhält sich ein Bot wie bisher): regeln.pflicht: {an, rundeMinuten 5–1440 (${KRYPTO_PFLICHT_STANDARD.rundeMinuten}), minUsd (${KRYPTO_PFLICHT_STANDARD.minUsd}), minDollarMinuten (${KRYPTO_PFLICHT_STANDARD.minDollarMinuten}), lastCallAbMin (${KRYPTO_PFLICHT_STANDARD.lastCallAbMin}), lastCallBisMin (${KRYPTO_PFLICHT_STANDARD.lastCallBisMin})} – Runden sind volle Vielfache ab 00:00 UTC; qualifizierend ist ein Kauf in der Runde mit ≥ minUsd Kosten, der ≥ minDollarMinuten (offene Kosten × Minuten) gehalten wird; ist das bis Rundenende nicht mehr erreichbar, kauft der Bot zwischen lastCallAbMin und lastCallBisMin per „Last Call“ (höchstens alle 8 min, unabhängig von taktMinuten) den besten Kandidaten seiner Sortierung, der nur die harten Sperren besteht (Rug: maxLiqZuMcap, Liquidität min/max, Chase: maxAenderungH1/M5, Messer: ruecksetzer60m.maxProzent, frischer Kurs) – minPunkte, LLM und weiche Signale (X-Buzz, Socials) gelten dabei nicht; Einsatz = normaler Einsatz, mindestens minUsd; kein Kandidat → Entscheidungslog „pflicht verfehlt: <Grund>“. ausstieg.mindestHaltenBisPflicht true/false (Take-Profit und Haltedauer erst nach erfüllter Pflicht; Stop-Loss, Trailing und Liquiditäts-Notaus immer), ausstieg.trailAbProzent 0–1000 (Trailing erst scharf, wenn das Hoch so viel % über dem Einstieg lag; Turnier 10), ausstieg.glockeZurRunde true/false (offene Positionen zum Ende ihrer Runde verkaufen statt nach maxHaltMinuten), filter.jungeCoins: {unterMinuten (120), stil "full"|"split"|"runner" ("full"), maxUsd (250)} (Pools jünger als unterMinuten: Ausstiegs-Stil erzwungen, Einsatz höchstens maxUsd), limits.llmBudgetUsdTag 0–${KRYPTO_TURNIER_LLM_BOT_MAX_USD} (LLM-Budget je Turnier-Bot und Tag statt 0,10 $; danach entscheidet die Regel). Crowd-Cap und Gesamtdeckel der Gruppe: hafen_gruppe_einstellen.`;
 
 export const HAFEN_DEFINITIONEN: Record<HafenWerkzeug, Omit<WerkzeugDefinition, 'name'> & { name: HafenWerkzeug }> = {
   hafen_uebersicht: {
@@ -135,6 +137,16 @@ export const HAFEN_DEFINITIONEN: Record<HafenWerkzeug, Omit<WerkzeugDefinition, 
       additionalProperties: false,
     },
   },
+  hafen_gruppe_einstellen: {
+    name: 'hafen_gruppe_einstellen',
+    description: `E290: Einstellungen einer Gruppe (gruppe "turnier") ändern – nur die Felder, die sich ändern (verschachtelt zusammengeführt, streng geprüft), Leif bekommt „Rückgängig“. Ohne einstellung: nur lesen. Felder: rundeMinuten 5–1440 (Runde für Crowd-Cap und Rangliste, Standard ${KRYPTO_GRUPPE_STANDARD.rundeMinuten}; die Pflicht eines Bots nimmt seine eigene rundeMinuten), crowd: {an, maxBotsJeCoin 1–50 (Standard ${KRYPTO_GRUPPE_STANDARD.crowd.maxBotsJeCoin}: so viele verschiedene Bots der Gruppe dürfen je Coin und Runde kaufen), maxUsdJeCoin 10–1 000 000 (Standard ${KRYPTO_GRUPPE_STANDARD.crowd.maxUsdJeCoin}: offene Kosten je Coin über alle Bots der Gruppe; ein Kauf wird auf den Rest gekürzt, unter 10 $ gesperrt), ueberlauf: {maxBots 0 oder ≥ maxBotsJeCoin (Standard ${KRYPTO_GRUPPE_STANDARD.crowd.ueberlauf.maxBots}), maxUsd (Standard ${KRYPTO_GRUPPE_STANDARD.crowd.ueberlauf.maxUsd})} (ein Bot, dessen Pflicht in der Runde noch offen ist, darf als weiterer Bot bis maxBots mit höchstens maxUsd rein)}, llmTagUsd 0–${KRYPTO_TURNIER_LLM_GRUPPE_MAX_USD} (Gesamtdeckel LLM je Tag für alle Turnier-Bots, Standard ${KRYPTO_GRUPPE_STANDARD.llmTagUsd}; der Verbrauch steht in hafen_uebersicht).`,
+    input_schema: {
+      type: 'object',
+      properties: { gruppe: { type: 'string', enum: ['turnier'] }, einstellung: { type: 'object', description: 'Teil der Gruppen-Einstellung, z. B. {"crowd":{"maxBotsJeCoin":4}} oder {"llmTagUsd":8}' } },
+      required: ['gruppe'],
+      additionalProperties: false,
+    },
+  },
   hafen_bot_status: {
     name: 'hafen_bot_status',
     description: 'Einen PAPER-Bot laufen lassen oder pausieren (pausiert kauft er nichts Neues; offene Positionen verkauft er weiter nach Ausstiegsregeln). Live-Bots nur Leif.',
@@ -191,6 +203,8 @@ export const HAFEN_DEFINITIONEN: Record<HafenWerkzeug, Omit<WerkzeugDefinition, 
 export interface HafenUmgebung {
   hafen?: Hafen;
   db: DB;
+  /** E290: für den LLM-Verbrauch der Gruppe (Wiener Tag) */
+  uhr?: Uhr;
   log(werkzeug: string, eingabe: unknown, ergebnis: string, erlaubt: boolean, pfad?: string, art?: string): void;
   fremd(): void;
   merken(art: RueckgaengigArt, titel: string, daten: unknown, leise?: boolean): Promise<void>;
@@ -245,19 +259,36 @@ function botZeile(b: KryptoBot, eigene: string[] = []) {
   return `- ${e.avatar} ${e.name} · ${b.id} · ${artText(e.art)}${e.markt === 'dex' ? ' · dex' : ''}${b.gruppe ? ` · Gruppe ${b.gruppe}` : ''} · ${modus} · ${b.status}${eigene.includes(b.id) ? ' · 🤖 Agent' : ' · Leifs Bot'} · seit ${b.abschnittSeit.slice(0, 16).replace('T', ' ')} UTC\n  ${kennzahlenText(b.kennzahlen)}`;
 }
 
-/** E278: Rangliste einer Gruppe nach Gewinn (nach Gebühren) */
-function gruppeText(g: string, bots: KryptoBot[]): string[] {
-  const r = [...bots].sort((a, b) => b.kennzahlen.gewinnSol - a.kennzahlen.gewinnSol);
+/** E290: Runden-Bilanz wie im Turnier – Netto je Runde, Runden im Plus, Pflicht erfüllt x/y, laufende Runde */
+export function rundenText(r: KryptoRunden) {
+  const a = r.aktuell;
+  const jetzt = `jetzt Minute ${a.minute}: ${a.erfuellt ? 'Pflicht ✓' : a.aufKurs ? `Pflicht auf Kurs (${a.dollarMinuten} $·min)` : `Pflicht offen (${a.dollarMinuten} $·min)`}${a.lastCalls ? ` · ${a.lastCalls} Last Call${a.lastCalls > 1 ? 's' : ''}` : ''}`;
+  if (!r.anzahl) return `Runden (${r.rundeMinuten} min): noch keine abgeschlossen · ${jetzt}`;
+  return `Runden (${r.rundeMinuten} min): Netto je Runde ${usd(r.nettoUsdJeRunde ?? 0)} · ${r.imPlus}/${r.anzahl} im Plus · Pflicht erfüllt ${r.pflichtErfuellt}/${r.anzahl} · ${jetzt}`;
+}
+
+/** E278/E290: Rangliste einer Gruppe – mit Runden nach Netto je Runde (wie im Turnier), sonst nach Gewinn (nach Gebühren) */
+function gruppeText(g: string, bots: KryptoBot[], ge?: KryptoGruppenEinstellung & { llmHeuteUsd?: number; llmJeBotUsd?: Record<string, number> }): string[] {
+  const netto = (b: KryptoBot) => b.kennzahlen.runden?.nettoUsdJeRunde ?? null;
+  const mitRunden = bots.some((b) => b.kennzahlen.runden);
+  const r = [...bots].sort((a, b) => (mitRunden ? (netto(b) ?? -Infinity) - (netto(a) ?? -Infinity) : 0) || b.kennzahlen.gewinnSol - a.kennzahlen.gewinnSol);
   const laufen = r.filter((b) => b.status === 'laeuft').length;
   const summe = r.reduce((x, b) => x + b.kennzahlen.gewinnSol, 0);
+  const kopfGe = ge
+    ? ` · Crowd-Cap ${ge.crowd.an ? `${ge.crowd.maxBotsJeCoin} Bots/${ge.crowd.maxUsdJeCoin} $ je Coin und Runde (Überlauf bis ${ge.crowd.ueberlauf.maxBots} Bots à ${ge.crowd.ueberlauf.maxUsd} $)` : 'aus'} · LLM heute ${usd(ge.llmHeuteUsd ?? 0)} von ${usd(ge.llmTagUsd)}`
+    : '';
   return [
-    `Gruppe ${g}: ${r.length} Bots (${laufen} laufen) · zusammen ${sol(summe)} nach Gebühren – Rangliste:`,
+    `Gruppe ${g}: ${r.length} Bots (${laufen} laufen) · zusammen ${sol(summe)} nach Gebühren${kopfGe} – Rangliste${mitRunden ? ' (Netto je Runde)' : ''}:`,
     ...r.map((b, i) => {
       const k = b.kennzahlen;
-      return `${i + 1}. ${b.einstellung.avatar} ${b.einstellung.name} · ${b.id} · ${b.status} · ${sol(k.gewinnSol)} (${pz(k.gewinnProzent)}) · ${k.trades} Trades · Treffer ${k.trefferquote == null ? "–" : `${Math.round(k.trefferquote * 100)} %`} · offen ${k.offen}`;
+      const llm = ge?.llmJeBotUsd ? ` · LLM ${usd(ge.llmJeBotUsd[b.id] ?? 0)}/${usd(b.einstellung.limits.llmBudgetUsdTag ?? 0.1)}` : '';
+      const rd = k.runden ? `\n   ${rundenText(k.runden)}` : '';
+      return `${i + 1}. ${b.einstellung.avatar} ${b.einstellung.name} · ${b.id} · ${b.status} · ${sol(k.gewinnSol)} (${pz(k.gewinnProzent)}) · ${k.trades} Trades · Treffer ${k.trefferquote == null ? "–" : `${Math.round(k.trefferquote * 100)} %`} · offen ${k.offen}${llm}${rd}`;
     }),
   ];
 }
+
+const usd = (x: number) => `${x.toFixed(2).replace('.', ',')} $`;
 
 function artText(art: KryptoEinstellung['art']) {
   return art === 'prompt' ? 'Prompt' : art === 'rl' ? 'RL (Muster-Modell)' : art === 'bandit' ? 'Lern-Bot (Bandit)' : art === 'turnier' ? 'Turnier (Brief → LLM)' : 'Regeln';
@@ -385,7 +416,9 @@ function backtestText(j: KryptoBacktest) {
     : '';
   const hinweise = r.hinweise?.length ? `\n${r.hinweise.map((h) => `⚠ ${h}`).join('\n')}` : '';
   const lern = r.bandit ? `\n${lernstandText(r.bandit)}` : '';
-  return `${kopf}\n${kennzahlenText(r.kennzahlen)}\nEntscheidungen: ${r.entscheidungen.buy} buy, ${r.entscheidungen.hold} hold, ${r.entscheidungen.block} block${abdeckung}${hinweise}${lern}\nHinweis: Vergangenheit ist kein Versprechen – Aufzeichnungen decken nur ab, was das Kryptowerk beobachtet hat.`;
+  // E290: Runden mit Pflicht-Käufen (Last Call) im Backtest
+  const runden = r.kennzahlen.runden ? `\n${rundenText(r.kennzahlen.runden)}${r.kennzahlen.runden.letzte.length ? `\n${r.kennzahlen.runden.letzte.slice(0, 12).map((x) => `  ${new Date(x.beginn).toISOString().slice(5, 16).replace('T', ' ')}: ${usd(x.nettoUsd)} · ${x.trades} Trades · Pflicht ${x.erfuellt ? '✓' : '✗'}`).join('\n')}` : ''}${r.pflichtKaeufe != null ? `\nPflicht-Käufe (Last Call): ${r.pflichtKaeufe}` : ''}` : '';
+  return `${kopf}\n${kennzahlenText(r.kennzahlen)}\nEntscheidungen: ${r.entscheidungen.buy} buy, ${r.entscheidungen.hold} hold, ${r.entscheidungen.block} block${runden}${abdeckung}${hinweise}${lern}\nHinweis: Vergangenheit ist kein Versprechen – Aufzeichnungen decken nur ab, was das Kryptowerk beobachtet hat.`;
 }
 
 export async function hafenAufrufen(name: HafenWerkzeug, eingabe: unknown, u: HafenUmgebung): Promise<WerkzeugAufrufErgebnis> {
@@ -398,7 +431,7 @@ export async function hafenAufrufen(name: HafenWerkzeug, eingabe: unknown, u: Ha
   const flotte = () => h.anfrage<KryptoUebersicht>('GET', '/uebersicht');
   switch (name) {
     case 'hafen_uebersicht': {
-      const f = await flotte();
+      const f = u.uhr ? mitLlmVerbrauch(await flotte(), u.db, u.uhr) : await flotte();
       const ag = agentenBots(u.db);
       const ohne = f.bots.filter((b) => !b.gruppe);
       const gruppen = [...new Set(f.bots.map((b) => b.gruppe).filter((g): g is NonNullable<typeof g> => !!g))];
@@ -407,7 +440,7 @@ export async function hafenAufrufen(name: HafenWerkzeug, eingabe: unknown, u: Ha
         `Hafen: ${f.bots.length} Bots · Not-Aus ${f.notaus ? 'AKTIV' : 'aus'} · Daten ${f.datenOnline ? 'online' : 'OFFLINE'} · ${f.beobachtet} Tokens beobachtet${f.solUsd ? ` · 1 SOL ≈ ${f.solUsd.toFixed(2)} $` : ''} · Live ${f.liveMoeglich ? 'eingerichtet' : 'nicht eingerichtet'}`,
         ...(d ? [`Markt dex: ${d.beobachtet} Pools beobachtet${d.fehler ? ` · Fehler: ${d.fehler}` : ''} · X-Buzz ${d.xbuzz?.eingerichtet ? `eingerichtet (heute ${d.xbuzz.abfragenHeute} Abfragen, ${d.xbuzz.usdHeute.toFixed(2)} von ${d.xbuzz.deckelUsd.toFixed(2)} $)${d.xbuzz.fehler ? ` · ${d.xbuzz.fehler}` : ''}` : 'NICHT eingerichtet (Bots, die ihn brauchen, bleiben in Cash)'}`] : []),
         ...ohne.map((b) => botZeile(b, ag)),
-        ...gruppen.flatMap((g) => gruppeText(g, f.bots.filter((b) => b.gruppe === g))),
+        ...gruppen.flatMap((g) => gruppeText(g, f.bots.filter((b) => b.gruppe === g), f.gruppen?.[g])),
       ].join('\n');
       u.log(name, eingabe, `${f.bots.length} Bots`, true);
       return { ok: true, text };
@@ -534,6 +567,19 @@ export async function hafenAufrufen(name: HafenWerkzeug, eingabe: unknown, u: Ha
       const r = await h.anfrage<{ bots: number }>('POST', `/gruppen/${e.gruppe}/status`, { status: e.status });
       const text = `Gruppe ${e.gruppe}: ${r.bots} Bots ${e.status === 'laeuft' ? 'laufen' : 'pausiert'}.`;
       u.log(name, eingabe, text, true);
+      return { ok: true, text };
+    }
+    case 'hafen_gruppe_einstellen': {
+      const e = z.object({ gruppe: z.enum(['turnier']), einstellung: z.record(z.string(), z.unknown()).optional() }).strict().parse(eingabe);
+      if (!e.einstellung) {
+        const g = await h.anfrage<KryptoGruppenEinstellung>('GET', `/gruppen/${e.gruppe}/einstellung`);
+        u.log(name, eingabe, 'gelesen', true);
+        return { ok: true, text: `Gruppe ${e.gruppe}: ${JSON.stringify(g)}` };
+      }
+      const r = await h.anfrage<{ vorher: KryptoGruppenEinstellung; nachher: KryptoGruppenEinstellung }>('PUT', `/gruppen/${e.gruppe}/einstellung`, { einstellung: e.einstellung });
+      await u.merken('hafen_gruppe_eingestellt', `Hafen: Gruppe ${e.gruppe} eingestellt (${Object.keys(e.einstellung).join(', ')})`, { gruppe: e.gruppe, vorher: r.vorher });
+      const text = `Gruppe ${e.gruppe} eingestellt – jetzt: ${JSON.stringify(r.nachher)}. Leif kann es zurücknehmen.`;
+      u.log(name, eingabe, text, true, undefined, 'geschrieben');
       return { ok: true, text };
     }
     case 'hafen_bot_status': {

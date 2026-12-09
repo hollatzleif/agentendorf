@@ -72,6 +72,11 @@ export interface KryptoEinstellung {
     minAbsAenderungH1?: number;
     /** E276 (dex): Rug-Filter für junge Pools – unter `unterStunden` alt muss Liquidität ÷ Marktwert unter `grenze` liegen (Marktwert unbekannt = kein Kauf) */
     maxLiqZuMcap?: { grenze: number; unterStunden: number };
+    /**
+     * E290 (dex, Turnier „young_coin“): Pools jünger als `unterMinuten` – Ausstieg immer im Stil `stil` (Turnier: full) und höchstens
+     * `maxUsd` je Kauf
+     */
+    jungeCoins?: { unterMinuten: number; stil: 'full' | 'split' | 'runner'; maxUsd: number };
   };
   regeln: {
     /** Punkte (0–100) ab denen gekauft wird */
@@ -109,6 +114,8 @@ export interface KryptoEinstellung {
     topN?: number;
     /** E276 (dex): Einstiege nur alle N Minuten prüfen (Ausstiege laufen jede Minute) */
     taktMinuten?: number;
+    /** E290 (dex): Pflicht je Runde wie im Turnier – siehe KryptoPflicht */
+    pflicht?: KryptoPflicht;
   };
   /** nur bei art = prompt: Kauf erst ab dieser Sicherheit des LLM (0–1) */
   minSicherheit: number;
@@ -128,6 +135,8 @@ export interface KryptoEinstellung {
     einsatzProTradeUsd?: number;
     /** E276: Tagesverlust in US-Dollar (ersetzt maxTagesverlustSol) */
     maxTagesverlustUsd?: number;
+    /** E290: LLM-Budget je Tag in US-Dollar für Turnier-Bots (Standard 0,10, höchstens 1) – danach entscheidet die Regel */
+    llmBudgetUsdTag?: number;
   };
   ausstieg: {
     takeProfit: KryptoTakeProfit[];
@@ -154,6 +163,13 @@ export interface KryptoEinstellung {
     volatil?: { an: boolean; slFaktor: number; tpFaktor: number };
     /** E252: Zeit-Stopp – nach `minuten` raus, wenn das Plus unter `minPlusProzent` liegt (0 min = aus) */
     zeitStopp?: { minuten: number; minPlusProzent: number };
+    /** E290 (dex): Take-Profit und freiwillige Verkäufe (Haltedauer) erst, wenn die Pflicht der Runde erfüllt ist – Stop-Loss,
+     *  Trailing, Liquiditäts-Notaus und Glocke immer */
+    mindestHaltenBisPflicht?: boolean;
+    /** E290 (dex): Trailing erst scharf, wenn das Hoch so viel % über dem Einstieg lag (Turnier: 10; 0 = sofort) */
+    trailAbProzent?: number;
+    /** E290 (dex): offene Positionen zum Ende der Runde (regeln.pflicht.rundeMinuten, sonst 60) verkaufen statt nach maxHaltMinuten */
+    glockeZurRunde?: boolean;
   };
   simulation: {
     /** Zeit zwischen Entscheidung und Ausführung */
@@ -180,6 +196,62 @@ export interface KryptoXBuzz {
   an: boolean;
   minPosts: number;
   minuten: number;
+}
+
+/**
+ * E290: Pflicht je Runde wie im Turnier „Grok Arena 3“ (participation_floor + LAST CALL). Die Uhr teilt die Zeit in Runden zu
+ * `rundeMinuten` (volle Vielfache ab 00:00 UTC). Qualifizierend ist ein Kauf in der Runde mit ≥ minUsd Einsatz, der ≥ minDollarMinuten
+ * (Einsatz × Minuten offen) gehalten wurde. Ist das bis Rundenende nicht mehr zu schaffen, bekommt der Bot zwischen Minute
+ * lastCallAbMin und lastCallBisMin einen Last Call: Kauf des besten Kandidaten seiner Sortierung, der die harten Sperren besteht.
+ */
+export interface KryptoPflicht {
+  an: boolean;
+  rundeMinuten: number;
+  minUsd: number;
+  minDollarMinuten: number;
+  lastCallAbMin: number;
+  lastCallBisMin: number;
+}
+export const KRYPTO_PFLICHT_STANDARD: KryptoPflicht = { an: true, rundeMinuten: 60, minUsd: 100, minDollarMinuten: 1000, lastCallAbMin: 25, lastCallBisMin: 45 };
+
+/** E290: Einstellungen einer Gruppe (Turnier: crowd_cap der Grok Arena 3 + LLM-Gesamtdeckel) */
+export interface KryptoGruppenEinstellung {
+  /** Rundenlänge für den Crowd-Cap */
+  rundeMinuten: number;
+  crowd: {
+    an: boolean;
+    /** höchstens so viele Bots der Gruppe kaufen denselben Coin in einer Runde */
+    maxBotsJeCoin: number;
+    /** höchstens so viel US-Dollar offene Kosten je Coin über alle Bots der Gruppe */
+    maxUsdJeCoin: number;
+    /** ein Bot, der seine Pflicht der Runde noch nicht erfüllt hat, darf als Bot Nr. maxBotsJeCoin+1 … maxBots mit höchstens maxUsd rein */
+    ueberlauf: { maxBots: number; maxUsd: number };
+  };
+  /** LLM-Deckel für alle Bots der Gruppe zusammen (US-Dollar je Tag, Wiener Tag) */
+  llmTagUsd: number;
+}
+export const KRYPTO_GRUPPE_STANDARD: KryptoGruppenEinstellung = {
+  rundeMinuten: 60,
+  crowd: { an: true, maxBotsJeCoin: 3, maxUsdJeCoin: 800, ueberlauf: { maxBots: 5, maxUsd: 150 } },
+  llmTagUsd: 5,
+};
+/** E290: Grenzen der LLM-Budgets (das Dorf schneidet hart ab) */
+export const KRYPTO_TURNIER_LLM_BOT_MAX_USD = 1;
+export const KRYPTO_TURNIER_LLM_GRUPPE_MAX_USD = 50;
+
+/** E290: Runden-Bilanz eines Bots mit Pflicht bzw. in einer Gruppe (abgeschlossene Runden, neueste zuerst) */
+export interface KryptoRunden {
+  rundeMinuten: number;
+  /** abgeschlossene Runden seit Beginn des Abschnitts (höchstens die letzten 168) */
+  anzahl: number;
+  imPlus: number;
+  pflichtErfuellt: number;
+  /** Summe bzw. Mittel des Netto-Ergebnisses je Runde (geschlossene Positionen, zum heutigen SOL-Kurs in US-Dollar) */
+  nettoUsd: number;
+  nettoUsdJeRunde: number | null;
+  /** laufende Runde */
+  aktuell: { beginn: number; minute: number; erfuellt: boolean; aufKurs: boolean; dollarMinuten: number; lastCalls: number };
+  letzte: { beginn: number; nettoUsd: number; erfuellt: boolean; trades: number }[];
 }
 
 /** E278: Gruppen von Bots (Turnier: nur Paper, eigene Grenze, zählen nicht in die Flotte) */
@@ -226,6 +298,8 @@ export interface KryptoKennzahlen {
   heuteSol: number;
   /** E234: Ergebnis je Tag (Wien, letzte 7 Tage mit geschlossenen Positionen, neuester zuerst) */
   tage?: { tag: string; gewinnSol: number; trades: number }[];
+  /** E290: Runden (nur Bots mit regeln.pflicht oder in einer Gruppe) */
+  runden?: KryptoRunden;
   /** E235: frisches Spielgeld für RL-Bots nach Pleite – zählt zum Startkapital, nie als Gewinn */
   nachschussSol?: number;
   nachschuesse?: number;
@@ -574,6 +648,8 @@ export interface KryptoBacktest {
     hinweise?: string[];
     /** E252: Lernstand des Lern-Bots nach dem Backtest */
     bandit?: KryptoWerft['bandit'];
+    /** E290: Käufe per Last Call (nur Bots mit regeln.pflicht) */
+    pflichtKaeufe?: number;
   };
 }
 
@@ -801,6 +877,8 @@ export interface KryptoUebersicht {
   agentenBots?: { id: string; von: KryptoBotVon }[];
   /** E276/E277: Markt dex (beobachtete Pools, letzter Fehler) und X-Buzz (Abfragen/Kosten heute, Deckel) */
   dex?: KryptoDexStatus;
+  /** E290: Einstellungen je Gruppe; llm (vom Dorf ergänzt): heute verbraucht je Gruppe und je Bot */
+  gruppen?: Record<string, KryptoGruppenEinstellung & { llmHeuteUsd?: number; llmJeBotUsd?: Record<string, number> }>;
 }
 
 export interface KryptoDexStatus {

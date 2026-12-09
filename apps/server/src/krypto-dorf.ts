@@ -3,7 +3,7 @@
 import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { KRYPTO_KERZEN_TAKTE, kryptoBotVon, type KryptoBotVon, type KryptoTerminal, type KryptoUebersicht } from '@dorf/shared';
+import { KRYPTO_GRUPPEN, KRYPTO_KERZEN_TAKTE, KRYPTO_TURNIER_LLM_BOT_MAX_USD, KRYPTO_TURNIER_LLM_GRUPPE_MAX_USD, kryptoBotVon, type KryptoBotVon, type KryptoTerminal, type KryptoUebersicht } from '@dorf/shared';
 import { agentenBots } from './agenten/werkzeuge-hafen.js';
 import type { SystemAufrufe } from './agenten/system.js';
 import { tagesbeginnLinz } from './aufwachen.js';
@@ -128,13 +128,17 @@ export function hafenRouten(app: FastifyInstance, h: Hafen, a?: { db: DB; uhr: U
   // E238: welche Bots Agenten gehören (dorf_stand hafen_agentenbots) – die App zeigt sie in einem eigenen Abschnitt
   const agentenIds = () => new Set(a ? agentenBots(a.db) : []);
   app.get('/api/krypto', async () => {
-    const [u, usdJeEur] = await Promise.all([h.uebersicht(), h.usdJeEur()]);
+    const [roh, usdJeEur] = await Promise.all([h.uebersicht(), h.usdJeEur()]);
+    const u = a ? mitLlmVerbrauch(roh, a.db, a.uhr) : roh;
     const ids = agentenIds();
     const agenten = (u.bots ?? []).filter((b) => ids.has(b.id)).map((b) => ({ id: b.id, von: kryptoBotVon(b.einstellung) }));
     return { ...u, usdJeEur, agentenBots: agenten };
   });
   app.post('/api/krypto/bots', { bodyLimit: 64 * 1024 }, async (req) => h.anfrage('POST', '/bots', z.object({ einstellung: z.unknown() }).parse(req.body)));
   app.put('/api/krypto/bots/:id', { bodyLimit: 64 * 1024 }, async (req) => h.anfrage('PUT', `/bots/${Id.parse(req.params).id}`, z.object({ einstellung: z.unknown() }).parse(req.body)));
+  // E290: Gruppen-Einstellung (Crowd-Cap, Runde, LLM-Deckel)
+  app.get('/api/krypto/gruppen/:gruppe/einstellung', async (req) => h.anfrage('GET', `/gruppen/${z.object({ gruppe: z.enum(KRYPTO_GRUPPEN) }).parse(req.params).gruppe}/einstellung`));
+  app.put('/api/krypto/gruppen/:gruppe/einstellung', { bodyLimit: 16 * 1024 }, async (req) => h.anfrage('PUT', `/gruppen/${z.object({ gruppe: z.enum(KRYPTO_GRUPPEN) }).parse(req.params).gruppe}/einstellung`, z.object({ einstellung: z.unknown() }).parse(req.body)));
   app.post('/api/krypto/bots/:id/status', async (req) => h.anfrage('POST', `/bots/${Id.parse(req.params).id}/status`, z.object({ status: z.enum(['laeuft', 'pausiert']) }).parse(req.body)));
   app.delete('/api/krypto/bots/:id', async (req) => h.anfrage('DELETE', `/bots/${Id.parse(req.params).id}`));
   app.get('/api/krypto/bots/:id/terminal', async (req) => {
@@ -190,7 +194,32 @@ const Anfrage = z.object({
   prompt: z.string().max(4000),
   daten: z.record(z.string(), z.unknown()),
   art: z.literal('turnier').optional(),
+  // E290: Budget je Bot (≤ 1 $) und Deckel der Gruppe (≤ 50 $) – größere Werte lehnt das Dorf ab, statt sie zu kappen
+  budget: z.object({ jeBotUsd: z.number().min(0).max(KRYPTO_TURNIER_LLM_BOT_MAX_USD), gruppeUsd: z.number().min(0).max(KRYPTO_TURNIER_LLM_GRUPPE_MAX_USD).optional() }).strict().optional(),
 });
+
+/** E290: LLM-Kosten der Turnier-Bots heute (Wiener Tag) – je Bot und gesamt, für Übersicht und Rangliste */
+export function turnierLlmHeute(db: DB, uhr: Uhr): { gesamtUsd: number; jeBot: Record<string, number> } {
+  const zeilen = db
+    .prepare("SELECT c.titel AS titel, COALESCE(SUM(l.kosten_usd), 0) AS s FROM laeufe l JOIN chats c ON c.id = l.chat_id WHERE c.gebaeude = 'Hafen' AND c.titel LIKE 'Hafen-Turnier %' AND l.ausloeser = 'krypto' AND l.erstellt >= ? GROUP BY c.titel")
+    .all(tagesbeginnLinz(uhr.jetzt())) as { titel: string; s: number }[];
+  const jeBot: Record<string, number> = {};
+  // Chat-Titel „Hafen-Turnier <id> · <Monat>“ (system.ts hängt den Monat an)
+  for (const z2 of zeilen) {
+    const id = z2.titel.slice('Hafen-Turnier '.length).split(' ')[0]!;
+    jeBot[id] = (jeBot[id] ?? 0) + z2.s;
+  }
+  return { gesamtUsd: zeilen.reduce((x, z2) => x + z2.s, 0), jeBot };
+}
+
+/** E290: Übersicht um den LLM-Verbrauch der Gruppe turnier ergänzen (das Kryptowerk kennt nur das Budget, das Dorf die Kosten) */
+export function mitLlmVerbrauch(u: KryptoUebersicht, db: DB, uhr: Uhr): KryptoUebersicht {
+  if (!u.gruppen?.turnier) return u;
+  const v = turnierLlmHeute(db, uhr);
+  const ids = new Set(u.bots.filter((b) => b.gruppe === 'turnier').map((b) => b.id));
+  const jeBot = Object.fromEntries(Object.entries(v.jeBot).filter(([id]) => ids.has(id)));
+  return { ...u, gruppen: { ...u.gruppen, turnier: { ...u.gruppen.turnier, llmHeuteUsd: v.gesamtUsd, llmJeBotUsd: jeBot } } };
+}
 
 const ANTWORT_SCHEMA = {
   type: 'object',
@@ -238,9 +267,11 @@ export function kryptoBewertenBauen(o: { db: DB; uhr: Uhr; ki?: SystemAufrufe; t
     const turnier = a.art === 'turnier';
     // Turnier: volle Kennung (bis 50 Bots – 8 Zeichen könnten sich teilen und das Budget je Bot verfälschen)
     const titel = turnier ? `Hafen-Turnier ${a.botId}` : `Hafen-Bot ${a.botId.slice(0, 8)}`;
-    const jeBot = turnier ? KRYPTO_TURNIER_JE_BOT_USD : KRYPTO_LLM_JE_BOT_USD;
+    // E290: Turnier-Bots bringen ihr Budget mit (limits.llmBudgetUsdTag, Deckel der Gruppe); ohne gilt der alte Weg
+    const jeBot = turnier ? (a.budget?.jeBotUsd ?? KRYPTO_TURNIER_JE_BOT_USD) : KRYPTO_LLM_JE_BOT_USD;
     if (kosten(`${titel}%`) >= jeBot) throw new DorfFehler(429, `LLM-Budget für ${a.botName} heute erreicht (${jeBot.toFixed(2)} $)`);
-    const gesamt = o.turnierTagUsd ?? KRYPTO_TURNIER_TAG_USD;
+    // HAFEN_TURNIER_LLM_TAG_USD (Server) bleibt die harte Obergrenze über dem Gruppen-Deckel
+    const gesamt = Math.min(a.budget?.gruppeUsd ?? o.turnierTagUsd ?? KRYPTO_TURNIER_TAG_USD, o.turnierTagUsd ?? KRYPTO_TURNIER_LLM_GRUPPE_MAX_USD);
     if (turnier && kosten('Hafen-Turnier %') >= gesamt) throw new DorfFehler(429, `Tagesdeckel Turnier erreicht (${gesamt.toFixed(2)} $ für alle Turnier-Bots)`);
     const marke = crypto.randomBytes(6).toString('hex');
     return o.ki.json({

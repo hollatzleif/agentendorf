@@ -552,6 +552,8 @@ async function dexBacktestRechnen(
     entscheidungen: { buy: anzahl.buy ?? 0, hold: anzahl.hold ?? 0, block: anzahl.block ?? 0 },
     abdeckung,
     hinweise,
+    // E290: Pflicht-Käufe per Last Call
+    ...(e.regeln.pflicht?.an ? { pflichtKaeufe: (wdb.prepare("SELECT COUNT(*) AS n FROM entscheidungen WHERE bot_id = ? AND aktion = 'buy' AND grund LIKE 'last call%'").get(bot.id) as { n: number }).n } : {}),
   };
   werk.beenden();
   wdb.close();

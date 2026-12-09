@@ -158,3 +158,33 @@ export function preisEinfluss(betragUsd: number, liqUsd: number): number {
 
 /** Turnier-Starter: ab dieser Liquidität gilt ein Pool als „leer“ (Verkauf höchstens zur Hälfte der Liquidität) */
 export const DEX_LEER_USD = 1000;
+
+/**
+ * E290: nur die HARTEN Sperren für den Last Call (Turnier: Rug, Liquidität, Chase, Messer) – plus Datenqualität (Kurs frisch,
+ * Pool handelt). Alter, Trades 1 h, eigene Historie, „zu nah am Hoch“, flaches Momentum und weiche Signale gelten hier nicht.
+ */
+export function dexHarteSperre(e: KryptoEinstellung, s: DexStand, h: DexHistorie, jetzt: number): string | null {
+  const f = e.filter;
+  if (jetzt - s.zeit > 3 * 60_000) return 'Kurs älter als 3 min';
+  if (s.kaeufeM5 + s.verkaeufeM5 === 0) return 'keine Trades in den letzten 5 min';
+  const liq = s.liqUsd;
+  if (f.minLiquiditaetUsd != null && liq < f.minLiquiditaetUsd) return `Liquidität ${usd(liq)} < ${usd(f.minLiquiditaetUsd)}`;
+  if (f.maxLiquiditaetUsd != null && liq >= f.maxLiquiditaetUsd) return `Gebühren-Bremse: Liquidität ${usd(liq)} ≥ ${usd(f.maxLiquiditaetUsd)}`;
+  if (f.maxAenderungH1 != null || f.maxAenderungM5 != null) {
+    if (s.chgH1 == null || s.chgM5 == null) return 'Kursänderung unbekannt';
+    if (f.maxAenderungH1 != null && s.chgH1 >= f.maxAenderungH1) return `Chase: 1 h ${pz(s.chgH1)} ≥ ${pz(f.maxAenderungH1, 0)}`;
+    if (f.maxAenderungM5 != null && s.chgM5 >= f.maxAenderungM5) return `Chase: 5 min ${pz(s.chgM5)} ≥ ${pz(f.maxAenderungM5, 0)}`;
+  }
+  const rug = f.maxLiqZuMcap;
+  if (rug) {
+    if (s.erstellt == null) return 'Rug-Filter: Alter des Pools unbekannt';
+    const alterMin = (jetzt - s.erstellt) / 60_000;
+    if (alterMin < rug.unterStunden * 60) {
+      if (!s.mcap) return `Rug-Filter: junger Pool (${Math.round(alterMin)} min), Marktwert unbekannt`;
+      if (liq / s.mcap >= rug.grenze) return `Rug-Filter: junger Pool (${Math.round(alterMin)} min), Liquidität ${Math.round((100 * liq) / s.mcap)} % vom Marktwert`;
+    }
+  }
+  const r = f.ruecksetzer60m;
+  if (r && h.abHochProzent != null && h.spanneMin >= 2 && h.abHochProzent < -r.maxProzent) return `fallendes Messer: ${pz(h.abHochProzent)} vom 60-min-Hoch`;
+  return null;
+}
