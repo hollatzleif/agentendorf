@@ -219,15 +219,19 @@ test('Reader mit Stift (E272): Pencil schreibt, Finger nicht; ↶/↷, Radierer,
   await expect.poll(() => gesendet.length, { timeout: 15_000 }).toBe(2);
   expect(gesendet[1]).toMatchObject({ basisVersion: 'v1', operationen: [{ art: 'entfernen', seite: 1, id: ops[1]!.id }] });
 
-  // Radierer wischt den verbliebenen Strich weg (Maus wie am Desktop)
-  await reader.getByRole('button', { name: 'Radierer (R)' }).click();
+  // Radierer wischt den verbliebenen Strich weg (Maus wie am Desktop) – gewählt über die Schnellleiste unten
+  const schnell = reader.getByTestId('reader-schnellleiste');
+  await expect(schnell).toBeInViewport();
+  await schnell.getByRole('button', { name: 'Radierer' }).click();
+  await expect(reader.getByRole('button', { name: 'Radierer (R)' })).toHaveAttribute('aria-pressed', 'true');
   await ziehen(page, 'mouse', [100, 70], [110, 110]);
   await expect(striche).toHaveCount(0);
   await expect.poll(() => gesendet.length, { timeout: 15_000 }).toBe(3);
   expect(gesendet[2]!.operationen).toEqual([{ art: 'entfernen', seite: 1, id: ops[0]!.id }]);
 
   // „Finger schreibt“ (nur auf Touch-Geräten sichtbar) lässt auch den Finger schreiben
-  await reader.getByRole('button', { name: 'Stift (P)' }).click();
+  await schnell.getByRole('button', { name: 'Stift' }).click();
+  await expect(schnell.getByRole('button', { name: 'Stift' })).toHaveAttribute('aria-pressed', 'true');
   const finger = reader.getByRole('button', { name: /Finger schreibt/ });
   if (info.project.name === 'handy') {
     await finger.click();
@@ -235,6 +239,45 @@ test('Reader mit Stift (E272): Pencil schreibt, Finger nicht; ↶/↷, Radierer,
     await expect(striche).toHaveCount(1);
     await finger.click();
   } else await expect(finger).toHaveCount(0);
+});
+
+test('Fensterleiste bleibt beim Scrollen sichtbar', async ({ page }, info) => {
+  test.skip(info.project.name === 'handy', 'am Handy gibt es statt der Leiste den Fenster-Knopf im Kopf');
+  await anmelden(page);
+  await page.goto('/einstellungen');
+  const leiste = page.locator('.tab-leiste');
+  await expect(leiste).toBeVisible();
+  // Seite sicher länger als das Fenster machen, dann ganz nach unten
+  await page.evaluate(() => {
+    const d = document.createElement('div');
+    d.style.height = '3000px';
+    document.querySelector('main')!.append(d);
+    window.scrollTo(0, document.documentElement.scrollHeight);
+  });
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
+  await expect(leiste).toBeInViewport();
+  await expect(page.locator('.tab-reiter.aktiv')).toBeInViewport();
+});
+
+test('Fensterleiste bleibt beim Scrollen sichtbar – Apple', async ({ page }, info) => {
+  test.skip(info.project.name === 'handy', 'am Handy gibt es statt der Leiste den Fenster-Knopf im Kopf');
+  await anmelden(page);
+  await appleAn(page);
+  await page.goto('/einstellungen');
+  const leiste = page.locator('.tab-leiste');
+  await expect(leiste).toBeVisible();
+  await page.evaluate(() => {
+    const d = document.createElement('div');
+    d.style.height = '3000px';
+    document.querySelector('main')!.append(d);
+    window.scrollTo(0, document.documentElement.scrollHeight);
+  });
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
+  await expect(leiste).toBeInViewport();
+  // liegt unter der Glas-Kopfleiste, nicht dahinter
+  const kopf = (await page.locator('.a-kopfleiste').boundingBox())!;
+  const l = (await leiste.boundingBox())!;
+  expect(l.y).toBeGreaterThanOrEqual(kopf.y + kopf.height - 2);
 });
 
 test('Reader: Markdown mit Auswahl-Leiste; Bibliothekar-Anfrage geht los', async ({ page }, info) => {

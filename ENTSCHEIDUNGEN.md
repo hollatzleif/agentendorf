@@ -3424,3 +3424,8 @@ Leif wollte, dass sich die 40 Turnier-Bots (Gruppe turnier, art turnier, Markt d
 - **Rangliste wie im Turnier:** Netto je Runde (in der Runde eröffnete, geschlossene Positionen zum heutigen SOL-Kurs), Runden im Plus, Pflicht erfüllt x/y, dazu die laufende Runde (`kennzahlen.runden`, höchstens 168 Runden). Sortiert wird nach Netto je Runde.
 - **Backtest:** Pflicht und Glocke laufen über dieselbe Uhr; das Ergebnis zählt die Pflicht-Käufe (`pflichtKaeufe`).
 - Alle neuen Felder sind optional und streng geprüft. Ohne sie verhält sich ein Bot wie bisher. **Die Bots der Gruppe turnier** bekommen die Turnier-Regeln einmal beim Start des neuen Kryptowerks (Pflicht-Standard, mindestHaltenBisPflicht, trailAbProzent 10, glockeZurRunde, jungeCoins; Merker `e290_turnier_regeln` in `stand`), neue Gruppen-Bots beim Anlegen. Ergänzt wird nur, was fehlt – alle bisherigen Felder der 40 Bots bleiben, und wer eine Regel danach abschaltet, behält das. Das LLM-Budget je Bot bleibt bei 0,10 $, bis Leif oder ein Agent es erhöht.
+
+## E291 – Schnellleiste im Reader + Fensterleiste klebt oben (09.12.)
+
+- **Reader:** Unten in der Mitte schwebt bei PDFs eine kleine Leiste mit Text auswählen · Stift · Radierer (der Stift zeigt seine Farbe als Punkt). Sie setzt dasselbe Werkzeug wie die Leiste oben, so dass man mit dem Pencil ohne Griff nach oben zwischen Schreiben und Radieren wechselt. Die Fläche hat unten mehr Polster, damit nichts unter der Leiste verschwindet.
+- **Fenster (Tabs):** Kopf und Fensterleiste kleben jetzt zusammen oben (`.kopf-stapel`, im Apple-Look klebt die Leiste unter der Glas-Kopfleiste). Vorher scrollte die Fensterleiste mit der Seite weg, und man sah nicht mehr, dass weitere Fenster offen sind. Die klebende Seitenleiste rückt dafür etwas tiefer.

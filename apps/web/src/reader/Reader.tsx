@@ -232,7 +232,25 @@ export function ReaderSeite() {
           beiSeite={beiSeite}
           geaendert={() => void qc.invalidateQueries({ queryKey: ['reader-info', pfad] })}
         />
-      ) : d.art === 'docx' ? (
+      ) : null}
+      {d.art === 'pdf' && (
+        /* schwebende Leiste unten: schnell zwischen Text, Stift und Radierer wechseln */
+        <div className="reader-schnellleiste" role="toolbar" aria-label="Schnell wechseln" data-testid="reader-schnellleiste">
+          {(
+            [
+              ['auswahl', '𝐈', 'textcursor', 'Text auswählen'],
+              ['stift', '✒️', 'feder', 'Stift'],
+              ['radierer', '🧽', 'radierer', 'Radierer'],
+            ] as const
+          ).map(([w, s, sym, t]) => (
+            <button key={w} type="button" className={`reader-schnell${werkzeug === w ? ' aktiv' : ''}`} aria-pressed={werkzeug === w} title={t} aria-label={t} onClick={() => setWerkzeug(w)}>
+              {apple ? <Symbol name={sym} /> : s}
+              {w === 'stift' && <i className="reader-schnell-farbe" style={{ background: stiftFarbe }} />}
+            </button>
+          ))}
+        </div>
+      )}
+      {d.art === 'pdf' ? null : d.art === 'docx' ? (
         <WordReader info={d} meldung={setMeldung} ablegen={ablegenText} />
       ) : d.art === 'text' ? (
         <MitAuswahl pfad={pfad} ablegen={ablegenText}>

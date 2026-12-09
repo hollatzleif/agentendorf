@@ -165,6 +165,8 @@ function Rahmen() {
 
   return (
     <div className="rahmen">
+      {/* Kopf + Fensterleiste kleben zusammen oben – sonst sah man die Fenster nach dem Scrollen nicht mehr */}
+      <div className="kopf-stapel">
       <header className="kopf">
         <a href="/" onClick={linkKlick} className="marke">
           <img src="/favicon.svg" alt="" width={28} height={28} /> Agentendorf
@@ -201,6 +203,7 @@ function Rahmen() {
         </div>
       </header>
       <TabLeiste />
+      </div>
       <OfflineSchlange />
       <main>{seiten}</main>
     </div>

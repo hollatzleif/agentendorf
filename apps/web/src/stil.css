@@ -143,7 +143,7 @@ main { max-width: var(--breite); margin: 0 auto; padding: 1rem; padding-bottom: 
 /* Bibliothek */
 .bibliothek { display: grid; grid-template-columns: 300px 1fr; gap: 1rem; align-items: start; }
 .bibliothek.ziehen .inhalt { outline: 3px dashed var(--gruen); outline-offset: 4px; border-radius: var(--radius); }
-.seitenleiste { position: sticky; top: 4.4rem; max-height: calc(100vh - 5.6rem); overflow: auto; background: var(--karte); border: 3px solid var(--navy); border-radius: var(--radius); padding: 0.7rem; box-shadow: var(--schatten); }
+.seitenleiste { position: sticky; top: 6.8rem; max-height: calc(100vh - 8rem); overflow: auto; background: var(--karte); border: 3px solid var(--navy); border-radius: var(--radius); padding: 0.7rem; box-shadow: var(--schatten); }
 .werkzeuge { display: flex; gap: 0.4rem; flex-wrap: wrap; align-items: center; margin: 0.5rem 0; }
 .baum, .baum ul { list-style: none; margin: 0; padding: 0; }
 .baum-zeile {
@@ -2178,7 +2178,9 @@ details.karte > summary { cursor: pointer; }
 .ba-rest-liste li[data-testid='rest-aussen'] { border-top: 1px dashed var(--rand, #ccd); padding-top: 0.35rem; }
 
 /* E257: Fenster (Tabs) – schlanke Leiste unter der Kopfleiste; am Handy Knopf mit Anzahl + Übersicht */
-.tab-leiste { display: flex; align-items: flex-end; gap: 2px; padding: 0.35rem 0.75rem 0; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--rand); background: color-mix(in srgb, var(--karte) 70%, transparent); }
+.kopf-stapel { position: sticky; top: 0; z-index: 10; }
+.kopf-stapel > .kopf { position: static; }
+.tab-leiste { display: flex; align-items: flex-end; gap: 2px; padding: 0.35rem 0.75rem 0; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--rand); background: color-mix(in srgb, var(--karte) 70%, var(--grund)); }
 .tab-leiste::-webkit-scrollbar { display: none; }
 .tab-reiter { display: flex; align-items: center; gap: 0.35rem; min-width: 7rem; max-width: 14rem; flex: 0 1 12rem; padding: 0.32rem 0.35rem 0.32rem 0.6rem; border: 1px solid transparent; border-bottom: none; border-radius: 9px 9px 0 0; font-size: 0.82rem; font-weight: 700; color: color-mix(in srgb, var(--text) 70%, transparent); cursor: pointer; user-select: none; }
 .tab-reiter:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
