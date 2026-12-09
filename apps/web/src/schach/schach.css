@@ -77,3 +77,35 @@ button.karte.schach-endspiel > * { white-space: normal; text-align: left; max-wi
 .schach-zug:hover, .schach-zug:active { background: var(--gruen-hell); box-shadow: none; transform: none; }
 .schach-momente .linkknopf, .schach-momente .linkknopf:hover, .schach-momente .linkknopf:active { box-shadow: none; transform: none; min-height: 0; }
 .schach-momente .linkknopf:hover { background: var(--gruen-hell); }
+
+/* E288 Spielbericht – Klassen beider Seiten */
+.schach-klasse { display: inline-flex; align-items: center; justify-content: center; min-width: 1.6em; padding: 0 .35em; border-radius: 999px; color: #fff; font-weight: 800; font-size: .85em; line-height: 1.5; margin-right: .35em; }
+.klasse-brillant { --kf: #1baaa6; } .klasse-stark { --kf: #5c8bb0; } .klasse-bester, .klasse-exzellent { --kf: #81b64c; }
+.klasse-gut { --kf: #95b776; } .klasse-buch { --kf: #a88865; } .klasse-ungenau { --kf: #e6a817; }
+.klasse-verpasst { --kf: #dd6b4a; } .klasse-fehler { --kf: #e58f2a; } .klasse-patzer { --kf: #ca3431; }
+.schach-klasse[class*='klasse-'] { background: var(--kf); }
+.schach-zugzeile .schach-zug[class*='klasse-'] { box-shadow: inset 3px 0 0 var(--kf); }
+.schach-bericht-kopf { display: grid; gap: .4rem; }
+.schach-bericht-tabelle tr.genauigkeit strong { font-size: 1.35em; white-space: nowrap; }
+.schach-bericht-tabelle td, .schach-bericht-tabelle th { padding-left: .4rem; padding-right: .4rem; }
+.schach-bericht-tabelle th:first-child { white-space: nowrap; }
+.schach-bericht-tabelle { width: 100%; font-size: .9em; }
+.schach-bericht-tabelle td.zahl, .schach-bericht-tabelle thead th:not(:first-child) { text-align: center; width: 5.5em; white-space: nowrap; }
+.schach-bericht-tabelle thead th:not(:first-child) { overflow: hidden; text-overflow: ellipsis; max-width: 6em; }
+.schach-bericht-tabelle .phase { white-space: nowrap; }
+.schach-bericht-lauf { display: grid; gap: .3rem; }
+.schach-bericht-lauf progress { width: 100%; }
+.schach-bericht-nav { flex-wrap: wrap; }
+.schach-variante { font-family: var(--schrift-mono, ui-monospace, monospace); font-size: .9em; background: color-mix(in srgb, var(--text) 6%, transparent); padding: .3rem .5rem; border-radius: 6px; }
+.schach-urteil[class*='klasse-'] { border-left-color: var(--kf); }
+html[data-design='apple'] .schach-klasse { font-weight: 700; }
+html[data-design='apple'] .schach-variante { background: var(--a-fuellung, color-mix(in srgb, currentColor 8%, transparent)); border-radius: 8px; }
+
+.schach-bericht .schach-zugliste { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+.schach-bericht .schach-zugzeile { grid-template-columns: 2.2rem minmax(0, 1fr) minmax(0, 1fr); gap: .2rem; }
+.schach-bericht .schach-zug { display: inline-flex; align-items: center; gap: .25rem; white-space: nowrap; overflow: hidden; }
+.schach-bericht .schach-zug .schach-klasse { margin: 0; font-size: .75em; }
+/* am Handy blendet stil.css die 3. Spalte jeder .tabelle aus – im Bericht ist sie der Gegner */
+.tabelle.schach-bericht-tabelle td:nth-child(3), .tabelle.schach-bericht-tabelle th:nth-child(3) { display: table-cell; }
+html[data-design='apple'] .schach-zug { color: var(--a-text); background: none; }
+html[data-design='apple'] .schach-zug.aktiv, html[data-design='apple'] .schach-zug:hover { background: color-mix(in srgb, var(--a-blau) 14%, transparent); color: var(--a-text); }

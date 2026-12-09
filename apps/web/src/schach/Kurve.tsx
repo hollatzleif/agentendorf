@@ -1,11 +1,22 @@
 import { useState } from 'react';
-import { EINSTUFUNG_TEXT, EINSTUFUNG_ZEICHEN, sanDeutsch, type SchachGespeicherterZug, type ZugEinstufung } from '@dorf/shared/schach';
+import { EINSTUFUNG_TEXT, EINSTUFUNG_ZEICHEN, KLASSE_TEXT, KLASSE_ZEICHEN, sanDeutsch, type BerichtKlasse, type SchachGespeicherterZug, type ZugEinstufung } from '@dorf/shared/schach';
 
 /**
  * E279 – Verlauf der Gewinnchance aus Leifs Sicht (0–100 %). Eine Linie, 50 % als Mittellinie, Fehler/Patzer/Ungenauigkeiten
  * als Punkte mit Zeichen (Farbe nie allein). Hover/Tippen zeigt den Zug, Klick springt zur Stellung.
  */
 const FARBE: Partial<Record<ZugEinstufung, string>> = { ungenau: '#fab219', fehler: '#ec835a', patzer: '#d03b3b' };
+/** E288: mit Spielbericht – auch Brillant/Stark/Verpasst, Züge des Gegners als Ring */
+const KLASSE_FARBE: Partial<Record<BerichtKlasse, string>> = { brillant: '#1baaa6', stark: '#5c8bb0', ungenau: '#e6a817', verpasst: '#dd6b4a', fehler: '#e58f2a', patzer: '#ca3431' };
+function markierung(z: SchachGespeicherterZug): { farbe: string; zeichen: string; text: string } | null {
+  if (z.bericht) {
+    const f = KLASSE_FARBE[z.bericht.klasse];
+    return f ? { farbe: f, zeichen: KLASSE_ZEICHEN[z.bericht.klasse], text: KLASSE_TEXT[z.bericht.klasse] } : null;
+  }
+  const e = z.urteil?.einstufung;
+  const f = e ? FARBE[e] : undefined;
+  return f ? { farbe: f, zeichen: EINSTUFUNG_ZEICHEN[e!], text: EINSTUFUNG_TEXT[e!] } : null;
+}
 const B = 600;
 const H = 160;
 const R = { l: 46, r: 8, o: 10, u: 18 };
@@ -40,13 +51,14 @@ export function Kurve({ zuege, farbe, aktiv, onWahl }: { zuege: SchachGespeicher
         <path d={pfad} className="linie" />
         {h && <line x1={x(h.i)} x2={x(h.i)} y1={R.o} y2={H - R.u} className="fadenkreuz" />}
         {punkte.map((q) => {
-          const e = q.z.urteil?.einstufung;
-          const f = e ? FARBE[e] : undefined;
-          return f ? (
-            <g key={q.i}>
-              <circle cx={x(q.i)} cy={y(q.p)} r={5} fill={f} className="punkt" />
+          const m = markierung(q.z);
+          // Züge des Gegners (Leifs Farbe zieht bei geradem/ungeradem Index – aus der Stellung vor dem Zug)
+          const gegnerZug = q.z.fenVorher.split(' ')[1] !== farbe;
+          return m ? (
+            <g key={q.i} className={gegnerZug ? 'gegner' : ''}>
+              <circle cx={x(q.i)} cy={y(q.p)} r={5} fill={gegnerZug ? 'var(--flaeche, #fff)' : m.farbe} stroke={m.farbe} strokeWidth={gegnerZug ? 2.5 : 0} className="punkt" />
               <text x={x(q.i)} y={y(q.p) - 9} textAnchor="middle" className="zeichen">
-                {EINSTUFUNG_ZEICHEN[e!]}
+                {m.zeichen}
               </text>
             </g>
           ) : null;
@@ -69,7 +81,7 @@ export function Kurve({ zuege, farbe, aktiv, onWahl }: { zuege: SchachGespeicher
         {h ? (
           <>
             Zug {Math.floor(h.i / 2) + 1}: <strong>{sanDeutsch(h.z.san)}</strong> · {Math.round(h.p)} %
-            {h.z.urteil && <> · {EINSTUFUNG_TEXT[h.z.urteil.einstufung]}</>}
+            {markierung(h.z) ? <> · {markierung(h.z)!.text}</> : h.z.bericht ? <> · {KLASSE_TEXT[h.z.bericht.klasse]}</> : h.z.urteil && <> · {EINSTUFUNG_TEXT[h.z.urteil.einstufung]}</>}
           </>
         ) : (
           'Fahr über die Kurve oder tipp einen Punkt an.'

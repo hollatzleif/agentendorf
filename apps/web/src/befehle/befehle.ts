@@ -1,7 +1,7 @@
 // E261: Befehls-Register – alles, was sich per Taste/Maustaste auslösen lässt. Feste Befehle stehen hier; dazu kommen
 // erzeugte (Seiten, Gebäude × Reiter, Aktionen), deren ID schon sagt, was zu tun ist („seite:/heute“,
 // „gebaeude:Uni:noten“, „aktion:Uni/lernen“) – der Wächter braucht für sie also keine Liste.
-// Befehle eines Bereichs (reader, chat, atelier) gehen als Ereignis „dorf:befehl“ an die Seite, die gerade offen ist.
+// Befehle eines Bereichs (reader, chat, atelier, schach) gehen als Ereignis „dorf:befehl“ an die Seite, die gerade offen ist.
 import { useQuery } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
 import type { AktionInfo, Tastenbelegung as Belegung, Gebaeude } from '@dorf/shared';
@@ -12,7 +12,7 @@ import { schnellDunkelUmschalten } from '../aussehen';
 import { SEITEN } from './seiten';
 import { ablegen } from '../ablage/Ablage';
 
-export type Bereich = 'global' | 'reader' | 'chat' | 'atelier';
+export type Bereich = 'global' | 'reader' | 'chat' | 'atelier' | 'schach';
 export interface Befehl {
   id: string;
   titel: string;
@@ -112,6 +112,14 @@ export const FESTE: Fest[] = [
     ['stoppuhr.runde', 'Stoppuhr: Runde', undefined, () => kirchturm({ befehl: 'stoppuhr', aktion: 'runde' }, '⏱️ Runde')],
     ['stoppuhr.null', 'Stoppuhr zurücksetzen', undefined, () => kirchturm({ befehl: 'stoppuhr', aktion: 'zuruecksetzen' }, '⏱️ zurückgesetzt')],
     ['klingel.aus', 'Alles Klingeln aus', undefined, () => kirchturm({ befehl: 'alle_aus' }, '🔕 Ruhe')],
+  ]),
+  // E288: Spielbericht im Schachhaus durchgehen
+  ...g('Schachhaus', 'schach', [
+    ['schach.zurueck', 'Bericht: voriger Zug', ['PfeilLinks'], undefined],
+    ['schach.vor', 'Bericht: nächster Zug', ['PfeilRechts'], undefined],
+    ['schach.anfang', 'Bericht: zum Anfang', ['Pos1'], undefined],
+    ['schach.ende', 'Bericht: zum Ende', ['Ende'], undefined],
+    ['schach.fehler', 'Bericht: nächster eigener Fehler', ['F'], undefined],
   ]),
   ...g('Reader', 'reader', [
     ['reader.vollbild', 'Vollbild an/aus', ['F'], undefined],

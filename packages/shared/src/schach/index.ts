@@ -5,3 +5,4 @@ export * from './erklaeren.js';
 export * from './uci.js';
 export * from './pgn.js';
 export * from './typen.js';
+export * from './bericht.js';

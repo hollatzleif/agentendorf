@@ -114,15 +114,15 @@ test('Lichess-Rätsel: laden, Gegnerzug kommt von selbst, lösen, Rätsel-Elo st
 });
 
 /** E282: gespeicherte Partie vorlegen (einmal, vor dem ersten Laden) */
-async function partieVorlegen(page: Page, startFen: string) {
-  await page.addInitScript((fen) => {
+async function partieVorlegen(page: Page, startFen: string, id = 'e2e-matt') {
+  await page.addInitScript(([fen, id]) => {
     if (sessionStorage.getItem('vorgelegt')) return;
     sessionStorage.setItem('vorgelegt', '1');
     localStorage.setItem(
       'schach-partie',
-      JSON.stringify({ id: 'e2e-matt', farbe: 'w', gegnerArt: 'stockfish', gegnerName: 'Stockfish', elo: 1200, maiaElo: 1100, startFen: fen, modus: 'endspiel', zuege: [], ergebnis: '*' }),
+      JSON.stringify({ id, farbe: 'w', gegnerArt: 'stockfish', gegnerName: 'Stockfish', elo: 1200, maiaElo: 1100, startFen: fen, modus: 'endspiel', zuege: [], ergebnis: '*' }),
     );
-  }, startFen);
+  }, [startFen, id] as const);
 }
 
 test.describe('E282: wie auf dem Server', () => {
@@ -183,6 +183,63 @@ test('Matt beendet die Partie auch, wenn die Engine ausfällt; „Nochmal versuc
   await expect(page.getByTestId('schach-ende')).toContainText('Matt');
   // E283: Matt-Fanfare statt zusätzlichem Ende-Ton
   expect(await page.evaluate(() => (globalThis as unknown as { __schachKlang?: string[] }).__schachKlang)).toEqual(['matt']);
+});
+
+test('E288 Spielbericht: beide Seiten bewertet, Tasten, Nochmal versuchen, gespeichert, im Reiter Partien wieder da', async ({ page }) => {
+  test.setTimeout(180_000);
+  // Weiß hat Matt in 1 (Dg8#) – Leif schlägt stattdessen b7 (Dame weg, Kxb7 ist Schwarz' einziger Zug)
+  await partieVorlegen(page, 'k7/pp6/8/8/8/1Q6/8/4K3 w - - 0 1', 'e2e-bericht');
+  await anmelden(page);
+  await page.goto('/schach');
+  const brett = page.getByTestId('schach-brett');
+  await expect(brett).toHaveAttribute('data-fen', /^k7\/pp6/);
+  await ziehen(page, 'b3', 'b7');
+  // Lernmodus fragt nach dem Patzer – weiterspielen; Schwarz schlägt die Dame
+  const lern = page.getByTestId('schach-lernmodus');
+  await expect(lern.or(brett.and(page.locator('[data-fen^="8/pk6"]')))).toBeVisible({ timeout: 30_000 });
+  if (await lern.isVisible()) await lern.getByRole('button', { name: 'Weiterspielen' }).click();
+  await expect(brett).toHaveAttribute('data-fen', /^8\/pk6\//, { timeout: 30_000 });
+  await page.getByRole('button', { name: /Aufgeben/ }).click();
+
+  // Bericht startet von selbst und füllt sich
+  const ende = page.getByTestId('schach-ende');
+  await expect(ende).toContainText('aufgegeben');
+  await expect(page.getByTestId('schach-bericht-kopf')).toBeVisible({ timeout: 90_000 });
+  await expect(ende).toContainText(/Gespeichert: Schachhaus\/partien\/.+\.pgn/, { timeout: 15_000 });
+  await expect(page.getByTestId('schach-zugliste').locator('.schach-zug.klasse-patzer')).toHaveCount(1);
+  await expect(page.getByTestId('schach-zugliste').locator('.klasse-bester, .klasse-stark')).not.toHaveCount(0);
+
+  // Tasten über das Befehlsregister: Pos1, → = Leifs Zug
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowRight');
+  const karte = page.getByTestId('schach-bericht-zug');
+  await expect(karte).toContainText('Patzer');
+  await expect(page.getByTestId('schach-bericht-text')).toContainText(/Dg8/);
+  await page.getByTestId('schach-variante-zeigen').click();
+  await expect(page.getByTestId('schach-variante')).toContainText('Dg8');
+  await page.getByRole('button', { name: 'Zurück zur Partie' }).click();
+
+  // Nochmal versuchen: Brett springt auf die Stellung davor, der Mattzug ist richtig
+  await page.getByTestId('schach-bericht-nochmal').click();
+  await expect(brett).toHaveAttribute('data-fen', /^k7\/pp6\/8\/8\/8\/1Q6/);
+  await ziehen(page, 'b3', 'g8');
+  await expect(page.getByTestId('schach-versuch')).toContainText(/richtig/, { timeout: 30_000 });
+
+  // gespeichert: der Reiter Partien zeigt denselben Bericht ohne neue Analyse
+  await page.goto('/schach?ansicht=partien&partie=e2e-bericht');
+  const rb = page.getByTestId('schach-rueckblick');
+  await expect(rb.getByTestId('schach-bericht-kopf')).toBeVisible();
+  await expect(rb.getByTestId('schach-bericht-starten')).toHaveCount(0);
+  await expect(rb.locator('.schach-zugliste .schach-zug.klasse-patzer')).toHaveCount(1);
+
+  // Apple-Design: derselbe Bericht, Abzeichen und Tabelle sichtbar
+  await appleAn(page);
+  await page.goto('/schach?ansicht=partien&partie=e2e-bericht');
+  await expect(page.locator('html')).toHaveAttribute('data-design', 'apple');
+  await expect(page.getByTestId('schach-rueckblick').getByTestId('schach-bericht-kopf')).toBeVisible();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByTestId('schach-bericht-zug')).toContainText('Patzer');
 });
 
 test('Töne lassen sich je Gerät ausschalten', async ({ page }) => {

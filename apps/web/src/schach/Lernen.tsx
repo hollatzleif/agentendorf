@@ -16,7 +16,7 @@ import {
 } from '@dorf/shared/schach';
 import { api } from '../api';
 import { Brett } from './Brett';
-import { Kurve } from './Kurve';
+import { BerichtAnsicht } from './Bericht';
 import { ergebnisText, type SpielStart } from './Spiel';
 
 // ---- Fehlerkatalog (E280) -------------------------------------------------------------------------------
@@ -251,56 +251,38 @@ export function PartienAnsicht() {
 }
 
 function PartieRueckblick({ id, onSchliessen, onLoeschen }: { id: string; onSchliessen: () => void; onLoeschen: () => void }) {
+  const qc = useQueryClient();
   const p = useQuery({ queryKey: ['schach', 'partie', id], queryFn: () => api<SchachPartieSpeichern>(`/api/schach/partien/${encodeURIComponent(id)}`) });
-  const [i, setI] = useState(0);
+  // E288: fertiger Bericht → Partie mit Bericht zurückschreiben (PGN bekommt Klassen und Kommentare)
+  const speichern = useMutation({
+    mutationFn: (neu: SchachPartieSpeichern) => api(`/api/schach/partien/${encodeURIComponent(id)}`, { methode: 'PUT', body: neu }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['schach'] }),
+  });
   const d = p.data;
   if (!d) return <p className="leise">Lade …</p>;
-  const n = d.zuege.length;
-  const bis = Math.min(i, n);
-  const fen = bis > 0 ? (() => {
-    const z = d.zuege[bis - 1]!;
-    const c = new Chess(z.fenVorher);
-    c.move({ from: z.uci.slice(0, 2), to: z.uci.slice(2, 4), ...(z.uci[4] ? { promotion: z.uci[4] } : {}) });
-    return c.fen();
-  })() : (d.startFen ?? new Chess().fen());
-  const z = bis > 0 ? d.zuege[bis - 1] : null;
   return (
-    <div className="schach-spiel karte">
-      <div className="schach-brett-spalte">
-        <Brett
-          fen={fen}
-          ausSicht={d.farbe}
-          ziehbar={null}
-          letzterZug={z ? [z.uci.slice(0, 2), z.uci.slice(2, 4)] : null}
-          pfeile={z?.urteil?.besterUci && z.urteil.einstufung !== 'bester' ? [{ orig: z.urteil.besterUci.slice(0, 2) as Key, dest: z.urteil.besterUci.slice(2, 4) as Key, brush: 'green' }] : []}
-        />
-      </div>
-      <div className="schach-seite">
-        <p>
-          <strong>{d.gegner}</strong> · {ergebnisText(d)} {d.grund && <span className="leise">({d.grund})</span>}
-        </p>
-        <Kurve zuege={d.zuege} farbe={d.farbe} aktiv={bis > 0 ? bis - 1 : null} onWahl={setI} />
-        <p className="knopfreihe">
-          <button type="button" className="knopf klein" onClick={() => setI(Math.max(0, bis - 1))}>
-            ◀
-          </button>
-          <span className="leise">
-            Zug {bis}/{n}
-          </span>
-          <button type="button" className="knopf klein" onClick={() => setI(Math.min(n, bis + 1))}>
-            ▶
-          </button>
-        </p>
-        {z?.urteil && <p>{z.urteil.text}</p>}
-        <p className="knopfreihe">
-          <button type="button" className="knopf" onClick={onSchliessen}>
-            Schließen
-          </button>
-          <button type="button" className="knopf" onClick={onLoeschen}>
-            Löschen
-          </button>
-        </p>
-      </div>
+    <div className="karte" data-testid="schach-rueckblick">
+      <BerichtAnsicht
+        key={d.id}
+        partie={{ id: d.id, farbe: d.farbe, ...(d.startFen ? { startFen: d.startFen } : {}), zuege: d.zuege, gegner: d.gegner, ...(d.bericht ? { bericht: d.bericht } : {}) }}
+        auto={false}
+        speichern={(zuege, bericht) => speichern.mutate({ ...d, zuege, bericht })}
+        kopf={
+          <p>
+            <strong>{d.gegner}</strong> · {ergebnisText(d)} {d.grund && <span className="leise">({d.grund})</span>}
+          </p>
+        }
+        knoepfe={
+          <p className="knopfreihe">
+            <button type="button" className="knopf" onClick={onSchliessen}>
+              Schließen
+            </button>
+            <button type="button" className="knopf" onClick={onLoeschen}>
+              Löschen
+            </button>
+          </p>
+        }
+      />
     </div>
   );
 }

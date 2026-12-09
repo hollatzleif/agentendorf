@@ -98,9 +98,9 @@ apps/server     Node + Fastify + SQLite (better-sqlite3). Einstieg: src/start.ts
   src/schach/     E279–E281 Schachhaus: dienst.ts (Partien → PGN in Schachhaus/partien/ + Kennzahlen, Fehlerkatalog, Rätsel: eigene
                   `eigen_<n>` + Lichess-Import (zstd-Strom, CC0, ≤ 400 000), SM-2 in schach_stand, Rätsel-Elo, Masters-Explorer/Tablebase mit
                   schach_cache, Maia über den Rechenraum), engine.ts (Stockfish-Kindprozess ≤ Tiefe 20/5 s), repertoire.ts, routen.ts (/api/schach/*);
-                  Fakten (Urteil, Motiv, Tipps, Drohungen, Genauigkeit, PGN, UCI-Klient) in packages/shared/src/schach/ – das Modell erfindet
+                  Fakten (Urteil, Motiv, Tipps, Drohungen, Genauigkeit, PGN, UCI-Klient, E288 Spielbericht bericht.ts) in packages/shared/src/schach/ – das Modell erfindet
                   keine Züge; Werkzeuge schach_* (agenten/werkzeuge-schach.ts, leine-schach.ts) nur mit werkzeuge: [schach] + Bürgermeister;
-                  App apps/web/src/schach/ (/schach, lazy: Stockfish-WASM im Worker, chessground – Maße bei pointerdown neu messen);
+                  App apps/web/src/schach/ (/schach, Bericht.tsx = Spielbericht nach Spielende und im Reiter Partien, lazy: Stockfish-WASM im Worker, chessground – Maße bei pointerdown neu messen);
                   Rechenraum /schach/maia (runner.py: lc0 + Maia 1100–1900, Zug nach Policy gezogen, ≤ 2 Prozesse)
   src/ablage.ts   E258 Zwischenablage: dorf_stand 'zwischenablage' (≤ 50, Live), Datei/Ordner/Chat (gespiegelt)/Text; pfadePruefen –
                   Anhängen bleibt ein Vault-Pfad (JSON anhaenge an Chat-Nachricht, Aktion starten, Schreibtisch)
@@ -381,6 +381,7 @@ Lokal: `COOKIE_SICHER=false` setzen, wenn ohne HTTPS getestet wird (Dev-Server �
 - [x] E213 (22.11.): Handschrift kann Mathe – Formeln ($…$ oder schlicht), Rechenwege am „=“ ausgerichtet, Brüche/Wurzeln/∑∫, Markdown-Tabellen mit Handgitter (handformel.py + Hershey); „=“ wird nicht mehr zu „-“
 - [x] E214 (22.11.): Handschrift realistischer – gerade Linien wie GoodNotes (Tabellen, Bruchstriche), ruhigere Formeln, gleichmäßiger Stift, Logik-Zeichen (∧ ∨ ¬ ↔ ⊢ ⊨ ⊤ ⊥ □), Wahrheitstafeln mittig
 - [x] E215 (22.11.): Handschrift `stil: einheitlich` (Standard) – EINE Hand für Text, Formeln und Tabellen (Schreiber-Profil je Dokument, jedes Zeichen einmalig verformt, Wortgrundlinien, Unterschneiden); `stil: ki` = KI-Modell für freien Fließtext
+- [x] E288 (09.12.): Spielbericht nach jeder Partie – jeder Zug beider Seiten mit Klasse (Brillant … Patzer, Buchzug, Verpasst) und geprüfter Erklärung, Genauigkeit beidseitig und je Phase, Variante zeigen, Nochmal versuchen, Tasten ← →; im PGN als NAG/Kommentar/[%eval]; auch für alte Partien (Reiter Partien); keine Elo-Schätzung
 - [x] E287 (08.12.): Gegner in ihrer Stärke – Maia würfelt nur unter fast gleich naheliegenden Zügen (keine zufälligen 3-%-Patzer), Stockfish ab 1320 mit geeichtem `UCI_Elo` (`AnalyseAuftrag.staerke`, nur für den Gegnerzug), Schieber bis 2800 – Rechenraum-Image kommt mit dem Deploy
 - [x] E286 (08.12.): Schach-Erklärungen nachprüfbar – Schach wird erwähnt (mit Abwehrzügen), Motive nur, wenn die Engine-Variante Material gewinnt/kostet, `satzPruefen`, tiefer rechnen, „Erklär's mir“ mit allen Fakten, Maia-Satz (`/api/schach/maia/anteil`); Western: Türen/Fenster vor der Scheinfassade (`zf`)
 - [x] E285 (08.12.): Alte Chats bekommen neue Werkzeuge – Bürgermeister seine aktuelle Liste, Hafen/Schach die ganze Gruppe (`werkzeugeNachziehen`); der Bürgermeister-Chat kannte hafen_bots_anlegen sonst nie

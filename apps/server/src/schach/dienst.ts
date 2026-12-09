@@ -4,6 +4,10 @@ import zlib from 'node:zlib';
 import { Chess } from 'chess.js';
 import { z } from 'zod';
 import {
+  BERICHT_KLASSEN,
+  KLASSE_NAG,
+  KLASSE_TEXT,
+  type BerichtKlasse,
   MAIA_STUFEN,
   MOTIV_THEMEN,
   MOTIV_TEXT,
@@ -62,6 +66,7 @@ const EinstellungenZod = z
     lernmodus: z.boolean(),
     urteilSofort: z.boolean(),
     leiste: z.boolean(),
+    berichtAuto: z.boolean(),
   })
   .strict();
 
@@ -73,6 +78,38 @@ const ZugUrteilZod = z
     besterSan: z.string().max(12).nullable(),
     besterUci: z.string().regex(/^[a-h][1-8][a-h][1-8][qrbn]?$/).nullable(),
     text: z.string().max(600),
+  })
+  .strict();
+
+const Uci = z.string().regex(/^[a-h][1-8][a-h][1-8][qrbn]?$/);
+const WertZod = z.union([z.object({ cp: z.number().min(-100_000).max(100_000) }).strict(), z.object({ matt: z.number().int().min(-500).max(500) }).strict()]);
+const PhaseZod = z.enum(['eroeffnung', 'mittelspiel', 'endspiel']);
+const KlasseZod = z.enum(BERICHT_KLASSEN as unknown as [BerichtKlasse, ...BerichtKlasse[]]);
+/** E288: Bericht je Zug (beide Seiten) */
+const ZugBerichtZod = z
+  .object({
+    klasse: KlasseZod,
+    text: z.string().max(900),
+    verlust: z.number().min(0).max(100),
+    chance: z.number().min(0).max(100),
+    besterSan: z.string().max(12).nullable(),
+    besterUci: Uci.nullable(),
+    pvSan: z.array(z.string().min(2).max(10)).max(12),
+    wert: WertZod,
+    phase: PhaseZod,
+  })
+  .strict();
+const Prozent = z.number().min(0).max(100).nullable();
+const JePhase = z.object({ eroeffnung: Prozent, mittelspiel: Prozent, endspiel: Prozent }).strict();
+const Zahlen = z.record(KlasseZod, z.number().int().min(0).max(600));
+const PartieBerichtZod = z
+  .object({
+    tiefe: z.number().int().min(1).max(40),
+    buchGeprueft: z.boolean(),
+    erstellt: z.number().int().min(0),
+    genauigkeit: z.object({ w: Prozent, b: Prozent }).strict(),
+    phasen: z.object({ w: JePhase, b: JePhase }).strict(),
+    zahlen: z.object({ w: Zahlen, b: Zahlen }).strict(),
   })
   .strict();
 
@@ -94,10 +131,12 @@ export const PartieZod = z
             fenVorher: z.string().max(100),
             weissProzent: z.number().min(0).max(100).nullable(),
             urteil: ZugUrteilZod.optional(),
+            bericht: ZugBerichtZod.optional(),
           })
           .strict(),
       )
       .max(600),
+    bericht: PartieBerichtZod.optional(),
   })
   .strict();
 
@@ -193,14 +232,25 @@ export class Schachhaus {
         White: p.farbe === 'w' ? ich : p.gegner,
         Black: p.farbe === 'b' ? ich : p.gegner,
         ...(genauigkeit !== null ? { Annotator: `Schachhaus (Genauigkeit ${genauigkeit} %)` } : {}),
+        ...(p.bericht ? { WhiteAccuracy: String(p.bericht.genauigkeit.w ?? '-'), BlackAccuracy: String(p.bericht.genauigkeit.b ?? '-') } : {}),
         ...(p.grund ? { Termination: p.grund } : {}),
       },
       ...(p.startFen ? { startFen: p.startFen, startZugNr: new Chess(p.startFen).moveNumber(), schwarzBeginnt: ersterSchwarz } : {}),
-      zuege: p.zuege.map((zg) => ({
-        san: zg.san,
-        ...(zg.urteil ? { einstufung: zg.urteil.einstufung } : {}),
-        ...(zg.urteil && ['ungenau', 'fehler', 'patzer'].includes(zg.urteil.einstufung) ? { kommentar: zg.urteil.text } : {}),
-      })),
+      // E288: mit Bericht beide Seiten (Klasse als NAG, Text, [%eval]); sonst wie bisher Leifs Urteil
+      zuege: p.zuege.map((zg) =>
+        zg.bericht
+          ? {
+              san: zg.san,
+              ...(KLASSE_NAG[zg.bericht.klasse] ? { nag: KLASSE_NAG[zg.bericht.klasse] } : {}),
+              eval: zg.bericht.wert.matt !== undefined ? `#${zg.bericht.wert.matt}` : ((zg.bericht.wert.cp ?? 0) / 100).toFixed(2),
+              kommentar: `${KLASSE_TEXT[zg.bericht.klasse]}: ${zg.bericht.text}`,
+            }
+          : {
+              san: zg.san,
+              ...(zg.urteil ? { einstufung: zg.urteil.einstufung } : {}),
+              ...(zg.urteil && ['ungenau', 'fehler', 'patzer'].includes(zg.urteil.einstufung) ? { kommentar: zg.urteil.text } : {}),
+            },
+      ),
       ergebnis: p.ergebnis,
     });
     await this.o.vault.schreiben(pfad, pgn);

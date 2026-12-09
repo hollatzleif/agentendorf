@@ -153,7 +153,7 @@ export function Waechter() {
                 </dt>
                 <dd>
                   {titelVon(id)}
-                  {bereich !== 'global' && <span className="leise"> · {bereich === 'reader' ? 'im Reader' : bereich === 'chat' ? 'im Chat' : 'im Atelier'}</span>}
+                  {bereich !== 'global' && <span className="leise"> · {bereich === 'reader' ? 'im Reader' : bereich === 'chat' ? 'im Chat' : bereich === 'schach' ? 'im Spielbericht' : 'im Atelier'}</span>}
                 </dd>
               </div>
             ))}

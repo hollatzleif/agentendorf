@@ -7,7 +7,11 @@ import { EINSTUFUNG_NAG, type ZugEinstufung } from './bewertung.js';
 export interface PgnZug {
   san: string;
   einstufung?: ZugEinstufung;
+  /** E288: NAG direkt (z. B. $3 für !!) – hat Vorrang vor `einstufung` */
+  nag?: string;
   kommentar?: string;
+  /** E288: Bewertung nach dem Zug (Sicht von Weiß) als [%eval …] im Kommentar – „0.35“ oder „#-3“ */
+  eval?: string;
 }
 
 export function pgnSchreiben(a: { kopf: Record<string, string>; startFen?: string; zuege: PgnZug[]; ergebnis: string; startZugNr?: number; schwarzBeginnt?: boolean }): string {
@@ -24,13 +28,14 @@ export function pgnSchreiben(a: { kopf: Record<string, string>; startFen?: strin
     if (weiss) teile.push(`${nr}.`);
     else if (i === 0) teile.push(`${nr}...`);
     teile.push(z.san);
-    const nag = z.einstufung ? EINSTUFUNG_NAG[z.einstufung] : undefined;
+    const nag = z.nag ?? (z.einstufung ? EINSTUFUNG_NAG[z.einstufung] : undefined);
     if (nag) teile.push(nag);
-    if (z.kommentar) teile.push(`{${z.kommentar.replace(/[{}]/g, '').replace(/\s+/g, ' ').trim()}}`);
+    const text = [z.eval ? `[%eval ${z.eval}]` : '', (z.kommentar ?? '').replace(/[{}[\]]/g, '').replace(/\s+/g, ' ').trim()].filter(Boolean).join(' ');
+    if (text) teile.push(`{${text}}`);
     if (!weiss) nr++;
     weiss = !weiss;
     // nach einem Kommentar die Zugnummer für Schwarz wiederholen (PGN-Konvention)
-    if (!weiss && z.kommentar && i < a.zuege.length - 1) teile.push(`${nr}...`);
+    if (!weiss && (z.kommentar || z.eval) && i < a.zuege.length - 1) teile.push(`${nr}...`);
   });
   teile.push(a.ergebnis);
   // Zeilen auf 80 Zeichen umbrechen

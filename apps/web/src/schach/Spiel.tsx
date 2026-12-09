@@ -12,7 +12,6 @@ import {
   gegnerVarianten,
   gewinnchanceWeiss,
   MAIA_STUFEN,
-  partieGenauigkeit,
   sanDeutsch,
   tipps as tippsBerechnen,
   pvSan,
@@ -27,6 +26,7 @@ import {
   type SchachErgebnis,
   type SchachGespeicherterZug,
   type SchachPartieInfo,
+  type SchachPartieBericht,
   type SchachPartieSpeichern,
   type SchachWert,
   type ZugUrteil,
@@ -34,7 +34,7 @@ import {
 import { api } from '../api';
 import { Brett } from './Brett';
 import { analysieren, istAbgebrochen } from './engine';
-import { Kurve } from './Kurve';
+import { BerichtAnsicht } from './Bericht';
 import { klangFuerZug, klangSpielen, tonAn, tonSetzen } from './klang';
 
 const ChatSeite = lazy(() => import('../seiten/Chat').then((m) => ({ default: m.ChatSeite })));
@@ -61,6 +61,8 @@ interface Partie {
   ergebnis: SchachErgebnis;
   grund?: string;
   gespeichert?: string;
+  /** E288 */
+  bericht?: SchachPartieBericht;
 }
 
 const MERKER = 'schach-partie';
@@ -236,6 +238,7 @@ export function SpielAnsicht({ einstellungen, maiaDa, start, onGestartet }: { ei
         modus: p.modus,
         ...(p.startFen ? { startFen: p.startFen } : {}),
         zuege: p.zuege,
+        ...(p.bericht ? { bericht: p.bericht } : {}),
       };
       return api<SchachPartieInfo>(`/api/schach/partien/${encodeURIComponent(p.id)}`, { methode: 'PUT', body });
     },
@@ -252,6 +255,18 @@ export function SpielAnsicht({ einstellungen, maiaDa, start, onGestartet }: { ei
       setPartie(neu);
       setAnsicht(null);
       if (neu.zuege.length) speichern.mutate(neu);
+    },
+    [setPartie, speichern],
+  );
+
+  // E288: fertiger Spielbericht → in die Partie und speichern (PGN mit Kommentaren beider Seiten)
+  const berichtSpeichern = useCallback(
+    (zuege: SchachGespeicherterZug[], bericht: SchachPartieBericht) => {
+      const p = ref.current;
+      if (!p || p.zuege.length !== zuege.length) return;
+      const neu = { ...p, zuege, bericht };
+      setPartie(neu);
+      speichern.mutate(neu);
     },
     [setPartie, speichern],
   );
@@ -525,9 +540,34 @@ export function SpielAnsicht({ einstellungen, maiaDa, start, onGestartet }: { ei
 
   if (!partie) return <Startauswahl onStart={neuePartie} einstellungen={einstellungen} maiaDa={maiaDa} />;
 
-  const leifZuege = partie.zuege.filter((z) => z.urteil);
-  const genauigkeit = partieGenauigkeit(leifZuege.map((z) => z.urteil!.verlust));
-  const momente = partie.zuege.map((z, i) => ({ z, i })).filter(({ z }) => z.urteil && (z.urteil.einstufung === 'fehler' || z.urteil.einstufung === 'patzer'));
+  if (!laeuft)
+    return (
+      <BerichtAnsicht
+        key={partie.id}
+        partie={{ id: partie.id, farbe: partie.farbe, ...(partie.startFen ? { startFen: partie.startFen } : {}), zuege: partie.zuege, gegner: partie.gegnerName, ...(partie.bericht ? { bericht: partie.bericht } : {}) }}
+        auto={einstellungen.berichtAuto}
+        speichern={berichtSpeichern}
+        brettPx={brettPx}
+        kopf={
+          <>
+            <h3>
+              {ergebnisText(partie)} {partie.grund && <span className="leise">({partie.grund})</span>}
+            </h3>
+            <p className="leise">{partie.gespeichert ? `Gespeichert: ${partie.gespeichert}` : speichern.isPending ? 'Speichere …' : ''}</p>
+          </>
+        }
+        knoepfe={
+          <p className="knopfreihe">
+            <button type="button" className="knopf haupt" onClick={() => neuePartie({ farbe: partie.farbe, gegnerArt: partie.gegnerArt, ...(partie.startFen ? { startFen: partie.startFen } : {}), ...(partie.titel ? { titel: partie.titel } : {}) })}>
+              Nochmal
+            </button>
+            <button type="button" className="knopf" onClick={() => setPartie(null)}>
+              Neue Partie …
+            </button>
+          </p>
+        }
+      />
+    );
 
   return (
     <div className="schach-spiel" data-testid="schach-spiel" style={brettPx ? ({ '--schach-brett': `${brettPx}px` } as React.CSSProperties) : undefined}>
@@ -644,46 +684,6 @@ export function SpielAnsicht({ einstellungen, maiaDa, start, onGestartet }: { ei
                 {drohListe.length ? drohListe.map((d) => d.text).join(' · ') : 'Gerade droht nichts Unmittelbares – Zeit, eine Figur zu verbessern.'}
               </p>
             )}
-          </div>
-        )}
-
-        {!laeuft && (
-          <div className="karte schach-ende" data-testid="schach-ende">
-            <h3>
-              {ergebnisText(partie)} {partie.grund && <span className="leise">({partie.grund})</span>}
-            </h3>
-            {genauigkeit !== null && (
-              <p>
-                Genauigkeit <strong>{genauigkeit.toLocaleString('de-AT', { maximumFractionDigits: 1 })} %</strong> · {leifZuege.filter((z) => z.urteil!.einstufung === 'ungenau').length} ungenau ·{' '}
-                {leifZuege.filter((z) => z.urteil!.einstufung === 'fehler').length} Fehler · {leifZuege.filter((z) => z.urteil!.einstufung === 'patzer').length} Patzer
-              </p>
-            )}
-            <Kurve zuege={partie.zuege} farbe={partie.farbe} aktiv={ansicht} onWahl={(i) => setAnsicht(i)} />
-            {momente.length > 0 && (
-              <>
-                <h4>Wichtige Momente</h4>
-                <ul className="schach-momente">
-                  {momente.map(({ z, i }) => (
-                    <li key={i}>
-                      <button type="button" className={`linkknopf ${ansicht === i ? 'aktiv' : ''}`} onClick={() => setAnsicht(i)}>
-                        {Math.floor(i / 2) + 1}. {sanDeutsch(z.san)}
-                        {EINSTUFUNG_ZEICHEN[z.urteil!.einstufung]}
-                      </button>{' '}
-                      <span className="leise">{z.urteil!.text}</span>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-            <p className="leise">{partie.gespeichert ? `Gespeichert: ${partie.gespeichert}` : speichern.isPending ? 'Speichere …' : ''}</p>
-            <p className="knopfreihe">
-              <button type="button" className="knopf haupt" onClick={() => neuePartie({ farbe: partie.farbe, gegnerArt: partie.gegnerArt, ...(partie.startFen ? { startFen: partie.startFen } : {}), ...(partie.titel ? { titel: partie.titel } : {}) })}>
-                Nochmal
-              </button>
-              <button type="button" className="knopf" onClick={() => setPartie(null)}>
-                Neue Partie …
-              </button>
-            </p>
           </div>
         )}
 
@@ -814,6 +814,9 @@ function Startauswahl({ onStart, einstellungen, maiaDa }: { onStart: (s: SpielSt
         </label>
         <label>
           <input type="checkbox" checked={e.leiste} onChange={(x) => setzen.mutate({ leiste: x.target.checked })} /> Bewertungsleiste
+        </label>
+        <label>
+          <input type="checkbox" checked={e.berichtAuto} onChange={(x) => setzen.mutate({ berichtAuto: x.target.checked })} data-testid="schach-bericht-auto" /> Spielbericht nach jeder Partie (alle Züge bewerten)
         </label>
         <TonSchalter />
       </div>

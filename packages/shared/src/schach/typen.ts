@@ -1,4 +1,5 @@
-import type { ZugEinstufung } from './bewertung.js';
+import type { SchachWert, ZugEinstufung } from './bewertung.js';
+import type { BerichtGesamt, BerichtKlasse } from './bericht.js';
 import type { FehlerMotiv } from './erklaeren.js';
 import type { Phase } from './fakten.js';
 
@@ -18,9 +19,11 @@ export interface SchachEinstellungen {
   urteilSofort: boolean;
   /** Bewertungsleiste neben dem Brett */
   leiste: boolean;
+  /** E288: Spielbericht nach jeder Partie von selbst erstellen */
+  berichtAuto: boolean;
 }
 
-export const SCHACH_STANDARD: SchachEinstellungen = { elo: 1000, gegner: 'stockfish', maiaElo: 1100, lernmodus: true, urteilSofort: true, leiste: true };
+export const SCHACH_STANDARD: SchachEinstellungen = { elo: 1000, gegner: 'stockfish', maiaElo: 1100, lernmodus: true, urteilSofort: true, leiste: true, berichtAuto: true };
 export const MAIA_STUFEN = [1100, 1200, 1300, 1400, 1500, 1600, 1700, 1800, 1900] as const;
 
 export interface SchachZugUrteilKurz {
@@ -40,6 +43,31 @@ export interface SchachGespeicherterZug {
   weissProzent: number | null;
   /** nur Leifs Züge */
   urteil?: SchachZugUrteilKurz;
+  /** E288: Spielbericht (beide Seiten, nach der Partie gründlich gerechnet) */
+  bericht?: SchachZugBericht;
+}
+
+/** E288: Bericht zu einem Zug (gespeichert) */
+export interface SchachZugBericht {
+  klasse: BerichtKlasse;
+  text: string;
+  verlust: number;
+  /** Gewinnchance der ziehenden Seite nach dem Zug */
+  chance: number;
+  besterSan: string | null;
+  besterUci: string | null;
+  pvSan: string[];
+  wert: SchachWert;
+  phase: Phase;
+}
+
+/** E288: Bericht zur ganzen Partie */
+export interface SchachPartieBericht extends BerichtGesamt {
+  /** Suchtiefe der Analyse */
+  tiefe: number;
+  /** Buchzüge geprüft (Lichess-Masters erreichbar)? */
+  buchGeprueft: boolean;
+  erstellt: number;
 }
 
 export type SchachErgebnis = '1-0' | '0-1' | '1/2-1/2' | '*';
@@ -54,6 +82,8 @@ export interface SchachPartieSpeichern {
   modus: 'spiel' | 'endspiel';
   startFen?: string;
   zuege: SchachGespeicherterZug[];
+  /** E288 */
+  bericht?: SchachPartieBericht;
 }
 
 export interface SchachPartieInfo {

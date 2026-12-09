@@ -3390,3 +3390,18 @@ Leif wollte die 40 Turnier-Bots über den Bürgermeister anlegen lassen. Der fan
 - Schieber bis 2800 (Server erlaubt 2800), Hinweis „geeicht“/„angenähert“.
 
 **Grenze:** Stockfish eicht UCI_Elo auf Zeit mit üblicher Hardware; am Handy mit einem Kern in WASM rechnet er etwas weniger tief – eher leicht schwächer als angegeben.
+
+## E288 – Spielbericht nach jeder Partie (09.12.)
+Leif wollte nach jeder Partie eine Analyse, in der jeder Zug bewertet und erklärt wird.
+- **Nach Spielende** rechnet Stockfish im Browser jede Stellung der Partie einmal: am Desktop Tiefe 18 / 2 s, am Handy Tiefe 14 / 1 s, jeweils MultiPV 3. Die Analyse einer Stellung ist zugleich „nachher“ für den einen und „vorher“ für den nächsten Zug. Der Bericht füllt sich Zug für Zug und lässt sich abbrechen. Die Einstellung `berichtAuto` (Standard an) startet ihn von selbst; alte Partien bekommen im Reiter Partien den Knopf „Partie analysieren“.
+- **Klassen** (`packages/shared/src/schach/bericht.ts`, nur Fakten der Engine):
+  - Buchzug: Lichess-Masters mit mindestens 3 Partien und Verlust unter 5.
+  - Brillant: ein Opfer (neu hängende Figur oder Materialverlust laut Variante ≥ 2), Verlust unter 2, Gewinnchance danach ≥ 50 % und vorher ≤ 90 %.
+  - Stark: der einzige gute Zug, die zweite Zeile verliert ≥ 10.
+  - Verpasst: ein Fehler oder Patzer, nachdem der Gegner selbst einen Fehler gemacht hatte, dessen Vorteil damit wieder weg ist.
+  - Dazu Bester, Exzellent (Verlust unter 2), Gut, Ungenau, Fehler und Patzer wie bisher.
+  - Die Zeichen sind die üblichen Schachzeichen (!!, !, ?!, ?, ??).
+- **Erklärungen** bekommen beide Seiten. Für Leifs schwache Züge gilt der bisherige geprüfte Urteilstext. Bei schwachen Zügen des Gegners steht, wie Leif antworten kann, mit Variante. Gute Züge werden mit Fakten beschrieben (schlägt, Schach, droht, rochiert). Jeder Satz geht durch `satzPruefen`.
+- **Keine geschätzte Elo:** Dafür gibt es keine belegte Formel. Genauigkeit wird beidseitig und je Phase gezeigt, Buchzüge zählen nicht mit.
+- **Gespeichert** wird der Bericht in der Partie (Zod mit Grenzen) und in der PGN: NAG, `[%eval]` und Kommentar an beiden Seiten, dazu WhiteAccuracy/BlackAccuracy. Fehlerkatalog und Rätsel hängen weiter am Live-Urteil; erneutes Speichern ändert dort nichts.
+- **Bedienung:** Abzeichen auf dem Zielfeld, grüner Pfeil für den besten Zug, „Beste Variante zeigen“, „Nochmal versuchen“ (Verlust unter 5 gilt als richtig), „Erklär's mir“ an den Trainer. Tasten ← → Pos1 Ende F laufen über das Befehlsregister im Bereich `schach`.
