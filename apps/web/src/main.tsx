@@ -9,11 +9,14 @@ import './apple/seiten-tag.css';
 import './apple/seiten-wissen.css';
 import './apple/finanzen.css';
 import './apple/werkzeuge.css';
+import './edge.css';
 import { aktualisierungStarten } from './aktualisierung';
 import { aussehenAusSpeicher } from './aussehen';
+import { edgeStarten } from './edge';
 
 aktualisierungStarten();
 aussehenAusSpeicher(); // E224: gemerktes Aussehen sofort, vor dem ersten Zeichnen
+edgeStarten(); // E293: Xeneon-Edge-Modus dieses Geräts
 
 // Nach einem Deploy fehlen alte Seiten-Dateien: einmal neu laden (nicht in Schleife – Merker für 1 min)
 window.addEventListener('vite:preloadError', (e) => {

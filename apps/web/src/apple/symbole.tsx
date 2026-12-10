@@ -85,6 +85,19 @@ export const SYMBOLE = {
     </>
   ),
   mond: <path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z" />,
+  // E293: Xeneon Edge – flache Leiste quer bzw. hochkant
+  edge_quer: (
+    <>
+      <rect x="1.5" y="8" width="21" height="7.5" rx="1.6" />
+      <path d="M9 18.5h6" />
+    </>
+  ),
+  edge_hochkant: (
+    <>
+      <rect x="8.2" y="1.5" width="7.6" height="21" rx="1.6" />
+      <path d="M11 19.5h2" />
+    </>
+  ),
   sonne: (
     <>
       <circle cx="12" cy="12" r="4" />

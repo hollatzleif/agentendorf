@@ -1,0 +1,144 @@
+/* E293 – Modus für den Corsair Xeneon Edge (html[data-edge], gesetzt in edge.ts, nur dieses Gerät).
+   quer     = 2560 × 720 (32:9): Höhe ist knapp, Breite im Überfluss → Navigation an den Rand, Inhalt nebeneinander statt untereinander
+              (Reader: Seiten in einer Reihe, Text in Spalten; Chat + Datei Seite an Seite; Heute in Spalten).
+   hochkant = 720 × 2560 (9:32): schmal wie ein Handy, aber sehr hoch → einspaltig, Datei unter dem Chat statt darüber.
+   Gilt für beide Oberflächen (Dorf und Apple); was nur eine betrifft, steht unter ihrem Abschnitt. */
+
+/* ---- Knopf + Menü (beide Oberflächen) ---------------------------------------------------------------------------------- */
+.edge-wahl { position: relative; display: inline-flex; }
+.edge-knopf { display: inline-grid; place-items: center; min-width: 2rem; height: 2rem; padding: 0 0.3rem; border-radius: 10px; background: transparent !important; border: 2px solid transparent !important; box-shadow: none !important; color: var(--kopf-text); line-height: 1; }
+.edge-knopf:hover { background: rgb(255 255 255 / 0.12) !important; }
+.edge-knopf.aktiv { border-color: currentColor !important; }
+.edge-wahl :is(.a-symbol, .edge-bild) { display: block; }
+html[data-design='apple'] .a-glasknopf.edge-an { color: var(--a-blau); }
+.edge-menue {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 60; width: 15.5rem; display: flex; flex-direction: column; gap: 2px; padding: 6px;
+  background: var(--karte, #fff); color: var(--text, #222); border: 2px solid var(--rand, rgb(0 0 0 / 0.15)); border-radius: 12px; box-shadow: 0 10px 28px rgb(0 0 0 / 0.25);
+}
+.edge-menue-titel { margin: 0.2rem 0.5rem 0.3rem; font-size: 0.74rem; font-weight: 800; letter-spacing: 0.03em; text-transform: uppercase; opacity: 0.6; }
+.edge-menue button {
+  all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 0.5rem; width: 100%; min-height: 2.6rem; padding: 0.35rem 0.6rem; border-radius: 9px;
+}
+.edge-menue button:hover, .edge-menue button:focus-visible { background: color-mix(in srgb, var(--text, #222) 8%, transparent); }
+.edge-menue button.gewaehlt { background: color-mix(in srgb, var(--akzent, #3a7) 16%, transparent); }
+.edge-menue button > span:last-child { display: flex; flex-direction: column; line-height: 1.2; }
+.edge-menue strong { font-size: 0.92rem; }
+.edge-menue small { font-size: 0.75rem; opacity: 0.7; }
+.edge-menue-haken { width: 1rem; text-align: center; font-weight: 900; }
+html[data-design='apple'] .edge-menue { background: var(--a-flaeche-erhoben, var(--a-flaeche)); color: var(--a-text); border: 0.5px solid var(--a-trenner); border-radius: 14px; font-family: var(--a-schrift); }
+html[data-design='apple'] .edge-menue button.gewaehlt { background: color-mix(in srgb, var(--a-blau) 16%, transparent); }
+html[data-design='apple'] .edge-menue button:hover { background: var(--a-fuellung); }
+/* am Handy braucht es den Knopf nicht – außer der Modus ist an (dann muss man zurück können) */
+@media (max-width: 600px) { html:not([data-edge]) .edge-wahl { display: none; } }
+
+/* ======================================================================================================================
+   QUER (2560 × 720)
+   ====================================================================================================================== */
+html[data-edge='quer'] { --edge-leiste: 13.5rem; --breite: 100%; --a-inhalt: 100%; }
+html[data-edge='quer'][data-design='apple'] { --edge-leiste: var(--a-seitenleiste); --a-seitenleiste: 232px; }
+
+/* -- Dorf-Oberfläche: Kopf + Fenster als Leiste links (die 720 px Höhe gehören dem Inhalt) -- */
+html[data-edge='quer']:not([data-design='apple']) .rahmen { padding-left: var(--edge-leiste); }
+html[data-edge='quer']:not([data-design='apple']) .kopf-stapel {
+  position: fixed; top: 0; left: 0; bottom: 0; width: var(--edge-leiste); z-index: 30; display: flex; flex-direction: column;
+  background: linear-gradient(90deg, var(--kopf), var(--kopf-2)); border-right: 3px solid var(--navy-dunkel); box-shadow: 3px 0 0 rgb(20 28 43 / 0.25);
+}
+html[data-edge='quer']:not([data-design='apple']) .kopf {
+  flex-direction: column; align-items: stretch; gap: 0.55rem; padding: 0.7rem 0.6rem 0.6rem; border-bottom: 2px solid var(--navy-dunkel); box-shadow: none; background: none;
+}
+html[data-edge='quer']:not([data-design='apple']) .kopf .marke { font-size: 1rem; }
+html[data-edge='quer']:not([data-design='apple']) .kopf nav { flex-direction: column; flex: none; gap: 0.2rem; }
+html[data-edge='quer']:not([data-design='apple']) .kopf nav a { padding: 0.42rem 0.7rem; font-size: 0.95rem; display: flex; align-items: center; justify-content: space-between; }
+html[data-edge='quer']:not([data-design='apple']) .kopf .status { flex-wrap: wrap; gap: 0.35rem; justify-content: flex-start; }
+html[data-edge='quer']:not([data-design='apple']) .kopf .letzte-chats-text { display: none; }
+html[data-edge='quer']:not([data-design='apple']) .kopf .letzte-chats-symbol { display: inline; }
+/* Aufklapp-Listen öffnen nach rechts in die Seite (rechts ausgerichtet ragten sie über den linken Rand) */
+html[data-edge='quer']:not([data-design='apple']) .kopf :is(.letzte-chats-liste, .edge-menue) { left: 0; right: auto; }
+/* Fenster (Tabs) senkrecht wie Lesezeichen */
+html[data-edge='quer']:not([data-design='apple']) .kopf-stapel .tab-leiste {
+  flex: 1; min-height: 0; flex-direction: column; align-items: stretch; gap: 3px; padding: 0.6rem 0.5rem; overflow-y: auto; overflow-x: hidden;
+  border-bottom: 0; background: color-mix(in srgb, var(--karte) 88%, var(--grund));
+}
+html[data-edge='quer']:not([data-design='apple']) .kopf-stapel .tab-reiter { flex: none; min-width: 0; max-width: none; border-radius: 9px; border: 1px solid transparent; padding: 0.42rem 0.35rem 0.42rem 0.6rem; }
+html[data-edge='quer']:not([data-design='apple']) .kopf-stapel .tab-reiter.aktiv { border-color: var(--rand); margin-bottom: 0; padding-bottom: 0.42rem; box-shadow: 0 2px 0 var(--rand); }
+html[data-edge='quer']:not([data-design='apple']) .kopf-stapel .tab-neu { margin: 0.1rem 0 0; align-self: flex-start; }
+/* --breite setzt das Aussehen direkt an <html> (E224) – darum hier die Regel selbst */
+html[data-edge='quer']:not([data-design='apple']) main { max-width: none; padding: 0.6rem 1rem; }
+
+/* -- Apple-Oberfläche: Seitenleiste bleibt, Kopfleiste und Fenster teilen sich eine Zeile -- */
+html[data-edge='quer'][data-design='apple'] .a-spalte {
+  display: grid !important; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto minmax(0, 1fr); align-items: start;
+}
+html[data-edge='quer'][data-design='apple'] .a-spalte > .a-kopfleiste { grid-column: 2; grid-row: 1; display: flex; min-height: 2.75rem; padding: 0.25rem 1rem 0.25rem 0.4rem; background: transparent; border: 0; }
+html[data-edge='quer'][data-design='apple'] .a-spalte > .a-kopfleiste :is(.a-kopf-links, .a-kopf-titel) { display: none; }
+html[data-edge='quer'][data-design='apple'] .a-spalte > .tab-leiste { grid-column: 1; grid-row: 1; position: sticky; top: 0; min-height: 2.75rem; border-bottom: 0; background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; padding: 0.35rem 1rem 0.3rem 1.25rem; }
+html[data-edge='quer'][data-design='apple'] .a-spalte > .offline-schlange { grid-column: 1 / -1; grid-row: 2; }
+html[data-edge='quer'][data-design='apple'] .a-spalte > main { grid-column: 1 / -1; grid-row: 3; align-self: stretch; max-width: none; padding: 0.25rem 1.25rem 1rem; }
+html[data-edge='quer'][data-design='apple'] .a-spalte > .a-kopfleiste.gescrollt,
+html[data-edge='quer'][data-design='apple'] .a-spalte:has(> .a-kopfleiste.gescrollt) > .tab-leiste { background: var(--a-glas); -webkit-backdrop-filter: var(--a-glas-blur); backdrop-filter: var(--a-glas-blur); }
+html[data-edge='quer'][data-design='apple'] .a-seitenleiste nav a { min-height: 1.8rem; }
+/* Large Title kostet Höhe – kleiner */
+html[data-edge='quer'][data-design='apple'] main :is(h1.a-gross, .a-grosser-titel, .a-large-title) { font-size: 1.6rem; margin: 0.2rem 0 0.5rem; }
+
+/* -- Inhalte (beide Oberflächen) -- */
+/* Reader: ganze Höhe, PDF-Seiten in einer Reihe (seitwärts blättern), Text in Zeitungsspalten */
+html[data-edge='quer'] .reader { height: calc(100dvh - 1.4rem); min-height: 0; }
+html[data-edge='quer'][data-design='apple'] .reader { height: calc(100dvh - 4.4rem); }
+html[data-edge='quer'] .reader .reader-flaeche { flex-direction: row; align-items: flex-start; overflow-x: auto; overflow-y: hidden; gap: 1.1rem; padding: 0.5rem 1rem 3.8rem; scroll-snap-type: x proximity; }
+html[data-edge='quer'] .reader .reader-flaeche > .reader-seite { scroll-snap-align: start; scroll-margin-left: 1rem; }
+html[data-edge='quer'] .reader-text {
+  overflow-x: auto; overflow-y: hidden; column-width: 34rem; column-gap: 2.6rem; column-rule: 1px solid var(--rand, rgb(0 0 0 / 0.12)); column-fill: auto; padding: 0.4rem 1.2rem 1rem;
+}
+html[data-edge='quer'] .reader-text .markdown { max-width: none; }
+html[data-edge='quer'] .reader-text :is(pre, table, img, figure, h1, h2, h3) { break-inside: avoid; max-width: 100%; }
+html[data-edge='quer'] .reader-text :is(h1, h2, h3) { break-after: avoid; }
+html[data-edge='quer'] .reader-miniaturen { width: 7rem; }
+
+/* Chat: mittig und etwas breiter; mit offener Datei Chat links, Datei füllt den Rest (statt halb darüber) */
+html[data-edge='quer'] .chat:not(.eingebettet) { max-width: 1100px; margin-inline: auto; }
+html[data-edge='quer'] .chat.mit-seitenleiste { --edge-chat: min(1000px, 42vw); max-width: var(--edge-chat); margin: 0; }
+html[data-edge='quer'] .datei-seitenleiste { width: auto; left: calc(var(--edge-leiste) + min(1000px, 42vw) + 2.5rem); border-left-width: 2px; }
+html[data-edge='quer'] .datei-seitenleiste-inhalt .reader { height: calc(100dvh - 4.5rem); }
+
+/* Heute: Karten in Spalten nebeneinander statt einer langen Seite */
+html[data-edge='quer'] .heute, html[data-edge='quer'][data-design='apple'] .heute[aria-label='Mein Tag'] { max-width: none; }
+html[data-edge='quer'] .heute-spalten { display: block; columns: 24rem; column-gap: 1.1rem; }
+html[data-edge='quer'] .heute-spalte { display: contents; }
+html[data-edge='quer'] .heute-spalten > .heute-spalte > *, html[data-edge='quer'] .heute-spalten > :not(.heute-spalte) { break-inside: avoid; margin: 0 0 1.1rem; display: block; }
+
+/* Wartet, Bibliothek, Gebäude, Einstellungen: breite Raster nutzen, nichts künstlich schmal */
+html[data-edge='quer'] :is(.wartet, .bibliothek, .einstellungen) { max-width: none; }
+html[data-edge='quer'] .markdown { max-width: 80rem; }
+
+/* Schach: Brett so hoch wie der Bildschirm (die Kopfleiste ist ja links) */
+html[data-edge='quer'] .schach-spiel { grid-template-columns: minmax(0, var(--schach-brett, max(300px, calc(100dvh - 150px)))) minmax(280px, 34rem); }
+
+/* Fenster, die sonst die ganze Höhe beanspruchen, auf das Format zuschneiden */
+html[data-edge='quer'] :is(.tab-uebersicht) { width: min(100%, 70rem); }
+html[data-edge='quer'] .tab-kacheln { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+html[data-edge='quer'] .ablage-panel { width: 26rem; }
+
+/* ======================================================================================================================
+   HOCHKANT (720 × 2560)
+   ====================================================================================================================== */
+/* größere Ziele zum Antippen in der Kopfleiste (die Leiste ist ein Touch-Bildschirm) */
+html[data-edge='hochkant']:not([data-design='apple']) .kopf .status > :is(button, .letzte-chats, .edge-wahl, .ablage-knopf) { min-height: 2.4rem; }
+html[data-edge='hochkant'] .tab-leiste { display: none; }
+html[data-edge='hochkant'] .tab-knopf { display: inline-flex; }
+html[data-edge='hochkant'][data-design='apple'] .a-kopf-rechts .tab-knopf { display: inline-grid; }
+/* Datei aus dem Chat: untere Hälfte, der Chat bleibt oben sichtbar (die Höhe ist ja da) */
+html[data-edge='hochkant'] .datei-seitenleiste { top: auto; left: 0; width: 100vw; height: 52dvh; border-left: 0; border-top: 3px solid var(--navy); box-shadow: 0 -6px 18px rgb(0 0 0 / 0.18); }
+html[data-edge='hochkant'] .chat.mit-seitenleiste { margin-right: 0; padding-bottom: 52dvh; }
+html[data-edge='hochkant'][data-design='apple'] .datei-seitenleiste { bottom: var(--a-unten, 0px); height: calc(52dvh - var(--a-unten, 0px)); }
+html[data-edge='hochkant'] .datei-seitenleiste-inhalt .reader { height: calc(52dvh - 4.5rem); }
+/* Reader: die ganze Höhe, Seitenbreite bleibt (eine Seite ≈ eine Bildschirmbreite) */
+html[data-edge='hochkant'] .reader { height: calc(100dvh - 9rem); }
+html[data-edge='hochkant'] .reader-rechts { max-height: 30vh; }
+/* Bibliothekar & Ablage: unten statt seitlich */
+html[data-edge='hochkant'] .ablage-panel { top: auto; height: 60dvh; width: 100vw; border-left: 0; border-top: 1px solid var(--rand); }
+/* Schach: Brett oben, alles andere darunter */
+html[data-edge='hochkant'] .schach-spiel { grid-template-columns: 1fr; }
+html[data-edge='hochkant'] .schach-griff { display: none !important; }
+/* Heute: eine Spalte */
+html[data-edge='hochkant'] .heute-spalten { grid-template-columns: minmax(0, 1fr); }
+html[data-edge='hochkant'] .heute-spalte { display: contents; }

@@ -3444,3 +3444,25 @@ Leifs Wunsch: im Atelier „Bild hinzufügen“, nach z. B. „Skateboard“ suc
 - **Freistellen schickt nur den Bereich mit Inhalt:** Ein eingefügtes Bild füllt nur einen Teil der Ebene. Bisher ging die ganze Ebene an das Modell – es sah vor allem Leere. Jetzt geht nur der deckende Bereich hin, das Ergebnis kommt an dieselbe Stelle zurück (gilt auch für KI → Hintergrund entfernen).
 - Offen: Abnahme am Gerät mit echten Suchen (der Testrechner hier hatte Openverses Tageskontingent schon aufgebraucht – geteilte Adresse).
 
+
+## E293 – Modus für den Corsair Xeneon Edge (10.12.)
+
+Leif hat sich einen Corsair Xeneon Edge geholt (14,5″-Touch-Leiste, 2560 × 720 = 32:9, hochkant 720 × 2560) und wollte oben neben Ablage, Suche, Hell/Dunkel und „Letzte Chats“ einen Knopf, der die App in beiden Oberflächen für dieses Format umschaltet, quer oder hochkant, und alles dafür optimiert (Dokumente, Chats …).
+
+- **Knopf** (Symbol einer flachen Leiste) in der Kopfleiste von Dorf und Apple → Menü **Normal · Edge quer · Edge hochkant · Automatisch**. Gilt nur für **dieses Gerät** (localStorage `dorf-edge`), denn der Edge hängt an einem Rechner und das Handy soll davon nichts merken. Angewendet wird `html[data-edge="quer"|"hochkant"]` (`edge.ts`), das CSS steht gesammelt in `edge.css`. Am Handy (≤ 600 px) ist der Knopf ausgeblendet, außer der Modus ist an.
+- **Automatisch:** Ist das Fenster mindestens 2,6-mal so breit wie hoch, gilt „quer“; ist es 2,6-mal so hoch wie breit, gilt „hochkant“; sonst normal. 32:9 sind 3,56, mit Browserleisten bleibt es über 3. Die Lage folgt Größenänderungen, z. B. wenn das Fenster auf den Edge gezogen wird. Die Maße sind die Herstellerangaben des Geräts. Bei Windows-Skalierung 125 % sind es 2048 × 576 CSS-Pixel, deshalb rechnet die Oberfläche mit der Fensterform und nicht mit festen Pixeln.
+- **Quer – die Höhe ist knapp, die Breite im Überfluss:**
+  - Navigation an den Rand, Inhalt nebeneinander statt untereinander.
+  - Im Dorf-Design werden Kopf und Fenster (Tabs) zu einer Leiste links (13,5 rem, Fenster senkrecht wie Lesezeichen). Im Apple-Design bleibt die Seitenleiste, und Kopfleiste und Fenster teilen sich eine Zeile.
+  - Der Inhalt hat die volle Breite. `--breite` setzt das Aussehen direkt an `<html>`, deshalb hebt die Regel die Breite an `main` selbst auf.
+  - **Reader:** PDF-Seiten liegen in einer Reihe, jede ganz in der Höhe sichtbar. Die Fläche scrollt seitwärts mit leichtem Einrasten, und das Mausrad blättert seitwärts (Strg/⌘ + Rad bleibt beim Zoom). Die Seitenzahl folgt der linken Kante. Text und Word stehen in Zeitungsspalten (34 rem), ebenfalls seitwärts.
+  - **Chat:** Er steht mittig und etwas breiter. Mit offener Datei steht der Chat links, und die Datei füllt den ganzen Rest daneben (statt halb darüber).
+  - **Heute:** Karten in Spalten nebeneinander.
+  - **Schach:** Das Brett ist so hoch wie der Bildschirm.
+- **Hochkant – schmal wie ein Handy, aber sehr hoch:**
+  - Einspaltig, die Fenster über den Knopf mit Anzahl, die Apple-Tab-Leiste unten.
+  - Eine Datei aus dem Chat öffnet in der **unteren Hälfte**, der Chat bleibt oben sichtbar. Die Ablage kommt von unten.
+  - Der Reader bleibt bei Seitenbreite und nutzt die ganze Höhe.
+  - Die Schaltflächen der Kopfleiste sind größer (Touch).
+- **Bewusst nicht:** keine eigene Ansicht je Seite und kein eigenes Layout-System. Der Modus setzt auf die vorhandenen Seiten und ändert nur, wo das Format es lohnt. Seiten, die schon den ganzen Bildschirm nutzen (3D-Dorf, Atelier, Code-Editor, VS Code), bleiben, wie sie sind; sie bekommen nur die Navigation an den Rand.
+- Offen: Abnahme am echten Edge (Touch, Windows-/macOS-Skalierung, Programm-Fenster auf dem Edge).

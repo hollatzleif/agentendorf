@@ -183,6 +183,9 @@ apps/server     Node + Fastify + SQLite (better-sqlite3). Einstieg: src/start.ts
   src/dorfplan.ts Etappe 5: Layout des Dorfs (DB, Version, 409 bei Konflikt, neue Gebäude automatisch platzieren) + Status (Rauch/Baustelle/Brief/Frist/Figuren)
   src/cli.ts      Verwaltung (passwort, totp-aus, sitzungen-beenden, db-sichern, vault-ergaenzen)
 apps/web        React + Vite, eigener Mini-Router (src/router.ts), TanStack Query, PWA (vite-plugin-pwa)
+  src/edge.ts + edge.css E293: Xeneon-Edge-Modus je Gerät (localStorage dorf-edge: aus/quer/hochkant/auto) → html[data-edge]; Knopf
+                  komponenten/EdgeKnopf.tsx in beiden Kopfleisten; quer = Navigation links + Inhalt nebeneinander (Reader: PDF-Seiten in
+                  einer Reihe, useEdge() in PdfReader/Reader), hochkant = einspaltig, Datei unter dem Chat. Layout nur in edge.css
   src/komponenten/Diktat.tsx E289: DiktierKnopf (MediaRecorder → WAV 16 kHz mono → POST /api/sprache, Server: spracheErkennen in geraete.ts), Text nur ins Feld
   src/komponenten/EingangFeld.tsx E266: EIN Eingabefeld (Taste E/➕ → Eingang.tsx, Programm-Schnelleingabe), rät per eingangEinordnen, Vorlagen
   src/nutzung.ts  E267: Zähler im Browser bündeln (minütlich/beim Verstecken), useAusgeblendet (Seitenleiste, Dorfplatz, Palette, Reiter)
@@ -389,6 +392,7 @@ Lokal: `COOKIE_SICHER=false` setzen, wenn ohne HTTPS getestet wird (Dev-Server �
 - [x] E213 (22.11.): Handschrift kann Mathe – Formeln ($…$ oder schlicht), Rechenwege am „=“ ausgerichtet, Brüche/Wurzeln/∑∫, Markdown-Tabellen mit Handgitter (handformel.py + Hershey); „=“ wird nicht mehr zu „-“
 - [x] E214 (22.11.): Handschrift realistischer – gerade Linien wie GoodNotes (Tabellen, Bruchstriche), ruhigere Formeln, gleichmäßiger Stift, Logik-Zeichen (∧ ∨ ¬ ↔ ⊢ ⊨ ⊤ ⊥ □), Wahrheitstafeln mittig
 - [x] E215 (22.11.): Handschrift `stil: einheitlich` (Standard) – EINE Hand für Text, Formeln und Tabellen (Schreiber-Profil je Dokument, jedes Zeichen einmalig verformt, Wortgrundlinien, Unterschneiden); `stil: ki` = KI-Modell für freien Fließtext
+- [x] E293 (10.12.): Xeneon-Edge-Modus – Knopf neben Ablage/Hell-Dunkel (Dorf + Apple): Normal · quer (2560×720: Navigation links, PDF-Seiten nebeneinander, Text in Spalten, Chat + Datei Seite an Seite, Heute in Spalten) · hochkant (720×2560: einspaltig, Datei unter dem Chat) · automatisch nach Fensterform; nur dieses Gerät – Abnahme am echten Edge steht aus
 - [x] E292 (09.12.): Atelier „＋ Bild“ – Bilder im Internet suchen (Openverse, freie CC-Bilder, landen mit Lizenz-Notiz in Atelier/bilder/internet/), Sticker-Packs (OpenMoji), als neue Ebene in die Mitte + gleich transformieren, „Hintergrund gleich entfernen“ mit besserem Modell (IS-Net) – Rechenraum-Image (+176 MB) kommt mit dem Deploy, Abnahme am Gerät steht aus
 - [x] E291 (09.12.): Reader mit schwebender Schnellleiste unten (Text · Stift · Radierer), Fensterleiste klebt beim Scrollen oben (Dorf + Apple)
 - [x] E290 (09.12.): Turnier-Regeln wie in „Grok Arena 3“ – Pflicht je Runde mit Last Call, mindestHaltenBisPflicht, trailAbProzent, glockeZurRunde, Crowd-Cap der Gruppe mit Überlauf (`hafen_gruppe_einstellen`), junge Coins, LLM-Budget je Bot/Gruppe, Rangliste nach Netto je Runde – an den 40 Bots einzuschalten und auf dem Server abzunehmen

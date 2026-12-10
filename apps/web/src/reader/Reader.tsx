@@ -13,6 +13,7 @@ import { TextAnsicht, UmgewandeltAnsicht } from '../seiten/Bibliothek';
 import { AuswahlLeiste, EingabeDialog, standardAktionen, useDomAuswahl, type AuswahlAktion } from './AuswahlLeiste';
 import { FARBEN, PdfReader, STAERKEN, STIFT_FARBEN, type PdfSteuerung, type ReaderStand, type Werkzeug } from './PdfReader';
 import { useDesign } from '../apple/design';
+import { useEdge } from '../edge';
 import { Symbol } from '../apple/Ikon';
 import './reader.css';
 
@@ -271,6 +272,19 @@ export function ReaderSeite() {
 function MitAuswahl({ pfad, ablegen: ab, extra = [], children }: { pfad: string; ablegen: (t: string) => void; extra?: AuswahlAktion[]; children: React.ReactNode }) {
   const bereich = useRef<HTMLDivElement>(null);
   const [auswahl, weg] = useDomAuswahl(bereich);
+  // E293: Xeneon Edge quer – Text steht in Spalten nebeneinander, das Mausrad blättert seitwärts
+  const quer = useEdge() === 'quer';
+  useEffect(() => {
+    const f = bereich.current;
+    if (!f || !quer) return;
+    const rad = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY) || f.scrollWidth <= f.clientWidth) return;
+      e.preventDefault();
+      f.scrollLeft += e.deltaMode === 1 ? e.deltaY * 32 : e.deltaY;
+    };
+    f.addEventListener('wheel', rad, { passive: false });
+    return () => f.removeEventListener('wheel', rad);
+  }, [quer]);
   return (
     <div className="reader-text" ref={bereich}>
       {children}

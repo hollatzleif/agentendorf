@@ -24,6 +24,7 @@ import { LetzteChats } from './komponenten/LetzteChats';
 import { BibliothekarWirt } from './reader/BibliothekarWirt';
 import { Toast } from './komponenten/Toast';
 import { AblageKnopf } from './ablage/Ablage';
+import { EdgeKnopf } from './komponenten/EdgeKnopf';
 
 // Seiten erst laden, wenn man sie öffnet – der Start (Dorf) bleibt klein
 const GebaeudeSeite = lazy(() => import('./seiten/Gebaeude').then((m) => ({ default: m.GebaeudeSeite })));
@@ -189,6 +190,7 @@ function Rahmen() {
           <AblageKnopf />
           <TabKnopf />
           <DunkelSchalter />
+          <EdgeKnopf variante="dorf" />
           {nf > 0 && (
             <a href="/gebaeude/Rathaus?reiter=freigaben" onClick={linkKlick} className="abzeichen brief" title="Freigaben warten auf dich">
               ✉️ {nf}

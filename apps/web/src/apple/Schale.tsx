@@ -11,6 +11,7 @@ import { Ikon, Symbol } from './Ikon';
 import type { SymbolName } from './symbole';
 import { Sheet } from './Sheet';
 import { LetzteChats } from '../komponenten/LetzteChats';
+import { EdgeKnopf } from '../komponenten/EdgeKnopf';
 
 type Ziel = { href: string; text: string; symbol: SymbolName };
 
@@ -155,6 +156,7 @@ export function AppleSchale({ pfad, freigaben, konflikte, live, wartet = 0, chil
             >
               <Symbol name={dunkel ? 'sonne' : 'mond'} />
             </button>
+            <EdgeKnopf variante="apple" />
           </div>
         </header>
         {children}

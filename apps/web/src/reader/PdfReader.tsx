@@ -9,6 +9,7 @@ import * as pdfjs from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { ReaderInfo } from '@dorf/shared';
 import { api, ApiFehler, rohUrl } from '../api';
+import { useEdge } from '../edge';
 import { AuswahlLeiste, EingabeDialog, standardAktionen, useDomAuswahl, type Auswahl, type AuswahlAktion } from './AuswahlLeiste';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
@@ -119,6 +120,10 @@ export const PdfReader = forwardRef<PdfSteuerung, Props>(function PdfReader({ in
   const [groesse, setGroesse] = useState<{ w: number; h: number } | null>(null); // erste Seite, Skala 1
   const [zoom, setZoom] = useState<number | 'breite'>('breite');
   const [breite, setBreite] = useState<number | null>(null); // erst gemessen zeichnen – sonst zweimal (Auswahl ginge verloren)
+  // E293: Xeneon Edge quer – Seiten nebeneinander, „breite“ heißt dann „ganze Seite in der Höhe“
+  const edge = useEdge();
+  const quer = edge === 'quer';
+  const [hoehe, setHoehe] = useState<number | null>(null);
   // E272: sichtbare Einträge + Verlauf; `server` = was davon (Stand der letzten Antwort) schon im PDF auf dem Server steckt
   const [eintraege, setEintraege] = useState<Eintrag[]>([]);
   const [rueck, setRueck] = useState<Schritt[]>([]);
@@ -199,12 +204,16 @@ export const PdfReader = forwardRef<PdfSteuerung, Props>(function PdfReader({ in
     const ro = new ResizeObserver(() => {
       const b = Math.max(240, Math.min(f.clientWidth - 32, 1400));
       setBreite((alt) => (alt !== null && Math.abs(alt - b) < 40 ? alt : b));
+      // Höhe ohne Innenabstand (oben + Platz für die Schnellleiste unten, siehe edge.css)
+      const st = getComputedStyle(f);
+      const h = Math.max(160, f.clientHeight - parseFloat(st.paddingTop) - parseFloat(st.paddingBottom) - 4);
+      setHoehe((alt) => (alt !== null && Math.abs(alt - h) < 12 ? alt : h));
     });
     ro.observe(f);
     return () => ro.disconnect();
-  }, [doc]);
+  }, [doc, quer]);
 
-  const skala = groesse && breite ? (zoom === 'breite' ? Math.min(breite / groesse.w, 2.2) : zoom) : 1;
+  const skala = groesse && breite ? (zoom === 'breite' ? (quer && hoehe ? Math.min(hoehe / groesse.h, breite / groesse.w, 2.2) : Math.min(breite / groesse.w, 2.2)) : zoom) : 1;
 
   // Startseite einmal anspringen
   const angesprungen = useRef(false);
@@ -217,7 +226,7 @@ export const PdfReader = forwardRef<PdfSteuerung, Props>(function PdfReader({ in
 
   const zuSeite = useCallback((n: number) => {
     const el = flaeche.current?.querySelector(`.reader-seite[data-seite="${n}"]`);
-    el?.scrollIntoView({ block: 'start' });
+    el?.scrollIntoView({ block: 'start', inline: 'start' });
   }, []);
 
   // aktuelle Seite aus dem Scrollstand
@@ -225,18 +234,32 @@ export const PdfReader = forwardRef<PdfSteuerung, Props>(function PdfReader({ in
     const f = flaeche.current;
     if (!f || !doc) return;
     const pruefen = () => {
-      const mitte = f.getBoundingClientRect().top + f.clientHeight / 3;
+      const r = f.getBoundingClientRect();
+      // E293: quer liegen die Seiten nebeneinander – dann zählt die linke Kante
+      const mitte = quer ? r.left + f.clientWidth / 4 : r.top + f.clientHeight / 3;
       let beste = 1;
       for (const el of f.querySelectorAll<HTMLElement>('.reader-seite')) {
-        if (el.getBoundingClientRect().top <= mitte) beste = Number(el.dataset.seite);
+        const b = el.getBoundingClientRect();
+        if ((quer ? b.left : b.top) <= mitte) beste = Number(el.dataset.seite);
         else break;
       }
       setAktuell(beste);
     };
     pruefen();
     f.addEventListener('scroll', pruefen, { passive: true });
-    return () => f.removeEventListener('scroll', pruefen);
-  }, [doc, skala]);
+    // E293: quer dreht das Mausrad die Seiten seitwärts (Strg/⌘ + Rad bleibt beim Browser-Zoom)
+    const rad = (e: WheelEvent) => {
+      if (!quer || e.ctrlKey || e.metaKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+      if (f.scrollWidth <= f.clientWidth) return;
+      e.preventDefault();
+      f.scrollLeft += e.deltaMode === 1 ? e.deltaY * 32 : e.deltaY;
+    };
+    f.addEventListener('wheel', rad, { passive: false });
+    return () => {
+      f.removeEventListener('scroll', pruefen);
+      f.removeEventListener('wheel', rad);
+    };
+  }, [doc, skala, quer]);
   useEffect(() => {
     if (doc) beiSeite(aktuell, doc.numPages);
   }, [aktuell, doc, beiSeite]);
@@ -547,7 +570,7 @@ export const PdfReader = forwardRef<PdfSteuerung, Props>(function PdfReader({ in
         <button type="button" className="klein" onClick={() => setZoom((z) => Math.max(0.3, (z === 'breite' ? skala : z) / 1.2))} aria-label="Verkleinern">
           −
         </button>
-        <button type="button" className="klein" onClick={() => setZoom('breite')} aria-label="Seitenbreite" title="Seitenbreite">
+        <button type="button" className="klein" onClick={() => setZoom('breite')} aria-label="Seitenbreite" title={quer ? 'Ganze Seite' : 'Seitenbreite'}>
           {Math.round(skala * 100)} %
         </button>
         <button type="button" className="klein" onClick={() => setZoom((z) => Math.min(5, (z === 'breite' ? skala : z) * 1.2))} aria-label="Vergrößern">
