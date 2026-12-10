@@ -13,6 +13,7 @@ Alle Gebäude, Figuren, Autos, Bäume, Symbole und Effekte des 3D-Dorfs sind **e
 | @tanstack/react-query | Datenabfragen | MIT |
 | codemirror | Editor | MIT |
 | pdfjs-dist | PDF-Anzeige | Apache-2.0 |
+| katex 0.16, remark-math, rehype-katex | Formeln in Chats und Notizen setzen (E294), inkl. KaTeX-Schriften | MIT |
 | fastify, better-sqlite3, zod | Server | MIT |
 | openvscode-server (Gitpod, auf Basis von Code – OSS von Microsoft) | VS Code im Browser im Codehaus-Container (`apps/coding/Dockerfile`, unverändert aus dem Release-Archiv, Version dort festgelegt) | MIT |
 | Open VSX (open-vsx.org, Eclipse Foundation) | Verzeichnis der Erweiterungen für VS Code im Codehaus (E205): Suche über die öffentliche API, Installation durch openvscode-server. Kein Code von dort liegt im Repo; jede Erweiterung hat ihre eigene Lizenz (die App zeigt sie an). Der Visual Studio Marketplace von Microsoft wird nicht genutzt (seine Nutzungsbedingungen erlauben ihn nur in Microsoft-Produkten). | Dienst (Eclipse Public License 2.0 für die Server-Software) |

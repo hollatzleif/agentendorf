@@ -2274,6 +2274,25 @@ a.ablage-titel:hover { text-decoration: underline; }
 .bibliothekar-frage textarea { width: 100%; box-sizing: border-box; font: inherit; resize: vertical; }
 .bibliothekar-frage button { justify-self: end; }
 .bibliothekar-chat { flex: 1; min-height: 14rem; overflow: auto; padding: 0.3rem 0.6rem 0.6rem; }
+/* E294: Verlauf scrollt für sich, Eingabe sitzt fest unten im Fenster (vorher klebte sie mitten im Verlauf und Text schien darunter/dahinter durch) */
+.bibliothekar:has(.bibliothekar-chat) { width: min(32rem, calc(100vw - 1rem)); height: min(42rem, calc(100dvh - 2rem)); max-height: none; }
+.bibliothekar:has(.bibliothekar-chat) .bibliothekar-zitat { flex: none; max-height: 3.6rem; margin-bottom: 0.2rem; }
+.bibliothekar .bibliothekar-chat { display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding: 0; }
+:root .bibliothekar .bibliothekar-chat > .chat.eingebettet { flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 0; padding: 0; max-width: none; }
+:root .bibliothekar .chat.eingebettet > p.leise { display: none; }
+:root .bibliothekar .chat.eingebettet > .nachrichten { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; margin: 0; padding: 0.6rem 0.7rem; border-radius: 0; background: none; }
+:root .bibliothekar .chat.eingebettet > .laeufe { flex: none; display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 0.3rem; margin: 0; padding: 0.15rem 0.7rem 0; font-size: 0.72rem; scrollbar-width: none; }
+:root .bibliothekar .chat.eingebettet > .laeufe .lauf-chip { flex: none; margin: 0; }
+:root .bibliothekar .chat.eingebettet > .chat-eingabe { position: static; flex: none; margin: 0.35rem 0.6rem 0.6rem; inset: auto; }
+:root .bibliothekar .chat.eingebettet .chat-tipp { display: none; }
+:root .bibliothekar .chat.eingebettet .nachricht { max-width: 92%; }
+@media (max-width: 700px) { .bibliothekar:has(.bibliothekar-chat) { height: 78dvh; } }
+
+/* E294: Formeln (KaTeX) in Chats und Notizen */
+.markdown .katex { font-size: 1.08em; }
+.markdown .katex-display { margin: 0.6em 0; padding: 0.15em 0; overflow-x: auto; overflow-y: hidden; }
+.markdown .katex-display > .katex { white-space: nowrap; }
+.markdown .katex-error { color: inherit; opacity: 0.75; font-family: var(--schrift-mono, monospace); font-size: 0.9em; }
 @media (max-width: 700px) { .bibliothekar { left: 0.5rem !important; right: 0.5rem !important; top: auto !important; bottom: calc(0.5rem + env(safe-area-inset-bottom)) !important; width: auto; max-height: 70dvh; } }
 
 /* E261: Tastenkürzel-Einstellungen */

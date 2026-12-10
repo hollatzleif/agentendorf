@@ -3466,3 +3466,14 @@ Leif hat sich einen Corsair Xeneon Edge geholt (14,5″-Touch-Leiste, 2560 × 72
   - Die Schaltflächen der Kopfleiste sind größer (Touch).
 - **Bewusst nicht:** keine eigene Ansicht je Seite und kein eigenes Layout-System. Der Modus setzt auf die vorhandenen Seiten und ändert nur, wo das Format es lohnt. Seiten, die schon den ganzen Bildschirm nutzen (3D-Dorf, Atelier, Code-Editor, VS Code), bleiben, wie sie sind; sie bekommen nur die Navigation an den Rand.
 - Offen: Abnahme am echten Edge (Touch, Windows-/macOS-Skalierung, Programm-Fenster auf dem Edge).
+
+## E294 – Formeln in jedem Chat + Bibliothekar-Fenster aufgeräumt (10.12.)
+
+Leif: „wie scheiße sieht das bitte aus“ (Bibliothekar-Fenster im Apple-Look) und „wenn ein Agent mir etwas Mathematisches erklärt, alle Formeln immer mit LaTeX im Chat gerendert“.
+
+- **Formeln:** Die Markdown-Ansicht (Chats, Bibliothekar, Notizen, Zeitung, Karteikarten) setzt `$…$` und `$$…$$` mit **KaTeX** (remark-math + rehype-katex, fehlerhafte Formeln werden als Quelltext gezeigt statt abzustürzen). KaTeX statt MathJax: schneller, keine Laufzeit-Nachladung, rendert synchron.
+- **Vorbereitung** (`packages/shared/src/mathe.ts`, `matheVorbereiten`): `\( \)` → `$…$`, `\[ \]` und eine Zeile nur aus `$$…$$` → `$$`-Block; „0,50 $“ (Ziffer, Leerzeichen, Dollar) wird zu `\$`, damit Geldbeträge keine Formel aufmachen. Code (``` und `…`) bleibt unberührt.
+- **Agenten:** Der Systemprompt (`FORMELN` in kontext.ts) sagt allen Agenten: Mathe immer als LaTeX, im Satz `$…$`, Rechenwege als `$$…$$`, nie als Code oder Klartext; Dollar-Beträge als „USD“. Telegram zeigt Formeln weiter als Quelltext (kein Rendern dort).
+- **Bibliothekar-Fenster:** Die Eingabe klebte als Glas-Leiste mitten im Verlauf (`sticky` mit dem Abstand der Handy-Tab-Leiste) – Text schien darunter und dahinter durch. Jetzt: Kopf, Zitat (3 Zeilen), Verlauf scrollt für sich, Lauf-Chip, Eingabe fest unten; Titel/Motor-Zeile ausgeblendet (steht im Kopf bzw. „↗“), breiter (32rem) und höher. Gilt für Dorf und Apple.
+- KaTeX-Schriften werden nie als `data:` eingebettet (`assetsInlineLimit` in vite.config.ts) – die CSP erlaubt Schriften nur vom eigenen Ursprung; der CSP-Test des Editors hat das gefunden.
+- Test: `[mathe]` in der Attrappe liefert eine Antwort mit Formeln; e2e `formeln.spec.ts` (beide Designs, Desktop + Handy), Vitest `e294-formeln.test.ts`.

@@ -132,6 +132,8 @@ export default defineConfig({
   // E197: alles, was zum Editor im Codehaus gehört, liegt in assets/editor/ (siehe globIgnores oben)
   worker: { format: 'es', rollupOptions: { output: { entryFileNames: 'assets/editor/[name]-[hash].js', chunkFileNames: 'assets/editor/[name]-[hash].js' } } },
   build: {
+    // E294: Schriften (KaTeX) nie als data:-Adresse einbetten – die CSP des Servers erlaubt Schriften nur von 'self'
+    assetsInlineLimit: (datei: string) => (/\.(woff2?|ttf|otf|eot)$/i.test(datei) ? false : undefined),
     sourcemap: true,
     chunkSizeWarningLimit: 2000,
     rollupOptions: {

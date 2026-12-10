@@ -186,6 +186,7 @@ apps/web        React + Vite, eigener Mini-Router (src/router.ts), TanStack Quer
   src/edge.ts + edge.css E293: Xeneon-Edge-Modus je Gerät (localStorage dorf-edge: aus/quer/hochkant/auto) → html[data-edge]; Knopf
                   komponenten/EdgeKnopf.tsx in beiden Kopfleisten; quer = Navigation links + Inhalt nebeneinander (Reader: PDF-Seiten in
                   einer Reihe, useEdge() in PdfReader/Reader), hochkant = einspaltig, Datei unter dem Chat. Layout nur in edge.css
+  src/komponenten/Markdown.tsx E294: KaTeX (remark-math/rehype-katex) für $…$/$$…$$, vorher matheVorbereiten (packages/shared/src/mathe.ts: \( \[ → $, Geld-$ geschützt, Code unberührt)
   src/komponenten/Diktat.tsx E289: DiktierKnopf (MediaRecorder → WAV 16 kHz mono → POST /api/sprache, Server: spracheErkennen in geraete.ts), Text nur ins Feld
   src/komponenten/EingangFeld.tsx E266: EIN Eingabefeld (Taste E/➕ → Eingang.tsx, Programm-Schnelleingabe), rät per eingangEinordnen, Vorlagen
   src/nutzung.ts  E267: Zähler im Browser bündeln (minütlich/beim Verstecken), useAusgeblendet (Seitenleiste, Dorfplatz, Palette, Reiter)
@@ -329,7 +330,7 @@ bash apps/coding/test/start-test.sh        # Codehaus-Start ohne Docker (vorher 
 CADDY_BIN=caddy bash deploy/test/coding-zugang-test.sh   # echter Caddyfile + Dorf
 shellcheck -x -S warning deploy/dorf deploy/bootstrap.sh deploy/test/*.sh apps/coding/*.sh apps/coding/test/*.sh
 ```
-Lokal: `COOKIE_SICHER=false` setzen, wenn ohne HTTPS getestet wird (Dev-Server über Vite-Proxy braucht das). `DORF_MOTOR_ATTRAPPE=1` ersetzt beide Motoren durch die Attrappe (Befehle in der Nachricht: `[schreibe pfad]`, `[freigabe pfad]`, `[fehler]`, `[limit]`/`[limit claude-opus]` (Modell-Limit, E274), `[warte ms]`, `[pause ms]` (nach den Werkzeugen), `[helfer Gebäude|Auftrag]`, `[plan Gebäude|Titel; …]` (mit Freigabe), `[los Gebäude|Titel; Gebäude|Titel|1]` (Plan ohne Freigabe, dritter Teil = `nach`), `[nachschub]`, `<<werkzeug name {json}>>`).
+Lokal: `COOKIE_SICHER=false` setzen, wenn ohne HTTPS getestet wird (Dev-Server über Vite-Proxy braucht das). `DORF_MOTOR_ATTRAPPE=1` ersetzt beide Motoren durch die Attrappe (Befehle in der Nachricht: `[schreibe pfad]`, `[freigabe pfad]`, `[fehler]`, `[limit]`/`[limit claude-opus]` (Modell-Limit, E274), `[warte ms]`, `[pause ms]` (nach den Werkzeugen), `[helfer Gebäude|Auftrag]`, `[plan Gebäude|Titel; …]` (mit Freigabe), `[los Gebäude|Titel; Gebäude|Titel|1]` (Plan ohne Freigabe, dritter Teil = `nach`), `[nachschub]`, `[mathe]` (Antwort mit Formeln, E294), `<<werkzeug name {json}>>`).
 
 **Auf dem Server:** `dorf hilfe`. Deploy = Push auf `main` → GitHub Actions testet, baut das Image, schickt ein Bündel per SSH (erzwungener Befehl `empfangen`) → `dorf empfangen` schaltet um, prüft Gesundheit, rollt bei Fehler zurück.
 
@@ -392,6 +393,7 @@ Lokal: `COOKIE_SICHER=false` setzen, wenn ohne HTTPS getestet wird (Dev-Server �
 - [x] E213 (22.11.): Handschrift kann Mathe – Formeln ($…$ oder schlicht), Rechenwege am „=“ ausgerichtet, Brüche/Wurzeln/∑∫, Markdown-Tabellen mit Handgitter (handformel.py + Hershey); „=“ wird nicht mehr zu „-“
 - [x] E214 (22.11.): Handschrift realistischer – gerade Linien wie GoodNotes (Tabellen, Bruchstriche), ruhigere Formeln, gleichmäßiger Stift, Logik-Zeichen (∧ ∨ ¬ ↔ ⊢ ⊨ ⊤ ⊥ □), Wahrheitstafeln mittig
 - [x] E215 (22.11.): Handschrift `stil: einheitlich` (Standard) – EINE Hand für Text, Formeln und Tabellen (Schreiber-Profil je Dokument, jedes Zeichen einmalig verformt, Wortgrundlinien, Unterschneiden); `stil: ki` = KI-Modell für freien Fließtext
+- [x] E294 (10.12.): Formeln in jedem Chat mit KaTeX ($…$, $$…$$; Agenten schreiben Mathe immer als LaTeX), Bibliothekar-Fenster aufgeräumt (Verlauf scrollt, Eingabe fest unten)
 - [x] E293 (10.12.): Xeneon-Edge-Modus – Knopf neben Ablage/Hell-Dunkel (Dorf + Apple): Normal · quer (2560×720: Navigation links, PDF-Seiten nebeneinander, Text in Spalten, Chat + Datei Seite an Seite, Heute in Spalten) · hochkant (720×2560: einspaltig, Datei unter dem Chat) · automatisch nach Fensterform; nur dieses Gerät – Abnahme am echten Edge steht aus
 - [x] E292 (09.12.): Atelier „＋ Bild“ – Bilder im Internet suchen (Openverse, freie CC-Bilder, landen mit Lizenz-Notiz in Atelier/bilder/internet/), Sticker-Packs (OpenMoji), als neue Ebene in die Mitte + gleich transformieren, „Hintergrund gleich entfernen“ mit besserem Modell (IS-Net) – Rechenraum-Image (+176 MB) kommt mit dem Deploy, Abnahme am Gerät steht aus
 - [x] E291 (09.12.): Reader mit schwebender Schnellleiste unten (Text · Stift · Radierer), Fensterleiste klebt beim Scrollen oben (Dorf + Apple)

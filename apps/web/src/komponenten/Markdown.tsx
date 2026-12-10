@@ -1,6 +1,10 @@
 import { useMemo } from 'react';
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
+import rehypeKatex from 'rehype-katex';
+import 'katex/dist/katex.min.css';
+import { matheVorbereiten } from '@dorf/shared';
 import { rohUrl } from '../api';
 import { bibliothekUrl, linkKlick } from '../router';
 import { alleDateien, ordnerVon, relativAufloesen, useBaum, wikilinkAufloesen } from '../vaultHilfen';
@@ -19,7 +23,7 @@ export function Markdown({ inhalt, pfad }: { inhalt: string; pfad: string }) {
 
   const vorbereitet = useMemo(
     () =>
-      rumpf
+      matheVorbereiten(rumpf)
         .replace(/!\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g, (_m, name: string) => {
           const ziel = wikilinkAufloesen(name, dateien);
           return ziel ? `![${name}](dorfroh:${encodeURIComponent(ziel)})` : `*fehlt: ${name}*`;
@@ -40,7 +44,8 @@ export function Markdown({ inhalt, pfad }: { inhalt: string; pfad: string }) {
         </details>
       )}
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={[remarkGfm, remarkMath]}
+        rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: 'ignore' }]]}
         urlTransform={(url) => (/^(dorf|dorfroh|dorffehlt):/.test(url) ? url : defaultUrlTransform(url))}
         components={{
           a: ({ href = '', children }) => {

@@ -89,6 +89,7 @@ export async function systemPromptBauen(
   return `Du bist ein Agent im Agentendorf von Leif. Gebäude: ${a.gebaeude}. Aktion: ${a.aktionName}.
 Jetzt: ${jetztText(a.jetzt)} (Europe/Vienna). Motor: ${a.motor}, Stufe: ${a.stufe}.
 Antworte auf Deutsch. Der Vault ist ein Obsidian-Vault; Pfade sind relativ zum Vault.
+${FORMELN}
 
 <stadtordnung>
 ${stadtordnung}
@@ -110,6 +111,10 @@ Beende jeden Lauf mit dem Abschnitt „## Zusammenfassung“ (Auftrag, Getan, En
     a.wissen ? ' Leif sieht die Zusammenfassung nicht (sie ist fürs Protokoll, die App klappt sie ein) – wiederhole darin nicht deine Antwort, halte sie knapp.' : ''
   }`;
 }
+
+/** E294 (Leifs Wunsch): Mathe im Chat immer als LaTeX – die App setzt $…$ und $$…$$ mit KaTeX. */
+export const FORMELN =
+  'Mathematik schreibst du IMMER als LaTeX: im Satz $…$ (z. B. $v^T H v > 0$), abgesetzte Formeln und Rechenwege als $$…$$ in eigenem Absatz (mehrzeilig mit \\begin{aligned}…\\end{aligned}). Nie Formeln als Code (`…`) oder in Klartext wie v^T H v. Geldbeträge mit Dollar als „5 USD“ schreiben, nicht „5 $“. Die App setzt die Formeln; Telegram zeigt sie als Quelltext.';
 
 /**
  * E210 (Leifs Wunsch): wie der Bürgermeister Leif antwortet. Zwei Fälle – etwas erledigt → „Erledigt“/„Für dich“ und

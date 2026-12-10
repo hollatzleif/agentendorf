@@ -1244,3 +1244,4 @@ export interface WartetAuf {
   /** E267: sonntags/montags, solange die Wochenreview der Planungswoche offen ist (Montag als JJJJ-MM-TT) */
   wochenreview?: string;
 }
+export * from './mathe.js';

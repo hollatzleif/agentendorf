@@ -81,7 +81,11 @@ export function attrappe(name: 'api' | 'claude-code' | 'coding'): Motor {
         });
       }
       if (m.includes('[nachschub]')) for (const n of a.nachschub?.() ?? []) yield { typ: 'nachricht', rolle: 'nutzer', text: n };
-      const teile = ['Erledigt. ', `(${name}, ${a.modell}, ${a.anhaenge.length} Anhänge, Verlauf: ${a.verlauf.apiNachrichten.length}${a.projekt ? `, Projekt: ${a.projekt}` : ''})`];
+      // E294: [mathe] – Antwort mit Formeln (Test für das Setzen mit KaTeX)
+      const mathe = m.includes('[mathe]')
+        ? 'Mit Testvektoren zeigst du, dass $H$ **indefinit** ist: Du brauchst $v, w$ mit $v^T H v > 0$ und $w^T H w < 0$. Am einfachsten nimmst du Einheitsvektoren, denn $e_i^T H e_i = h_{ii}$.\n\n$$\nH = \\begin{pmatrix} 2 & 0 \\\\ 0 & -2 \\end{pmatrix}, \\quad \\frac{\\partial f}{\\partial x} = 0\n$$\n\nDas kostet 0,50 $ am Tag. '.repeat(3)
+        : '';
+      const teile = [mathe + 'Erledigt. ', `(${name}, ${a.modell}, ${a.anhaenge.length} Anhänge, Verlauf: ${a.verlauf.apiNachrichten.length}${a.projekt ? `, Projekt: ${a.projekt}` : ''})`];
       for (const t of teile) yield { typ: 'text', text: t };
       const antwort = `${teile.join('')}\n\n## Zusammenfassung\n### Auftrag\n${m.slice(0, 80)}\n### Getan\nTest-Lauf.\n### Entschieden\n–\n### Offen\nNichts.\n### Auffälligkeiten\n–`;
       yield { typ: 'nachricht', rolle: 'agent', text: antwort, roh: { role: 'assistant', content: [{ type: 'text', text: antwort }] } };
