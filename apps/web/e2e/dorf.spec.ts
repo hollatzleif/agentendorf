@@ -676,6 +676,8 @@ test('Marktplatz-Kalender: Termin in der Woche ziehen (Zeit und Tag) und unten v
   await page.getByRole('tab', { name: 'Tag' }).click();
   const t = page.locator('.raster-termin[data-termin="Lernen"]');
   await expect(t).toBeVisible();
+  // in die Mitte holen – der Griff unten darf nicht unter dem Bildschirmrand liegen
+  await t.evaluate((e) => e.scrollIntoView({ block: 'center' }));
   // um 1 Stunde nach unten ziehen (44 px je Stunde)
   const b = (await t.boundingBox())!;
   await page.mouse.move(b.x + b.width / 2, b.y + 10);

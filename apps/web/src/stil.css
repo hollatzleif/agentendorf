@@ -104,6 +104,8 @@ button:focus-visible, .knopf:focus-visible, a:focus-visible { outline: 3px solid
 .marke { display: flex; align-items: center; gap: 0.5rem; font-weight: 900; color: var(--kopf-text); text-decoration: none; text-shadow: 0 2px 0 var(--navy-dunkel); }
 .kopf nav { display: flex; gap: 0.25rem; flex: 1; }
 .kopf nav a { padding: 0.3rem 0.8rem; border-radius: 12px; color: var(--kopf-text); text-decoration: none; font-weight: 800; border: 2px solid transparent; }
+/* E293: „Wartet 6“ nicht umbrechen – eine zweite Zeile machte die klebende Kopfleiste doppelt so hoch */
+@media (min-width: 761px) { .kopf nav a { white-space: nowrap; } }
 .kopf nav a:hover { background: rgb(255 255 255 / 0.12); }
 .kopf nav a.aktiv { background: linear-gradient(var(--akzent-hell), var(--gruen-2)); color: #fff; border-color: var(--gruen-dunkel); text-shadow: 0 1px 0 var(--gruen-dunkel); box-shadow: 0 3px 0 var(--gruen-dunkel); }
 .status { display: flex; align-items: center; gap: 0.6rem; }
