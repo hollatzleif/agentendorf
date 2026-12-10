@@ -685,6 +685,9 @@ test('Marktplatz-Kalender: Termin in der Woche ziehen (Zeit und Tag) und unten v
   await page.mouse.up();
   await expect.poll(() => gesendet.length).toBe(1);
   expect(gesendet[0]).toMatchObject({ id: 'e1', vonKalender: 'leif', termin: { titel: 'Lernen', start: `${heute}T10:00`, ende: `${heute}T11:00` } });
+  // nach dem Speichern lädt der Kalender neu (der Nachbau liefert weiter 9–10 Uhr) – erst messen, wenn der Termin wieder dort steht
+  // (sonst griff der Test auf langsamen Rechnern neben den Griff)
+  await expect.poll(async () => Math.round((await t.boundingBox())?.y ?? -1)).toBe(Math.round(b.y));
   // unten am Griff um 30 min verlängern
   const g = (await t.getByLabel('Lernen verlängern').boundingBox())!;
   await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
