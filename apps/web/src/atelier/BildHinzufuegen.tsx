@@ -142,7 +142,15 @@ function InternetSuche({ einfuegen, freistellenMoeglich, arbeitet }: { einfuegen
         {treffer.map((t) => (
           <li key={t.id}>
             <button type="button" onClick={() => void holen(t)} disabled={!!holt || arbeitet} title={`${t.titel}${t.urheber ? ` – ${t.urheber}` : ''} · ${t.lizenz}`} aria-label={`${t.titel} einfügen`}>
-              <img src={`/api/atelier/internet/vorschau/${t.id}`} alt="" loading="lazy" decoding="async" />
+              <img
+                src={`/api/atelier/internet/vorschau/${t.id}`}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                // E295: keine Vorschau (Openverse/Quelle antwortet nicht) → Titel statt kaputtem Bild-Symbol
+                onError={(e) => e.currentTarget.parentElement?.classList.add('ohne-vorschau')}
+              />
+              <span className="at-fund-titel">{t.titel}</span>
               {holt === t.id && <span className="at-kreisel" />}
               <span className="at-fund-lizenz">{t.lizenz}</span>
             </button>

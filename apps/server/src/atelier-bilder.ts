@@ -31,6 +31,7 @@ const ZEIT_MS = 15_000;
 const BILD_ZEIT_MS = 45_000;
 const SEITE_GROESSE = 20;
 const VORSCHAU_SPEICHER_MAX = 40 * 1024 * 1024;
+const BILD_ACCEPT = '*/*'; // E295, siehe bild()
 
 const Uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
 const text = (max: number) => z.string().nullish().transform((s) => (s ? s.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max) : null));
@@ -146,8 +147,11 @@ export function atelierBilderRouten(app: FastifyInstance, a: { konfig: Konfig; v
       throw new DorfFehler(502, 'Openverse: Antwort nicht lesbar.');
     }
   };
+  // E295: Openverse verhandelt das Format fehlerhaft – bei vielen Flickr-Bildern antwortet /thumb/ auf „Accept: image/…“
+  // (auch image/jpeg, obwohl es JPEG liefert) mit 406 „Could not satisfy the request Accept header“; mit */* kommt das Bild.
+  // Was ankommt, prüfen ohnehin die Anfangsbytes (bildTyp) – nur PNG/JPEG/WebP werden angenommen.
   const bild = async (id: string, voll: boolean) => {
-    const { inhalt } = await abruf(`/v1/images/${id}/thumb/${voll ? '?full_size=true&compressed=false' : ''}`, voll ? BILD_HOLEN_MAX : VORSCHAU_MAX, voll ? BILD_ZEIT_MS : ZEIT_MS, 'image/png,image/jpeg,image/webp');
+    const { inhalt } = await abruf(`/v1/images/${id}/thumb/${voll ? '?full_size=true&compressed=false' : ''}`, voll ? BILD_HOLEN_MAX : VORSCHAU_MAX, voll ? BILD_ZEIT_MS : ZEIT_MS, BILD_ACCEPT);
     const mime = bildTyp(inhalt);
     if (!mime) throw new DorfFehler(502, 'Openverse hat kein Bild geliefert, das das Atelier annimmt (nur PNG, JPEG, WebP).');
     return { inhalt, mime };

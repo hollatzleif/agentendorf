@@ -34,7 +34,7 @@ const treffer = (id: string, titel: string, extra: Record<string, unknown> = {})
 });
 
 const fragen: string[] = [];
-let sonder: ((u: URL, res: http.ServerResponse) => boolean) | null = null;
+let sonder: ((u: URL, res: http.ServerResponse, req: http.IncomingMessage) => boolean) | null = null;
 let server: http.Server;
 let basis = '';
 let d: Awaited<ReturnType<typeof testDorf>>;
@@ -44,7 +44,7 @@ beforeAll(async () => {
   server = http.createServer((req, res) => {
     const u = new URL(req.url ?? '/', 'http://x');
     fragen.push(`${u.pathname}${u.search}`);
-    if (sonder?.(u, res)) return;
+    if (sonder?.(u, res, req)) return;
     const json = (o: unknown) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(o));
     if (u.pathname === '/v1/images/')
       return json({
@@ -139,6 +139,19 @@ describe('E292 Vorschau', () => {
     expect(r.rawPayload.equals(PNG)).toBe(true);
     expect((await get(`/api/atelier/internet/vorschau/${ID}`)).statusCode).toBe(200);
     expect(fragen).toEqual([`/v1/images/${ID}/thumb/`]); // zweites Mal aus dem Speicher
+  });
+
+  it('E295: fragt mit Accept */* – Openverse antwortet auf „image/…“ oft mit 406', async () => {
+    // Nachbau des echten Verhaltens (geprüft am 11.12. gegen api.openverse.org: Flickr-JPEGs → 406 bei image/jpeg, 200 bei */*)
+    sonder = (u, res, req) => {
+      if (!u.pathname.endsWith('/thumb/')) return false;
+      if (req.headers.accept !== '*/*') return (res.writeHead(406, { 'content-type': 'application/json' }).end('{"detail":"Could not satisfy the request Accept header."}'), true);
+      return (res.writeHead(200, { 'content-type': 'image/png' }).end(PNG), true);
+    };
+    const ID3 = ID.replace(/.$/, ID.endsWith('0') ? '1' : '0');
+    const r = await get(`/api/atelier/internet/vorschau/${ID3}`);
+    expect(r.statusCode).toBe(200);
+    expect(r.rawPayload.equals(PNG)).toBe(true);
   });
 
   it('lehnt SVG/HTML und fremde Kennungen ab', async () => {

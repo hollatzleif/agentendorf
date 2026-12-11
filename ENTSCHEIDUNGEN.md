@@ -3477,3 +3477,12 @@ Leif: „wie scheiße sieht das bitte aus“ (Bibliothekar-Fenster im Apple-Look
 - **Bibliothekar-Fenster:** Die Eingabe klebte als Glas-Leiste mitten im Verlauf (`sticky` mit dem Abstand der Handy-Tab-Leiste) – Text schien darunter und dahinter durch. Jetzt: Kopf, Zitat (3 Zeilen), Verlauf scrollt für sich, Lauf-Chip, Eingabe fest unten; Titel/Motor-Zeile ausgeblendet (steht im Kopf bzw. „↗“), breiter (32rem) und höher. Gilt für Dorf und Apple.
 - KaTeX-Schriften werden nie als `data:` eingebettet (`assetsInlineLimit` in vite.config.ts) – die CSP erlaubt Schriften nur vom eigenen Ursprung; der CSP-Test des Editors hat das gefunden.
 - Test: `[mathe]` in der Attrappe liefert eine Antwort mit Formeln; e2e `formeln.spec.ts` (beide Designs, Desktop + Handy), Vitest `e294-formeln.test.ts`.
+
+## E295 – Atelier: Vorschauen aus Openverse kamen nicht (11.12.)
+
+Leif: Die Trefferkacheln in „＋ Bild → Internet“ blieben leer, Openverse antwortete mit HTTP 406.
+
+- **Ursache (gegen api.openverse.org geprüft):** `/v1/images/<id>/thumb/` verhandelt das Format fehlerhaft. Bei vielen Flickr-Bildern kommt auf `Accept: image/png,image/jpeg,image/webp` – und sogar auf `image/*` – ein 406 „Could not satisfy the request Accept header“, obwohl dasselbe Bild mit `Accept: */*` als JPEG geliefert wird. Von 20 Treffern zu „tree“ scheiterten 12, mit `*/*` keiner (Vorschau und volle Größe).
+- **Lösung:** Bildabrufe fragen mit `Accept: */*` (`BILD_ACCEPT`). Sicher bleibt es, weil die Anfangsbytes entscheiden (`bildTyp`: nur PNG/JPEG/WebP), nicht der Content-Type; die Suche fragt weiter nur `application/json`.
+- Kacheln ohne Vorschau zeigen jetzt den Titel statt des kaputten Bild-Symbols.
+- Test: Nachbau, der wie Openverse nur bei `*/*` liefert (e292-atelier-bilder.test.ts).
