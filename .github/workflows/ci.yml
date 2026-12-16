@@ -246,6 +246,9 @@ jobs:
           echo "coding_hat=$HATC" >> "$GITHUB_OUTPUT"
       - name: Images bauen
         run: |
+          # 16.12.: hinterlegte Docker-Hub-Anmeldung des Runners war kaputt (401, dann 429 „too many failed login
+          # attempts“) – wir brauchen keine, öffentliche Images gehen anonym
+          docker logout 2>/dev/null || true
           docker build -t agentendorf:ci .
           docker build -f apps/werkstatt/Dockerfile -t agentendorf-werkstatt:ci .
       - name: Rechenraum-Image bauen (nur wenn der Server es noch nicht hat)
