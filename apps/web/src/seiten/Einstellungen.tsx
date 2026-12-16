@@ -470,7 +470,7 @@ function Geraete() {
             noch {Math.floor(rest / 60)}:{String(rest % 60).padStart(2, '0')} gültig, nur einmal
           </div>
           <p>
-            Am Cardputer: <b>Agentendorf → Einstellungen → Koppeln</b>, als Dorf-Adresse <code>{window.location.host}</code> und dann diesen Code eintippen.
+            Am Cardputer: <b>Agentendorf → Einstellungen → Koppeln</b>, als Dorf-Adresse <code>{window.location.host}</code> und dann diesen Code eintippen. Für Edgar im Programm: ⚙ in seinem Fenster, dort den Code eintragen.
           </p>
         </div>
       )}

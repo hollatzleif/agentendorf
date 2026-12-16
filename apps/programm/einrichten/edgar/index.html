@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <title>Edgar</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="stylesheet" href="edgar.css" />
+  </head>
+  <body>
+    <div id="app" class="lage-quer">
+      <!-- Edgars Zimmer: hier lebt er -->
+      <section id="zimmer" aria-label="Edgar">
+        <div class="kopfzeile">
+          <span id="uhr" class="uhr">--:--</span>
+          <span id="lage-text" class="leise"></span>
+          <span class="platz"></span>
+          <button id="knopf-dorf" class="klein" type="button" title="Dorf-Fenster zeigen">🏘</button>
+          <button id="knopf-einstellungen" class="klein" type="button" title="Einstellungen">⚙</button>
+        </div>
+        <div id="raum">
+          <div class="fenster-bild" aria-hidden="true"><span class="stern s1"></span><span class="stern s2"></span><span class="mond"></span></div>
+          <div class="regal" aria-hidden="true"><i></i><i></i><i></i><i class="schraeg"></i></div>
+          <div class="pflanze" aria-hidden="true"><b></b><b></b><b></b></div>
+          <div class="tisch" aria-hidden="true"><div class="laptop"><div class="schirm"></div></div><div class="tasse"></div></div>
+          <div class="boden" aria-hidden="true"></div>
+          <div id="figur" class="figur zustand-bereit" style="--x: 40%">
+            <div id="blase" class="blase" hidden></div>
+            <svg viewBox="0 0 100 140" aria-hidden="true">
+              <g class="koerper-ganz">
+                <ellipse class="schatten" cx="50" cy="136" rx="24" ry="4" />
+                <g class="bein links"><rect x="38" y="98" width="9" height="30" rx="4.5" /><ellipse cx="41" cy="129" rx="8" ry="4.5" class="schuh" /></g>
+                <g class="bein rechts"><rect x="53" y="98" width="9" height="30" rx="4.5" /><ellipse cx="59" cy="129" rx="8" ry="4.5" class="schuh" /></g>
+                <g class="arm links"><rect x="20" y="64" width="9" height="30" rx="4.5" /><circle cx="24.5" cy="95" r="5" class="haut" /></g>
+                <path class="rumpf" d="M28 62 Q50 52 72 62 L70 104 Q50 110 30 104 Z" />
+                <path class="weste" d="M44 60 L50 78 L56 60" />
+                <g class="arm rechts"><rect x="71" y="64" width="9" height="30" rx="4.5" /><circle cx="75.5" cy="95" r="5" class="haut" /></g>
+                <g class="kopf">
+                  <circle cx="50" cy="36" r="22" class="haut" />
+                  <path class="haare" d="M28 34 Q30 12 52 13 Q72 14 73 32 Q64 22 50 24 Q38 24 28 34 Z" />
+                  <g class="augen"><ellipse cx="42" cy="37" rx="2.8" ry="3.4" /><ellipse cx="58" cy="37" rx="2.8" ry="3.4" /></g>
+                  <path class="mund" d="M44 47 Q50 51 56 47" />
+                  <circle class="wange" cx="36" cy="44" r="3" /><circle class="wange" cx="64" cy="44" r="3" />
+                  <g class="brille"><circle cx="42" cy="37" r="6" /><circle cx="58" cy="37" r="6" /><path d="M48 37 L52 37" /></g>
+                </g>
+              </g>
+            </svg>
+            <div class="zz" aria-hidden="true"><span>z</span><span>z</span><span>Z</span></div>
+          </div>
+        </div>
+        <div id="status" class="status leise"></div>
+      </section>
+
+      <!-- Chat -->
+      <section id="chat" aria-label="Chat mit Edgar">
+        <div id="verlauf" class="verlauf" role="log" aria-live="polite"></div>
+        <div id="wartet" class="wartet leise" hidden></div>
+        <div class="schnell" id="schnell">
+          <button type="button" data-text="Was steht heute an?">Heute</button>
+          <button type="button" data-text="Zeig mir meine offenen To-dos.">To-dos</button>
+          <button type="button" data-text="Starte einen Pomodoro.">🍅 Pomodoro</button>
+          <button type="button" data-text="Was macht der Bürgermeister gerade?">Bürgermeister</button>
+        </div>
+        <form id="eingabe" class="eingabe">
+          <textarea id="text" rows="1" placeholder="Sag Edgar, was er tun soll …" spellcheck="true"></textarea>
+          <button id="stopp" class="stopp" type="button" title="Stopp (Not-Aus)" hidden>■</button>
+          <button id="senden" class="senden" type="submit" title="Senden (Enter)">➤</button>
+        </form>
+      </section>
+
+      <!-- Bühne -->
+      <section id="buehne" aria-label="Bühne">
+        <div class="buehne-kopf">
+          <h2 id="buehne-titel">Bühne</h2>
+          <span class="platz"></span>
+          <button id="buehne-leeren" class="klein" type="button" title="Bühne leeren" hidden>✕</button>
+        </div>
+        <div id="buehne-inhalt" class="buehne-inhalt"></div>
+      </section>
+    </div>
+
+    <!-- Einrichtung / Einstellungen -->
+    <div id="einrichtung" class="decke" hidden>
+      <div class="karte-fenster">
+        <h2>Edgar einrichten</h2>
+        <div class="schritt">
+          <h3><span id="claude-haken">○</span> 1 · Edgars Kopf: Claude Code mit deinem Abo</h3>
+          <p id="claude-text" class="leise"></p>
+          <div id="claude-anleitung" hidden>
+            <p class="leise">Einmal im Terminal installieren (offizielles Installationsprogramm), dann <code>claude</code> starten und mit deinem Claude-Abo anmelden:</p>
+            <pre id="claude-befehl"></pre>
+            <div class="zeile"><button id="claude-pruefen" type="button">Nochmal prüfen</button></div>
+          </div>
+        </div>
+        <div class="schritt">
+          <h3><span id="dorf-haken">○</span> 2 · Mit dem Dorf koppeln</h3>
+          <p class="leise">Im Dorf: Einstellungen → Cardputer &amp; Geräte → „Cardputer koppeln“ (gilt auch für Edgar). Den 6-stelligen Code hier eintragen.</p>
+          <form id="koppeln">
+            <label>Dorf-Adresse <input id="k-adresse" autocomplete="url" spellcheck="false" placeholder="https://…" required /></label>
+            <label>Code <input id="k-code" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" placeholder="123456" required /></label>
+            <div class="zeile">
+              <button class="haupt" type="submit" id="k-los">Koppeln</button>
+              <button type="button" id="entkoppeln" hidden>Entkoppeln</button>
+            </div>
+          </form>
+        </div>
+        <div class="schritt">
+          <h3>Gespräch</h3>
+          <div class="zeile">
+            <button type="button" id="neu-anfangen">Neu anfangen</button>
+            <span class="leise">Verlauf und Sitzung weg – was Edgar sich gemerkt hat, bleibt.</span>
+          </div>
+        </div>
+        <p class="fehler" id="e-fehler" role="alert"></p>
+        <div class="zeile ende"><button class="haupt" type="button" id="e-schliessen">Fertig</button></div>
+        <p class="leise klein-text" id="e-version"></p>
+      </div>
+    </div>
+    <script src="edgar.js"></script>
+  </body>
+</html>

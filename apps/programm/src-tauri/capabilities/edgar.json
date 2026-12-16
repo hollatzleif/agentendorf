@@ -1,0 +1,19 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "edgar",
+  "description": "E297: Edgars lokales Fenster (einrichten/edgar/) – nur Edgars eigene Befehle, keine Dateien, keine Shell, keine Plugins",
+  "windows": ["edgar"],
+  "permissions": [
+    "allow-edgar-stand",
+    "allow-edgar-neues",
+    "allow-edgar-senden",
+    "allow-edgar-stopp",
+    "allow-edgar-neu",
+    "allow-edgar-buehne",
+    "allow-edgar-koppeln",
+    "allow-edgar-entkoppeln",
+    "allow-edgar-dorf",
+    "allow-edgar-aktion",
+    "allow-edgar-dorf-zeigen"
+  ]
+}

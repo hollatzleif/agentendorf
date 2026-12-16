@@ -145,6 +145,9 @@ export function Anleitung() {
         <li>
           Die Knöpfe über dem Eingabefeld zeigen Uhren, To-dos, Termine & Co. sofort, ohne ihn zu fragen. „↗ Im Hauptfenster“ öffnet das Gezeigte groß im Dorf. Was er sich merken soll, sag ihm einfach – sein Gedächtnis liegt in <code>Rathaus/edgar/gedaechtnis.md</code>.
         </li>
+        <li>
+          <b>Edgar im Programm</b> (ab der neuen Programm-Version): Er lebt dann als kleine Figur auf dem Edge und läuft auch ohne offenes Dorf – sein Kopf ist <code>claude</code> auf deinem PC mit deinem Abo. Einrichten über ⚙ in seinem Fenster: einmal Claude Code installieren und anmelden, dann mit einem Code aus <L href="/einstellungen#geraete">Einstellungen → Cardputer & Geräte</L> („Cardputer koppeln“ gilt auch für ihn) koppeln. Danach öffnet der Edge-Knopf ihn statt der Dorf-Seite; in der Leiste steht „Edgar öffnen“. Den PC selbst bedienen kann er noch nicht – das kommt als Nächstes.
+        </li>
       </ul>
 
       <h2>

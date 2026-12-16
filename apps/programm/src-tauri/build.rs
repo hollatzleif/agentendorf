@@ -11,6 +11,18 @@ fn main() {
         "glocke",
         "glocke_stopp",
         "edge_fenster",
+        // E297: nur für das lokale Edgar-Fenster (capabilities/edgar.json)
+        "edgar_stand",
+        "edgar_neues",
+        "edgar_senden",
+        "edgar_stopp",
+        "edgar_neu",
+        "edgar_buehne",
+        "edgar_koppeln",
+        "edgar_entkoppeln",
+        "edgar_dorf",
+        "edgar_aktion",
+        "edgar_dorf_zeigen",
     ])))
     .expect("tauri-build");
 }

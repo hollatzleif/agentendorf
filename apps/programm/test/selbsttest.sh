@@ -9,11 +9,21 @@ KONF=$(mktemp -d)
 mkdir -p "$KONF/app.agentendorf.dorf"
 printf '{"adresse":"%s/","autostart_eingerichtet":true}\n' "$DORF" > "$KONF/app.agentendorf.dorf/einstellungen.json"
 cargo build -q
-AUS=$(XDG_CONFIG_HOME="$KONF" DORF_PROGRAMM_SELBSTTEST=1 timeout 60 xvfb-run -a dbus-run-session -- ./target/debug/agentendorf 2>&1 || true)
+lauf() { XDG_CONFIG_HOME="$KONF" DORF_PROGRAMM_SELBSTTEST=1 timeout 60 xvfb-run -a dbus-run-session -- ./target/debug/agentendorf 2>&1 || true; }
+AUS=$(lauf)
 echo "$AUS" | grep SELBSTTEST || true
 echo "$AUS" | grep -q 'SELBSTTEST zaehler 3' || { echo "FEHLER: erlaubter Befehl kam nicht an"; echo "$AUS" | tail -30; exit 1; }
 echo "$AUS" | grep -q 'SELBSTTEST glocke schlag 2' || { echo "FEHLER: Glocke kam nicht an"; echo "$AUS" | tail -30; exit 1; }
 echo "$AUS" | grep -q 'SELBSTTEST glocke_stopp' || { echo "FEHLER: glocke_stopp kam nicht an"; echo "$AUS" | tail -30; exit 1; }
 echo "$AUS" | grep -q 'SELBSTTEST edge_fenster normal' || { echo "FEHLER: edge_fenster kam nicht an"; echo "$AUS" | tail -30; exit 1; }
 echo "$AUS" | grep -q 'SELBSTTEST zaehler 777' || { echo "FEHLER: ein verbotener Befehl war erlaubt (666) oder der Test lief nicht"; echo "$AUS" | tail -30; exit 1; }
+# E297: Edgar gekoppelt → der Edge-Knopf im Dorf öffnet Edgars lokales Fenster; dessen Seite erreicht ihre Befehle,
+# die Dorf-Seite weiterhin keinen davon (zaehler 777)
+mkdir -p "$KONF/app.agentendorf.dorf/edgar"
+printf '{"dorf":"%s/","token":"%s"}\n' "$DORF" "$(printf 'ab%.0s' $(seq 32))" > "$KONF/app.agentendorf.dorf/edgar/konto.json"
+AUS=$(lauf)
+echo "$AUS" | grep SELBSTTEST || true
+echo "$AUS" | grep -q 'SELBSTTEST edgar_fenster normal' || { echo "FEHLER: Edgars Fenster ging nicht auf"; echo "$AUS" | tail -30; exit 1; }
+echo "$AUS" | grep -q 'SELBSTTEST edgar_stand' || { echo "FEHLER: Edgars Seite erreicht ihre Befehle nicht"; echo "$AUS" | tail -30; exit 1; }
+echo "$AUS" | grep -q 'SELBSTTEST zaehler 777' || { echo "FEHLER: die Dorf-Seite durfte einen verbotenen Befehl (mit Edgar)"; echo "$AUS" | tail -30; exit 1; }
 echo "Selbsttest bestanden: erlaubt nur, was freigegeben ist."
