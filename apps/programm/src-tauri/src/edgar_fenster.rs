@@ -34,6 +34,11 @@ fn lokal(u: &tauri::Url) -> bool {
     u.scheme() == "tauri" || u.host_str() == Some("tauri.localhost")
 }
 
+/// Edgars eigene Seiten: nur der Ordner edgar/ der lokalen Seiten – ein Link im Chat kann das Fenster nirgendwohin führen
+fn edgar_seite(u: &tauri::Url) -> bool {
+    lokal(u) && u.path().starts_with("/edgar/")
+}
+
 /// Edgars Fenster öffnen oder nach vorn holen – auf dem Edge randlos, sonst im Edge-Format
 pub fn oeffnen(app: &AppHandle) -> Result<(), String> {
     if let Some(w) = app.get_webview_window(EDGAR) {
@@ -53,8 +58,12 @@ pub fn oeffnen(app: &AppHandle) -> Result<(), String> {
         .background_color(tauri::window::Color(0, 0, 0, 255))
         .visible(false)
         .on_navigation(move |ziel| {
-            if lokal(ziel) {
+            if edgar_seite(ziel) {
                 return true;
+            }
+            // eine andere „lokale“ Adresse (aus einem Link im Chat) ist keine Seite von Edgar – und nichts für den Browser
+            if lokal(ziel) {
+                return false;
             }
             if ziel.scheme() == "https" {
                 let _ = h.opener().open_url(ziel.as_str(), None::<&str>);
@@ -298,4 +307,20 @@ pub fn rahmen_waechter(app: AppHandle) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fenster_laedt_nur_edgars_seiten() {
+        let u = |s: &str| tauri::Url::parse(s).unwrap();
+        assert!(edgar_seite(&u("tauri://localhost/edgar/index.html")));
+        assert!(edgar_seite(&u("http://tauri.localhost/edgar/index.html")));
+        // ein Link aus dem Chat auf eine „lokale“ Adresse ist keine Seite von Edgar
+        assert!(!edgar_seite(&u("https://tauri.localhost/irgendwas")));
+        assert!(!edgar_seite(&u("tauri://localhost/index.html")));
+        assert!(!edgar_seite(&u("https://beispiel.example/edgar/index.html")));
+    }
 }

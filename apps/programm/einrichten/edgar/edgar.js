@@ -15,6 +15,42 @@ function el(tag, klasse, text) {
 }
 
 const SVG = 'http://www.w3.org/2000/svg';
+/** Text in die Zwischenablage – mit Rückfall für Webviews ohne Clipboard-API */
+async function kopieren(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch (err) {
+    const t = document.createElement('textarea');
+    t.value = text;
+    t.setAttribute('readonly', '');
+    t.style.cssText = 'position:fixed;opacity:0;pointer-events:none';
+    document.body.append(t);
+    t.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e2) { ok = false; }
+    t.remove();
+    return ok;
+  }
+}
+/** Codeblock mit Knopf „Kopieren“ (erscheint beim Darüberfahren) */
+function codeBlock(text) {
+  const huelle = el('div', 'codeblock');
+  const k = el('button', 'kopieren');
+  k.type = 'button';
+  k.title = 'Kopieren';
+  k.setAttribute('aria-label', 'Code kopieren');
+  k.append(ikon('kopie'));
+  k.addEventListener('click', async () => {
+    const ok = await kopieren(text);
+    k.replaceChildren(ikon(ok ? 'haken' : 'x'));
+    k.classList.toggle('ok', ok);
+    clearTimeout(k.uhr);
+    k.uhr = setTimeout(() => { k.replaceChildren(ikon('kopie')); k.classList.remove('ok'); }, 1400);
+  });
+  huelle.append(el('pre', '', text), k);
+  return huelle;
+}
 function ikon(name, klasse) {
   const s = document.createElementNS(SVG, 'svg');
   s.setAttribute('class', 'ikon' + (klasse ? ' ' + klasse : ''));
@@ -27,21 +63,47 @@ function ikon(name, klasse) {
 
 // ---------------------------------------------------------------- Markdown (sichere Teilmenge, nur DOM-Knoten)
 
+/** Links nur ins Netz – nie auf den eigenen PC (localhost, *.localhost: dort wohnt auch dieses Fenster) */
+function linkErlaubt(adresse) {
+  try {
+    const u = new URL(adresse);
+    return u.protocol === 'https:' && u.hostname !== 'localhost' && !u.hostname.endsWith('.localhost') && !u.username && !u.password;
+  } catch (e) {
+    return false;
+  }
+}
+
 function inline(ziel, text) {
-  // **fett**, *kursiv*, `code`, [Text](https://…)
-  const muster = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https:\/\/[^)\s]+\)|\*[^*\s][^*]*\*)/g;
+  // **fett**, *kursiv*, `code`, [Text](https://…), nackte https-Adressen
+  const muster = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https:\/\/[^)\s]+\)|https:\/\/[^\s<>"'`]+|\*[^*\s][^*]*\*)/g;
   let rest = 0;
   for (const m of text.matchAll(muster)) {
     if (m.index > rest) ziel.append(text.slice(rest, m.index));
-    const t = m[0];
+    let t = m[0];
+    if (t.startsWith('https://')) {
+      // Satzzeichen am Ende gehören zum Satz, nicht zur Adresse
+      t = t.replace(/[.,;:!?)\]]+$/, '');
+      if (!linkErlaubt(t)) { ziel.append(t); rest = m.index + t.length; continue; }
+      const a = el('a', '', t.replace(/^https:\/\/(www\.)?/, '').replace(/\/$/, ''));
+      a.href = t;
+      a.rel = 'noreferrer';
+      a.title = t;
+      ziel.append(a);
+      rest = m.index + t.length;
+      continue;
+    }
     if (t.startsWith('**')) ziel.append(el('strong', '', t.slice(2, -2)));
     else if (t.startsWith('`')) ziel.append(el('code', '', t.slice(1, -1)));
     else if (t.startsWith('[')) {
       const i = t.indexOf('](');
-      const a = el('a', '', t.slice(1, i));
-      a.href = t.slice(i + 2, -1);
-      a.rel = 'noreferrer';
-      ziel.append(a);
+      const adresse = t.slice(i + 2, -1);
+      if (!linkErlaubt(adresse)) ziel.append(t.slice(1, i));
+      else {
+        const a = el('a', '', t.slice(1, i));
+        a.href = adresse;
+        a.rel = 'noreferrer';
+        ziel.append(a);
+      }
     } else ziel.append(el('em', '', t.slice(1, -1)));
     rest = m.index + t.length;
   }
@@ -51,7 +113,8 @@ function inline(ziel, text) {
 
 function markdown(text) {
   const wurzel = el('div', 'md');
-  const zeilen = String(text || '').replace(/\r/g, '').split('\n');
+  // U+2028/2029 sind für die Muster unten Zeilenenden – hier werden sie echte (sonst käme die Schleife nicht voran)
+  const zeilen = String(text || '').replace(/\r/g, '').replace(/[\u2028\u2029]/g, '\n').split('\n');
   let i = 0;
   while (i < zeilen.length) {
     const z = zeilen[i];
@@ -61,7 +124,7 @@ function markdown(text) {
       i++;
       while (i < zeilen.length && !zeilen[i].startsWith('```')) code.push(zeilen[i++]);
       i++;
-      wurzel.append(el('pre', '', code.join('\n')));
+      wurzel.append(codeBlock(code.join('\n')));
       continue;
     }
     const h = /^(#{1,3})\s+(.*)$/.exec(z);
@@ -98,7 +161,7 @@ function markdown(text) {
       wurzel.append(b);
       continue;
     }
-    const absatz = [];
+    const absatz = [zeilen[i++]]; // immer mindestens eine Zeile verbrauchen
     while (i < zeilen.length && zeilen[i].trim() && !/^(#{1,3}\s|```|>|\s*\||\s*([-*•]|\d+[.)])\s)/.test(zeilen[i])) absatz.push(zeilen[i++]);
     const p = el('p');
     absatz.forEach((t, n) => { if (n) p.append(el('br')); inline(p, t); });
@@ -119,17 +182,38 @@ function frage(titel, text, { ja = 'OK', nein = 'Abbrechen', gefahr = false } = 
   $('d-ja').classList.toggle('gefahr', gefahr);
   $('d-nein').textContent = nein || '';
   $('d-nein').hidden = !nein;
+  const vorher = document.activeElement;
   $('dialog').hidden = false;
-  $('d-ja').focus();
+  modalSetzen();
+  // bei Gefährlichem liegt der Fokus auf „Abbrechen“ – Enter (auch gehalten) bestätigt nichts
+  (gefahr && nein ? $('d-nein') : $('d-ja')).focus();
   return new Promise((fertig) => {
     frageOffen = (antwort) => {
       frageOffen = null;
       $('dialog').hidden = true;
+      modalSetzen();
+      if (vorher?.isConnected && !vorher.closest('[inert]')) vorher.focus?.();
       fertig(antwort);
     };
   });
 }
+/** solange ein Blatt oder eine Rückfrage offen ist, ist alles dahinter stillgelegt (kein Tab, kein Tippen in den Chat) */
+function modalSetzen() {
+  const frageDa = !$('dialog').hidden;
+  const blattDa = !$('einrichtung').hidden;
+  app.inert = frageDa || blattDa;
+  $('einrichtung').inert = frageDa && blattDa;
+}
 const meldung = (titel, text) => frage(titel, text, { nein: null });
+/** führt etwas aus, das Leif angestoßen hat – geht es schief, erfährt er es (nie still) */
+async function versuche(tun, titel = 'Das hat nicht geklappt') {
+  try {
+    return await tun();
+  } catch (err) {
+    meldung(titel, String(err));
+    return undefined;
+  }
+}
 $('d-ja').addEventListener('click', () => frageOffen?.(true));
 $('d-nein').addEventListener('click', () => frageOffen?.(false));
 $('dialog').addEventListener('pointerdown', (e) => { if (e.target === $('dialog')) frageOffen?.(false); });
@@ -142,10 +226,19 @@ document.addEventListener('keydown', (e) => {
 // ---------------------------------------------------------------- Lage, Uhr
 
 function lageSetzen() {
-  const quer = window.innerWidth / Math.max(1, window.innerHeight) >= 1.4;
+  const b = window.innerWidth;
+  const h = Math.max(1, window.innerHeight);
+  const quer = b / h >= 1.4;
   app.classList.toggle('lage-quer', quer);
   app.classList.toggle('lage-hoch', !quer);
+  // kleines Fenster (kein Edge): die leere Bühne macht dem Chat Platz
+  app.classList.toggle('eng', quer ? b < 1000 : h < 1000);
   figur.d3?.lage(quer ? 'quer' : 'hoch');
+}
+/** Bühne belegt (Karte, Bild, Protokoll) oder leer (Uhr) – enge Fenster blenden die leere aus */
+function buehneBelegt(an) {
+  $('buehne-leeren').hidden = !an;
+  app.dataset.buehne = an ? 'voll' : 'leer';
 }
 
 const zweistellig = (n) => String(n).padStart(2, '0');
@@ -277,6 +370,8 @@ async function figurLaden() {
         app.classList.add('mit3d');
         if (figurStand.gezeigt === 'bereit' && $('einrichtung').hidden) setTimeout(gruessen, 400);
       },
+      // die Grafik hat den Zeichner weggenommen und nicht zurückgegeben
+      verloren: () => { figur.d3?.stopp(); flachZeigen(); },
     });
     figur.d3.hell(document.documentElement.dataset.farbe === 'hell');
     figur.d3.lage(app.classList.contains('lage-quer') ? 'quer' : 'hoch');
@@ -285,13 +380,19 @@ async function figurLaden() {
     window.__edgarFigur = figur.d3; // Testhilfe
   } catch (err) {
     // kein WebGL (oder die Datei fehlt): die flache Figur übernimmt
-    figur.d3 = null;
-    figur.flach.hidden = false;
-    $('figur3d').hidden = true;
-    app.classList.add('ohne3d');
-    raum.style.setProperty('--bx', '50%');
-    raum.style.setProperty('--by', '26%');
+    flachZeigen();
   }
+}
+function flachZeigen() {
+  figur.d3 = null;
+  window.__edgarFigur = null;
+  figur.flach.hidden = false;
+  figur.flach.className = 'figur zustand-' + (figurStand.gezeigt || 'bereit');
+  $('figur3d').hidden = true;
+  app.classList.remove('mit3d');
+  app.classList.add('ohne3d');
+  raum.style.setProperty('--bx', '50%');
+  raum.style.setProperty('--by', '26%');
 }
 
 // ---------------------------------------------------------------- Werkzeuge in Worten: [Symbol, Text]
@@ -332,7 +433,19 @@ const WERKZEUG = {
   WebSearch: (e) => ['lupe', `sucht: ${e.query || ''}`],
   WebFetch: (e) => ['globus', `liest ${(e.url || '').replace(/^https?:\/\//, '').slice(0, 60)}`],
 };
-const werkzeugText = (name, e) => (WERKZEUG[name] ? WERKZEUG[name](e || {}) : ['zahnrad', name]);
+/** Text zu einer Tat – was auch immer das Modell als Eingabe geschickt hat (Zahlen, Listen, Unsinn), hier wirft nichts */
+function werkzeugText(name, e) {
+  if (!Object.hasOwn(WERKZEUG, name)) return ['zahnrad', String(name)];
+  const roh = e && typeof e === 'object' ? e : {};
+  const eingabe = {};
+  for (const [k, v] of Object.entries(roh)) eingabe[k] = v === null || typeof v === 'object' ? '' : typeof v === 'boolean' ? v : String(v);
+  try {
+    const [symbol, text] = WERKZEUG[name](eingabe);
+    return [symbol, String(text)];
+  } catch (err) {
+    return ['zahnrad', String(name)];
+  }
+}
 function tatZeile(symbol, text) {
   const k = el('div', 'tat');
   k.append(ikon(symbol), el('span', '', text));
@@ -352,15 +465,77 @@ const live = { knoten: null, ziel: '', gezeigt: 0, rad: 0 };
 let tippt = null;
 
 const unten = () => verlauf.scrollHeight - verlauf.scrollTop - verlauf.clientHeight < 80;
+const ruhig = window.matchMedia('(prefers-reduced-motion: reduce)');
+let amEnde = true; // steht der Verlauf am Ende? Dann bleibt er dort, auch wenn sich die Größe ändert
+let zielEndeBis = 0;
 function nachUnten(weich) {
-  verlauf.scrollTo({ top: verlauf.scrollHeight, behavior: weich ? 'smooth' : 'auto' });
+  amEnde = true;
+  zielEndeBis = performance.now() + 700; // weiches Rollen ist unterwegs noch nicht „unten“
+  verlauf.scrollTo({ top: verlauf.scrollHeight, behavior: weich && !ruhig.matches ? 'smooth' : 'auto' });
+  runterZeigen(false);
 }
+// Knopf „nach unten“: nur, wenn Leif hochgerollt hat; mit Punkt, wenn inzwischen etwas Neues kam
+const runter = $('runter');
+function runterZeigen(an, neues) {
+  if (!an) runter.classList.remove('neues');
+  else if (neues) runter.classList.add('neues');
+  runter.classList.toggle('da', an);
+  runter.tabIndex = an ? 0 : -1;
+}
+let rollRad = 0;
+let letztesTop = 0;
+verlauf.addEventListener('scroll', () => {
+  if (rollRad) return;
+  rollRad = requestAnimationFrame(() => {
+    rollRad = 0;
+    const u = unten();
+    const top = verlauf.scrollTop;
+    // das weiche Rollen ans Ende geht nur abwärts – geht es aufwärts, war das Leif (auch mitten im Rollen)
+    const hoch = top < letztesTop - 2;
+    letztesTop = top;
+    if (hoch) zielEndeBis = 0;
+    if (u || performance.now() > zielEndeBis) amEnde = u;
+    runterZeigen(!amEnde);
+  });
+}, { passive: true });
+// Fenster, Bühne oder Eingabe ändern die Höhe des Verlaufs → das Ende bleibt im Blick
+new ResizeObserver(() => { if (amEnde) verlauf.scrollTop = verlauf.scrollHeight; }).observe(verlauf);
+runter.addEventListener('click', () => nachUnten(true));
 
 function leerZeigen() {
   if (verlauf.children.length) return;
   const l = el('div', 'leer-chat');
   l.append(el('b', '', 'Hallo, ich bin Edgar.'), el('span', '', 'Sag mir einfach, was ich tun soll – To-dos, Termine, Timer, etwas am PC, oder ich geb dem Bürgermeister einen Auftrag fürs Dorf.'));
   verlauf.append(l);
+}
+
+// Zeitmarke wie in Nachrichten: nur, wenn seit der letzten Nachricht eine Weile vergangen ist
+let letzteZeit = 0;
+function zeitmarke(ms) {
+  if (!ms) return null;
+  const vorher = letzteZeit;
+  letzteZeit = ms;
+  const d = new Date(ms);
+  const v = new Date(vorher);
+  if (vorher && ms - vorher < 30 * 60_000 && d.toDateString() === v.toDateString()) return null;
+  const heute = new Date();
+  const gestern = new Date(heute.getTime() - 86_400_000);
+  const tag = d.toDateString() === heute.toDateString() ? 'Heute'
+    : d.toDateString() === gestern.toDateString() ? 'Gestern'
+      : d.toLocaleDateString('de-AT', { weekday: 'short', day: 'numeric', month: 'short' });
+  const k = el('div', 'zeitmarke');
+  k.append(el('b', '', tag), ` ${zweistellig(d.getHours())}:${zweistellig(d.getMinutes())}`);
+  return k;
+}
+function anhaengen(k) {
+  if (tippt?.parentNode) verlauf.insertBefore(k, tippt);
+  else verlauf.append(k);
+}
+/** ein Fenster, das tagelang offen ist, behält nur die letzten Einträge (das Programm selbst hält 300) */
+const MAX_KNOTEN = 400;
+function kuerzen() {
+  if (!amEnde) return; // nicht unter Leifs Augen wegschneiden, wenn er gerade oben liest
+  while (verlauf.children.length > MAX_KNOTEN) verlauf.firstElementChild.remove();
 }
 
 function eintragBauen(e) {
@@ -372,7 +547,7 @@ function eintragBauen(e) {
     k = tatZeile('bild', `zeigt: ${e.text || KARTEN_TITEL[e.karte?.art] || 'etwas'}`);
     const b = el('button', '', 'nochmal');
     b.type = 'button';
-    b.addEventListener('click', () => aufruf('edgar_buehne', { karte: e.karte }).then(() => abfragen()));
+    b.addEventListener('click', () => versuche(() => aufruf('edgar_buehne', { karte: e.karte }).then(() => abfragen())));
     k.append(b);
   } else if (e.von === 'fehler') k = el('div', 'nachricht fehler', e.text);
   else k = el('div', 'nachricht hinweis', e.text);
@@ -391,15 +566,22 @@ function eintragZeigen(e, neu) {
   }
   // die fertige Antwort übernimmt die Blase der entstehenden (kein Springen)
   if (e.von === 'edgar' && live.knoten) {
-    live.knoten.className = 'nachricht edgar';
-    live.knoten.replaceChildren(markdown(e.text));
+    const k = live.knoten;
     liveLeeren(false);
+    k.className = 'nachricht edgar';
+    k.removeAttribute('aria-hidden');
+    k.replaceChildren(markdown(e.text));
+    // steht inzwischen etwas dahinter (eine Tat), gehört die fertige Antwort ans Ende
+    if (k.nextElementSibling && k.nextElementSibling !== tippt) anhaengen(k);
     return;
+  }
+  if (e.von === 'leif' || e.von === 'edgar') {
+    const marke = zeitmarke(e.zeit);
+    if (marke) anhaengen(marke);
   }
   const k = eintragBauen(e);
   if (neu) k.classList.add('neu');
-  if (tippt?.parentNode) verlauf.insertBefore(k, tippt);
-  else verlauf.append(k);
+  anhaengen(k);
 }
 
 // entstehende Antwort: der Text fließt gleichmäßig nach, auch wenn er in Schüben ankommt
@@ -417,7 +599,7 @@ function liveSchritt() {
   const offenZeichen = live.ziel.length - live.gezeigt;
   if (offenZeichen <= 0) return;
   const warUnten = unten();
-  live.gezeigt += Math.max(1, Math.ceil(offenZeichen / 7));
+  live.gezeigt += ruhig.matches ? offenZeichen : Math.max(1, Math.ceil(offenZeichen / 7));
   const inhalt = markdown(live.ziel.slice(0, live.gezeigt));
   (inhalt.lastElementChild || inhalt).append(el('span', 'cursor'));
   live.knoten.replaceChildren(inhalt);
@@ -426,9 +608,10 @@ function liveSchritt() {
   if (live.gezeigt < live.ziel.length) live.rad = requestAnimationFrame(liveSchritt);
 }
 function liveSetzen(text) {
-  if (!text) { if (live.knoten) liveLeeren(true); return; }
+  if (!text.trim()) { if (live.knoten) liveLeeren(true); return; }
   if (!live.knoten) {
     live.knoten = el('div', 'nachricht edgar live neu');
+    live.knoten.setAttribute('aria-hidden', 'true'); // angesagt wird die fertige Antwort, nicht jedes Zeichen
     verlauf.querySelector('.leer-chat')?.remove();
     verlauf.append(live.knoten);
   }
@@ -441,6 +624,7 @@ function tipptZeigen(an) {
   if (!an) { tippt?.remove(); tippt = null; return; }
   if (!tippt) {
     tippt = el('div', 'nachricht edgar tippt neu');
+    tippt.setAttribute('aria-hidden', 'true');
     const p = el('span', 'punkte');
     p.append(el('span'), el('span'), el('span'));
     tippt.append(p);
@@ -457,18 +641,28 @@ async function abfragen(warten = 0) {
   } catch (err) {
     return false;
   }
+  // zwei Abfragen können sich überholen: eine ältere Antwort darf den neueren Stand nicht zurückdrehen
+  abfragen.mitKennung = n.kennung !== undefined;
+  const standNr = Number(/^(\d+)-/.exec(String(n.kennung ?? ''))?.[1] ?? NaN);
+  if (standNr < abfragen.standNr && !n.neuBegonnen) return false;
+  if (!Number.isNaN(standNr)) abfragen.standNr = standNr;
   const merkmal = n.kennung ?? JSON.stringify([n.nr, n.zustand, (n.live || '').length, n.wartend, n.buehneNr, n.haende]);
   const geaendert = merkmal !== abfragen.merkmal;
   abfragen.merkmal = merkmal;
   if (n.kennung !== undefined) kennung = n.kennung;
   abfrageNr++;
   const warUnten = unten();
-  if (n.neuBegonnen) { verlauf.textContent = ''; liveLeeren(false); tippt = null; offen.length = 0; seit = 0; }
+  if (n.neuBegonnen) { verlauf.textContent = ''; liveLeeren(false); tippt = null; offen.length = 0; seit = 0; letzteZeit = 0; }
   let neues = 0;
   for (const e of n.eintraege) {
     if (e.nr <= seit) continue; // zwei Abfragen können dasselbe bringen
     const neu = !erstesMal;
-    eintragZeigen(e, neu);
+    try {
+      eintragZeigen(e, neu);
+    } catch (err) {
+      // ein Eintrag, den die Seite nicht zeigen kann, hält den Rest nicht auf
+      anhaengen(el('div', 'nachricht hinweis', '(ein Eintrag ließ sich nicht anzeigen)'));
+    }
     neues++;
     if (neu) {
       if (e.von === 'leif') arbeitSeitLeif = false;
@@ -483,12 +677,14 @@ async function abfragen(warten = 0) {
     }
   }
   if (n.nr >= seit || n.neuBegonnen) seit = n.nr;
+  kuerzen();
   liveSetzen(n.live || '');
   const arbeitet = n.zustand !== 'bereit' || n.wartend > 0;
-  tipptZeigen(arbeitet && !n.live);
+  tipptZeigen(arbeitet && !(n.live || '').trim());
   if (erstesMal) nachUnten(false);
   else if (neues && (warUnten || n.eintraege.some((e) => e.von === 'leif'))) nachUnten(true);
   else if (warUnten && tippt) nachUnten(false);
+  else if (neues && !warUnten) runterZeigen(true, true);
   leerZeigen();
   $('stopp').hidden = !arbeitet;
   $('wartet').hidden = !n.wartend;
@@ -501,7 +697,9 @@ async function abfragen(warten = 0) {
   }
   // Bühne: Karte · Live-Bild, solange Edgar am Steuer ist · Protokoll (bleibt, bis Leif ✕ tippt)
   const bildNeu = n.haende?.letztes?.bild && n.haende.letztes.bild !== pcBildName;
-  if (steuer && buehnenModus !== 'protokoll' && (buehnenModus !== 'pc' || bildNeu)) pcBildZeigen(n.haende.letztes, 'pc');
+  if (!steuer) pcWegBis = 0;
+  const zusehen = steuer && n.haende.erlaubnis.bis !== pcWegBis;
+  if (zusehen && buehnenModus !== 'protokoll' && (buehnenModus !== 'pc' || bildNeu)) pcBildZeigen(n.haende.letztes, 'pc');
   else if (!steuer && buehnenModus === 'pc') { buehnenModus = 'karte'; pcBildName = ''; buehneZeigen(n.buehne); }
   else if (buehnenModus === 'karte' && (erstesMal || n.buehneNr !== letzterStand.buehneNr)) buehneZeigen(n.buehne);
   letzterStand = n;
@@ -516,9 +714,16 @@ async function schleife() {
   const beschaeftigt = letzterStand.zustand && letzterStand.zustand !== 'bereit';
   const warten = beschaeftigt ? 400 : 1500;
   const start = performance.now();
-  const geaendert = await abfragen(warten);
-  const gewartet = performance.now() - start >= warten * 0.6;
-  setTimeout(schleife, geaendert ? 16 : gewartet ? 0 : beschaeftigt ? 250 : 1000);
+  let pause = 1000;
+  try {
+    const geaendert = await abfragen(warten);
+    const gewartet = performance.now() - start >= warten * 0.6;
+    // ein Programm mit Kennung wartet selbst – kam die Antwort früh (eine Sofort-Abfrage war schneller), gleich weiter
+    pause = geaendert ? 16 : gewartet ? 0 : abfragen.mitKennung ? 40 : beschaeftigt ? 250 : 1000;
+  } finally {
+    // was auch passiert: die Schleife läuft weiter
+    setTimeout(schleife, pause);
+  }
 }
 
 // ---------------------------------------------------------------- Eingabe
@@ -538,17 +743,26 @@ function blickAufsFeld() {
 }
 textfeld.addEventListener('input', () => { hoeheAnpassen(); figurStand.letzteTat = Date.now(); blickAufsFeld(); });
 textfeld.addEventListener('blur', blickAufsFeld);
+let letzteEingabe = '';
 textfeld.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); senden(); }
+  // 229: Enter bestätigt gerade eine Eingabehilfe (IME) – das ist noch kein Senden
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); senden(); }
+  // Pfeil hoch im leeren Feld: die letzte Nachricht noch einmal (zum Ändern)
+  else if (e.key === 'ArrowUp' && !textfeld.value && letzteEingabe) { e.preventDefault(); textfeld.value = letzteEingabe; hoeheAnpassen(); }
 });
+// kommt das Fenster nach vorn, kann Leif gleich tippen
+window.addEventListener('focus', () => { if ($('einrichtung').hidden && $('dialog').hidden) textfeld.focus(); });
 $('eingabe').addEventListener('submit', (e) => { e.preventDefault(); senden(); });
-$('stopp').addEventListener('click', () => aufruf('edgar_stopp').then(() => abfragen()));
+$('stopp').addEventListener('click', () => versuche(() => aufruf('edgar_stopp').then(() => abfragen())));
 $('schnell').addEventListener('click', (e) => {
   const t = e.target.closest('button')?.dataset.text;
   if (t) senden(t);
 });
 // die schwebende Eingabe verdeckt nichts: der Verlauf bekommt unten so viel Platz, wie sie hoch ist
-new ResizeObserver(() => $('chat').style.setProperty('--unten', $('unten').offsetHeight + 'px')).observe($('unten'));
+new ResizeObserver(() => {
+  $('chat').style.setProperty('--unten', $('unten').offsetHeight + 'px');
+  if (amEnde) verlauf.scrollTop = verlauf.scrollHeight;
+}).observe($('unten'));
 
 async function senden(vorgabe) {
   const text = (vorgabe ?? textfeld.value).trim();
@@ -556,13 +770,15 @@ async function senden(vorgabe) {
   const zeit = new Date().toLocaleString('de-AT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   // sofort zeigen – bestätigt wird, wenn das Programm die Nachricht hat
   verlauf.querySelector('.leer-chat')?.remove();
+  const marke = zeitmarke(Date.now());
+  if (marke) anhaengen(marke);
   const knoten = el('div', 'nachricht leif offen neu', text);
   const eintrag = { text, knoten };
   offen.push(eintrag);
-  if (tippt?.parentNode) verlauf.insertBefore(knoten, tippt);
-  else verlauf.append(knoten);
+  anhaengen(knoten);
   nachUnten(true);
-  if (vorgabe === undefined) { textfeld.value = ''; hoeheAnpassen(); blickAufsFeld(); }
+  figur.d3?.nicken();
+  if (vorgabe === undefined) { letzteEingabe = text; textfeld.value = ''; hoeheAnpassen(); blickAufsFeld(); }
   figurStand.letzteTat = Date.now();
   try {
     await aufruf('edgar_senden', { text, zeit });
@@ -595,9 +811,11 @@ function buehneFrisch() {
   buehneFrisch.t = setTimeout(() => inhalt.classList.remove('frisch'), 700);
   return inhalt;
 }
+let ruheLaden = null; // lädt den „Heute“-Überblick der Ruhe-Bühne neu
 function buehneAnhalten() {
   clearInterval(buehneTakt);
   buehneTakt = null;
+  ruheLaden = null;
   buehneLauf++;
 }
 
@@ -606,9 +824,11 @@ function buehneZeigen(karte) {
   const lauf = buehneLauf;
   const inhalt = buehneFrisch();
   inhalt.textContent = '';
-  $('buehne-leeren').hidden = !karte;
+  buehneBelegt(!!karte);
   if (!karte) {
     $('buehne-titel').textContent = 'Bühne';
+    // Ruhe-Bühne: große Uhr, daneben der Tag auf einen Blick (wenn das Dorf etwas für heute hat)
+    const ruhe = el('div', 'ruhe');
     const leerK = el('div', 'buehne-leer');
     const innen = el('div');
     const gross = el('div', 'gross');
@@ -620,7 +840,34 @@ function buehneZeigen(karte) {
       innen.append(m);
     }
     leerK.append(innen);
-    inhalt.append(leerK);
+    const heuteK = el('div', 'ruhe-heute');
+    heuteK.hidden = true;
+    ruhe.append(leerK, heuteK);
+    inhalt.append(ruhe);
+    let rohHeute = null;
+    let heuteNr = 0;
+    const heuteLaden = async () => {
+      if (stand.gekoppelt === false) return;
+      const meine = ++heuteNr;
+      try {
+        const d = await aufruf('edgar_dorf', { art: 'heute', chatId: null });
+        if (lauf !== buehneLauf || meine !== heuteNr) return;
+        const zeilen = (d.zeilen || []).slice(0, 7);
+        const neu = JSON.stringify(zeilen);
+        if (neu === rohHeute) return;
+        rohHeute = neu;
+        if (zeilen.length) heuteK.replaceChildren(el('div', 'ruhe-titel', 'Heute'), KARTE.heute({ zeilen }, () => setTimeout(heuteLaden, 450)));
+        heuteK.hidden = !zeilen.length;
+        ruhe.classList.toggle('mit-heute', zeilen.length > 0);
+      } catch (err) {
+        if (lauf !== buehneLauf || meine !== heuteNr) return;
+        rohHeute = null;
+        heuteK.hidden = true;
+        ruhe.classList.remove('mit-heute');
+      }
+    };
+    heuteLaden();
+    ruheLaden = heuteLaden;
     let alt = '';
     const zeichnen = () => {
       const d = new Date();
@@ -638,10 +885,12 @@ function buehneZeigen(karte) {
   if (karte.art === 'tafel') { inhalt.append(markdown(karte.text)); return; }
   let roh = null;
   let knoten = null;
+  let ladeNr = 0;
   const laden = async () => {
+    const meine = ++ladeNr; // zwei Abrufe können sich überholen: nur der jüngste zählt
     try {
       const d = await aufruf('edgar_dorf', { art: karte.art === 'todos' && /heute/i.test(karte.titel || '') ? 'todos_heute' : karte.art, chatId: karte.chatId || null });
-      if (lauf !== buehneLauf) return;
+      if (lauf !== buehneLauf || meine !== ladeNr) return;
       const neu = JSON.stringify(d);
       if (neu === roh) return; // nichts geändert → nichts anfassen (kein Flackern, Rollstand bleibt)
       roh = neu;
@@ -650,7 +899,7 @@ function buehneZeigen(karte) {
       inhalt.replaceChildren(knoten);
       inhalt.scrollTop = oben;
     } catch (err) {
-      if (lauf !== buehneLauf) return;
+      if (lauf !== buehneLauf || meine !== ladeNr) return;
       roh = null;
       inhalt.replaceChildren(el('p', 'karten-fehler', String(err)));
     }
@@ -664,8 +913,15 @@ function buehneZeigen(karte) {
   }, 250);
 }
 $('buehne-leeren').addEventListener('click', () => {
-  if (buehnenModus !== 'karte') { buehnenModus = 'karte'; pcBildName = ''; buehneZeigen(letzterStand.buehne); return; }
-  aufruf('edgar_buehne', { karte: null }).then(() => abfragen());
+  if (buehnenModus !== 'karte') {
+    // das Live-Bild wegklicken gilt, bis diese Erlaubnis endet (sonst käme es mit dem nächsten Bild sofort wieder)
+    if (buehnenModus === 'pc') { pcWegBis = letzterStand.haende?.erlaubnis?.bis || 0; handSchluessel = ''; handZeigen(letzterStand.haende || {}); }
+    buehnenModus = 'karte';
+    pcBildName = '';
+    buehneZeigen(letzterStand.buehne);
+    return;
+  }
+  versuche(() => aufruf('edgar_buehne', { karte: null }).then(() => abfragen()));
 });
 
 // ---------------------------------------------------------------- E298: Hände am PC
@@ -674,8 +930,16 @@ const uhrzeitAus = (ms) => { const d = new Date(ms); return `${zweistellig(d.get
 let handSchluessel = '';
 function handZeigen(h) {
   const box = $('hand');
-  const schluessel = JSON.stringify([h.antrag?.nonce, h.erlaubnis?.bis, h.erlaubnis && Math.ceil((h.erlaubnis.bis - Date.now()) / 60_000)]);
-  if (schluessel === handSchluessel) return;
+  const weg = !!h.erlaubnis && h.erlaubnis.bis === pcWegBis;
+  const restMin = h.erlaubnis ? Math.max(0, Math.ceil((h.erlaubnis.bis - Date.now()) / 60_000)) : 0;
+  const restText = h.erlaubnis ? `noch ${restMin} min · ${h.erlaubnis.frei ? 'freie Hand' : h.erlaubnis.was}` : '';
+  const schluessel = JSON.stringify([h.antrag?.nonce, h.erlaubnis?.bis, weg]);
+  if (schluessel === handSchluessel) {
+    // nur die Minute ist um → nur der Text; der Not-Aus-Knopf bleibt derselbe (ein Klick geht nie ins Leere)
+    const rest = box.querySelector('.rest');
+    if (rest && rest.textContent !== restText) rest.textContent = restText;
+    return;
+  }
   const vorher = handSchluessel;
   handSchluessel = schluessel;
   const zeichen = el('span', 'zeichen');
@@ -688,8 +952,8 @@ function handZeigen(h) {
     box.className = 'hand';
     kurzerZustand('zeigt', 4000, 'Darf ich?');
   } else if (h.erlaubnis) {
-    const rest = Math.max(0, Math.ceil((h.erlaubnis.bis - Date.now()) / 60_000));
-    was.append(el('b', '', `Hände am PC bis ${uhrzeitAus(h.erlaubnis.bis)}`), el('span', '', `noch ${rest} min · ${h.erlaubnis.frei ? 'freie Hand' : h.erlaubnis.was}`));
+    was.append(el('b', '', `Hände am PC bis ${uhrzeitAus(h.erlaubnis.bis)}`), el('span', 'rest', restText));
+    if (weg) knoepfe.append(knopf('Zusehen', '', () => { pcWegBis = 0; handSchluessel = ''; return abfragen(); }));
     const aus = knopf('Not-Aus', 'notaus', () => aufruf('edgar_notaus').then(() => abfragen()));
     aus.prepend(ikon('stopp'));
     knoepfe.append(aus);
@@ -717,12 +981,13 @@ async function entscheiden(nonce, ja) {
 
 let buehnenModus = 'karte';
 let pcBildName = '';
+let pcWegBis = 0; // Leif hat das Live-Bild weggeklickt: gilt für die Erlaubnis mit diesem Ende
 async function pcBildZeigen(letztes, modus) {
   const wechsel = buehnenModus !== modus || !pcBildName;
   buehneAnhalten();
   buehnenModus = modus;
   $('buehne-titel').textContent = modus === 'pc' ? 'Am Steuer' : 'Protokoll';
-  $('buehne-leeren').hidden = false;
+  buehneBelegt(true);
   const inhalt = wechsel ? buehneFrisch() : $('buehne-inhalt');
   if (!letztes?.bild) {
     inhalt.replaceChildren(leer('Edgar hat die Hände am PC – das erste Bild kommt gleich.'));
@@ -761,10 +1026,18 @@ async function protokollZeigen() {
   buehnenModus = 'protokoll';
   pcBildName = '';
   $('buehne-titel').textContent = 'Protokoll (7 Tage)';
-  $('buehne-leeren').hidden = false;
+  buehneBelegt(true);
+  const lauf = buehneLauf;
   const inhalt = buehneFrisch();
   inhalt.textContent = '';
-  const p = await aufruf('edgar_protokoll');
+  let p;
+  try {
+    p = await aufruf('edgar_protokoll');
+  } catch (err) {
+    if (lauf === buehneLauf) inhalt.replaceChildren(el('p', 'karten-fehler', String(err)));
+    return;
+  }
+  if (lauf !== buehneLauf || buehnenModus !== 'protokoll') return; // inzwischen zeigt die Bühne etwas anderes
   if (!p.length) { inhalt.append(leer('Edgar hat am PC noch nichts getan.')); return; }
   const w = el('div', 'protokoll');
   for (const e of p) {
@@ -799,9 +1072,24 @@ function symbolKnopf(symbol, name, klasse, bei) {
   b.setAttribute('aria-label', name);
   return b;
 }
-function hakenKnopf(an, bei) {
-  const b = symbolKnopf('haken', an ? 'Wieder öffnen' : 'Erledigt', 'haken' + (an ? ' an' : ''), bei);
-  b.setAttribute('aria-pressed', String(!!an));
+/** Haken, der sofort umspringt (die Zeile gleich mit) – klappt es im Dorf nicht, springt er zurück */
+function hakenKnopf(an, bei, zeile) {
+  let ist = !!an;
+  const zeigen = (frisch) => {
+    b.classList.toggle('an', ist);
+    b.classList.toggle('frisch', !!frisch);
+    b.setAttribute('aria-pressed', String(ist));
+    b.title = ist ? 'Wieder öffnen' : 'Erledigt';
+    b.setAttribute('aria-label', b.title);
+    zeile?.classList.toggle('erledigt', ist);
+  };
+  const b = symbolKnopf('haken', '', 'haken', async () => {
+    ist = !ist;
+    zeigen(true);
+    if (ist) figur.d3?.stupsen();
+    try { await bei(ist); } catch (err) { ist = !ist; zeigen(false); throw err; }
+  });
+  zeigen(false);
   return b;
 }
 function leer(text) {
@@ -823,10 +1111,10 @@ const KARTE = {
     const l = liste(true);
     for (const t of d.todos || []) {
       const li = el('li', t.erledigt ? 'erledigt' : '');
-      li.append(hakenKnopf(t.erledigt, async () => {
-        await aufruf('edgar_aktion', { art: 'todo_erledigt', daten: { id: t.id, erledigt: !t.erledigt } });
-        neu();
-      }));
+      li.append(hakenKnopf(t.erledigt, async (erledigt) => {
+        await aufruf('edgar_aktion', { art: 'todo_erledigt', daten: { id: t.id, erledigt } });
+        setTimeout(neu, 450); // erst nach der kleinen Haken-Bewegung neu aufbauen
+      }, li));
       const h = el('div', 'haupttext');
       const titel = el('div');
       if (t.wichtig) { const s = el('span', 'stern'); s.append(ikon('stern')); titel.append(s); }
@@ -844,10 +1132,11 @@ const KARTE = {
     for (const z of d.zeilen || []) {
       const li = el('li', z.erledigt ? 'erledigt' : '');
       const zeit = el('span', 'zeit', z.zeit || '');
-      if (!z.zeit) zeit.append(ikon(({ todo: 'kreis-haken', frist: 'sanduhr', gewohnheit: 'wiederholen', termin: 'kalender' })[z.art] || 'kalender'));
+      // To-dos haben vorn den Haken (wie auf der To-do-Karte), alles andere Uhrzeit oder Symbol
+      if (z.art === 'todo' && z.id) zeit.append(hakenKnopf(z.erledigt, async (erledigt) => { await aufruf('edgar_aktion', { art: 'todo_erledigt', daten: { id: z.id, erledigt } }); setTimeout(neu, 450); }, li));
+      else if (!z.zeit) zeit.append(ikon(({ todo: 'kreis-haken', frist: 'sanduhr', gewohnheit: 'wiederholen', termin: 'kalender' })[z.art] || 'kalender'));
       li.append(zeit);
       li.append(el('div', 'haupttext', z.text));
-      if (z.art === 'todo' && z.id) li.append(symbolKnopf(z.erledigt ? 'antwort' : 'haken', z.erledigt ? 'Wieder öffnen' : 'Erledigt', 'klein-rund', async () => { await aufruf('edgar_aktion', { art: 'todo_erledigt', daten: { id: z.id, erledigt: !z.erledigt } }); neu(); }));
       l.append(li);
     }
     return l.children.length ? l : leer('Heute steht nichts an.');
@@ -955,7 +1244,7 @@ const KARTE = {
     const l = liste(true);
     for (const g of d.gewohnheiten || []) {
       const li = el('li', g.erledigt ? 'erledigt' : '');
-      li.append(hakenKnopf(g.erledigt, async () => { await aufruf('edgar_aktion', { art: 'gewohnheit', daten: { name: g.name, erledigt: !g.erledigt } }); neu(); }));
+      li.append(hakenKnopf(g.erledigt, async (erledigt) => { await aufruf('edgar_aktion', { art: 'gewohnheit', daten: { name: g.name, erledigt } }); setTimeout(neu, 450); }, li));
       const h = el('div', 'haupttext');
       h.append(el('div', '', g.name));
       if (g.serie) h.append(neben(ikon('flamme'), el('span', '', `${g.serie} Tage`)));
@@ -1019,6 +1308,7 @@ async function statusLaden() {
       if (d.buergermeister?.laeuft) marken.push(['saeulen', 'Bürgermeister arbeitet']);
       if (!marken.length) marken.push([null, 'Alles ruhig im Dorf']);
       if (vorher !== statusText.termin && buehnenModus === 'karte' && !letzterStand.buehne) buehneZeigen(null);
+      else ruheLaden?.();
     } catch (err) {
       marken = [['warnung', String(err)]];
     }
@@ -1048,9 +1338,16 @@ async function standLaden() {
 }
 
 function einrichtungZeigen(an) {
+  const war = !$('einrichtung').hidden;
   $('einrichtung').hidden = !an;
   $('e-fehler').textContent = '';
-  if (an) { standLaden(); sperrlisteLaden(); aussehenZeigen(); }
+  modalSetzen();
+  if (an) {
+    standLaden().catch((err) => { $('e-fehler').textContent = String(err); });
+    sperrlisteLaden();
+    aussehenZeigen();
+    if (!war) $('e-schliessen').focus();
+  } else if (war) textfeld.focus();
 }
 async function sperrlisteLaden(text) {
   try {
@@ -1131,13 +1428,19 @@ $('koppeln').addEventListener('submit', async (e) => {
 });
 $('entkoppeln').addEventListener('click', async () => {
   if (!(await frage('Edgar vom Dorf trennen?', 'Er kann dann nichts mehr im Dorf tun, bis du ihn neu koppelst.', { ja: 'Trennen', gefahr: true }))) return;
-  await aufruf('edgar_entkoppeln');
-  standLaden();
+  await versuche(() => aufruf('edgar_entkoppeln'));
+  standLaden().catch(() => {});
 });
 $('neu-anfangen').addEventListener('click', async () => {
   if (!(await frage('Gespräch neu anfangen?', 'Der Verlauf ist dann weg. Was Edgar sich gemerkt hat, bleibt.', { ja: 'Neu anfangen', gefahr: true }))) return;
-  await aufruf('edgar_neu');
+  try {
+    await aufruf('edgar_neu');
+  } catch (err) {
+    meldung('Das hat nicht geklappt', String(err));
+    return;
+  }
   seit = 0;
+  letzteZeit = 0;
   verlauf.textContent = '';
   liveLeeren(false);
   tippt = null;

@@ -66,6 +66,8 @@ struct Innen {
     buehne_nr: u64,
     /// steigt bei JEDER Änderung, die das Fenster sehen soll (E299: `neues` wartet darauf)
     stand_nr: u64,
+    /// Leif hat den laufenden Zug gestoppt → dessen „Abgebrochen.“ ist kein Fehler
+    gestoppt: bool,
 }
 
 pub struct Edgar {
@@ -162,6 +164,7 @@ impl Edgar {
             let mut i = self.innen.lock().unwrap();
             let n = i.schlange.len();
             i.schlange.clear();
+            i.gestoppt = i.zustand != "bereit";
             self.gemeldet(&mut i);
             n
         };
@@ -263,6 +266,7 @@ impl Edgar {
             return;
         }
         let mut sitzung: Option<String> = konfig::lesen::<Sitzung>(&self.ordner.sitzung()).id;
+        self.innen.lock().unwrap().gestoppt = false;
         for versuch in 0..2 {
             let mut geschrieben = false;
             let r = kopf::lauf(claude, &self.ordner, sitzung.as_deref(), text, &self.griff, |e| self.ereignis(e, &mut geschrieben));
@@ -290,7 +294,13 @@ impl Edgar {
                     }
                 }
                 Ok(_) => {}
-                Err(f) => self.eintragen("fehler", f, None),
+                Err(f) => {
+                    // von Leif gestoppt: „Gestoppt.“ steht schon da – keine rote Zeile, auch nicht im neuen Gespräch
+                    let gestoppt = std::mem::take(&mut self.innen.lock().unwrap().gestoppt);
+                    if !(gestoppt && f == kopf::ABGEBROCHEN) {
+                        self.eintragen("fehler", f, None);
+                    }
+                }
             }
             break;
         }
@@ -304,8 +314,13 @@ impl Edgar {
             }
             E::Text(t) => {
                 let mut i = self.innen.lock().unwrap();
+                // Leerraum vor dem ersten Wort ist noch keine Antwort (sonst stünde eine leere Blase da)
+                let t = if i.live.is_empty() { t.trim_start() } else { t.as_str() };
+                if t.is_empty() {
+                    return;
+                }
                 i.zustand = "denkt".into();
-                i.live.push_str(&t);
+                i.live.push_str(t);
                 self.gemeldet(&mut i);
             }
             E::Block(t) => {
@@ -314,6 +329,14 @@ impl Edgar {
                 self.eintragen("edgar", t, None);
             }
             E::Werkzeug { name, eingabe } => {
+                {
+                    // was bis hierher entstand, war kein fertiger Absatz – die Tat steht nicht hinter einer halben Blase
+                    let mut i = self.innen.lock().unwrap();
+                    if !i.live.is_empty() {
+                        i.live.clear();
+                        self.gemeldet(&mut i);
+                    }
+                }
                 let kurz = name.strip_prefix("mcp__edgar__").unwrap_or(&name).to_string();
                 if kurz == "zeigen" {
                     if let Some(k) = karte_aus(&eingabe) {
@@ -575,6 +598,42 @@ mod tests {
         assert_eq!(konfig::lesen::<Sitzung>(&e.ordner.sitzung()).id.as_deref(), Some("0b7e0a4e-1111-4222-8333-944455556666"));
         assert!(std::fs::read_to_string(e.ordner.system()).unwrap().contains("Du bist Edgar"));
         assert!(std::fs::read_to_string(e.ordner.mcp()).unwrap().contains("--edgar-mcp"));
+        let _ = std::fs::remove_dir_all(&e.ordner.0);
+    }
+
+    /// E300: Hält Leif einen laufenden Zug an, steht „Gestoppt.“ da – aber keine rote Fehlerzeile
+    #[cfg(unix)]
+    #[test]
+    fn stopp_ohne_fehlerzeile() {
+        use std::os::unix::fs::PermissionsExt;
+        let e = edgar();
+        std::fs::create_dir_all(&e.ordner.0).unwrap();
+        let skript = e.ordner.0.join("claude-langsam");
+        std::fs::write(&skript, "#!/bin/sh\ncat >/dev/null\nexec sleep 20\n").unwrap();
+        std::fs::set_permissions(&skript, std::fs::Permissions::from_mode(0o755)).unwrap();
+        e.innen.lock().unwrap().zustand = "denkt".into();
+        let e2 = e.clone();
+        let s2 = skript.clone();
+        let faden = std::thread::spawn(move || e2.zug(&s2, "Hi", "jetzt"));
+        // warten, bis claude wirklich läuft (sonst gäbe es nichts abzubrechen)
+        let start = std::time::Instant::now();
+        while e.griff.lock().unwrap().is_none() && start.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        std::thread::sleep(Duration::from_millis(150));
+        e.stopp();
+        faden.join().unwrap();
+        assert!(start.elapsed() < Duration::from_secs(10), "der Zug endet mit dem Stopp, nicht erst mit claude");
+        let n = e.neues(0, None, 0);
+        let von: Vec<(&str, &str)> = n["eintraege"].as_array().unwrap().iter().map(|x| (x["von"].as_str().unwrap(), x["text"].as_str().unwrap())).collect();
+        assert_eq!(von, [("hinweis", "Gestoppt.")], "kein „Abgebrochen.“ als Fehler");
+        assert!(!e.innen.lock().unwrap().gestoppt, "der Merker gilt nur für diesen Zug");
+        // ein Abbruch OHNE Leifs Stopp (claude stirbt von selbst) bleibt ein Fehler
+        std::fs::write(&skript, "#!/bin/sh\ncat >/dev/null\nkill -9 $$\n").unwrap();
+        e.zug(&skript, "Hi", "jetzt");
+        let n = e.neues(0, None, 0);
+        let letzter = n["eintraege"].as_array().unwrap().last().unwrap().clone();
+        assert_eq!((letzter["von"].as_str().unwrap(), letzter["text"].as_str().unwrap()), ("fehler", kopf::ABGEBROCHEN));
         let _ = std::fs::remove_dir_all(&e.ordner.0);
     }
 }

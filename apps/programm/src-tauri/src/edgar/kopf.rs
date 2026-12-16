@@ -15,6 +15,8 @@ use super::konfig::Ordner;
 /// eingebaute Werkzeuge der CLI, die Edgar haben darf – alles andere fehlt (kein Bash, Edit, Write, Read)
 pub const EINGEBAUT: &[&str] = &["WebSearch", "WebFetch"];
 pub const MAX_RUNDEN: u32 = 80;
+/// Fehlertext eines abgebrochenen Laufs (Leifs Stopp erkennt ihn daran)
+pub const ABGEBROCHEN: &str = "Abgebrochen.";
 
 /// `claude` suchen: EDGAR_CLAUDE (Tests/Notfall), PATH, dann die üblichen Installationsorte
 pub fn claude_finden() -> Option<PathBuf> {
@@ -222,12 +224,21 @@ pub fn lauf(claude: &Path, ordner: &Ordner, sitzung: Option<&str>, nachricht: &s
             if t.contains("login") || t.contains("Invalid API key") || t.contains("authenticate") {
                 Err("claude ist nicht angemeldet – einmal im Terminal `claude` starten und mit dem Abo anmelden.".into())
             } else if code.is_none() {
-                Err("Abgebrochen.".into())
+                Err(ABGEBROCHEN.into())
             } else {
-                Err(format!("claude endete ohne Antwort (Code {}){}", code.unwrap_or(-1), if t.is_empty() { String::new() } else { format!(": {}", &t[t.len().saturating_sub(300)..]) }))
+                Err(format!("claude endete ohne Antwort (Code {}){}", code.unwrap_or(-1), if t.is_empty() { String::new() } else { format!(": {}", ende_von(t, 300)) }))
             }
         }
     }
+}
+
+/// die letzten `bytes` eines Textes – nie mitten in einem Zeichen geschnitten (sonst stürzt das Programm bei Umlauten ab)
+fn ende_von(t: &str, bytes: usize) -> &str {
+    let mut ab = t.len().saturating_sub(bytes);
+    while !t.is_char_boundary(ab) {
+        ab += 1;
+    }
+    &t[ab..]
 }
 
 pub fn abbrechen(griff: &Griff) {
@@ -239,6 +250,15 @@ pub fn abbrechen(griff: &Griff) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ende_schneidet_nie_im_zeichen() {
+        let t = format!("{}ä{}", "x".repeat(10), "y".repeat(299)); // das „ä“ liegt genau auf der Schnittstelle
+        assert_eq!(ende_von(&t, 300), "y".repeat(299));
+        assert_eq!(ende_von("kurz", 300), "kurz");
+        assert_eq!(ende_von("äöü", 1), "");
+        assert_eq!(ende_von("äöü", 2), "ü");
+    }
 
     #[test]
     fn argumente_ohne_shell_und_dateien() {

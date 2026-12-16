@@ -16,6 +16,7 @@
         <symbol id="i-haus" viewBox="0 0 24 24"><path d="M4 11.5 12 4l8 7.5M6.5 10v9.5h11V10M10 19.5v-5h4v5" /></symbol>
         <symbol id="i-regler" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="12" r="2" /><circle cx="17" cy="17" r="2" /></symbol>
         <symbol id="i-pfeil-hoch" viewBox="0 0 24 24"><path d="M12 19V5.5M6 11l6-6 6 6" /></symbol>
+        <symbol id="i-pfeil-runter" viewBox="0 0 24 24"><path d="M12 5v13.5M6 13l6 6 6-6" /></symbol>
         <symbol id="i-stopp" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2.5" class="voll" /></symbol>
         <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" /></symbol>
         <symbol id="i-haken" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" /></symbol>
@@ -23,6 +24,7 @@
         <symbol id="i-kalender" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14" rx="3.5" /><path d="M4 10h16M8 3.5v4M16 3.5v4" /></symbol>
         <symbol id="i-kreis-haken" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" /><path d="M8.3 12.3l2.5 2.5 4.9-5.3" /></symbol>
         <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></symbol>
+        <symbol id="i-kopie" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2.8" /><path d="M15.5 8.5V7A2.5 2.5 0 0 0 13 4.5H7A2.5 2.5 0 0 0 4.5 7v6A2.5 2.5 0 0 0 7 15.5h1.5" /></symbol>
         <symbol id="i-uhr" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></symbol>
         <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7" /><path d="M12 9.5v4M10 3.5h4M12 6.5v-3" /></symbol>
         <symbol id="i-saeulen" viewBox="0 0 24 24"><path d="M4 9.5 12 4l8 5.5M5 9.5h14M7 12.5v5M12 12.5v5M17 12.5v5M4.5 20h15" /></symbol>
@@ -56,7 +58,7 @@
       </defs>
     </svg>
 
-    <div id="app" class="lage-quer" data-zustand="bereit" data-steuer="aus">
+    <div id="app" class="lage-quer" data-zustand="bereit" data-steuer="aus" data-buehne="leer">
       <!-- Edgars Zimmer: hier lebt er -->
       <section id="zimmer" aria-label="Edgar">
         <div id="raum">
@@ -104,6 +106,7 @@
         <div id="hand" class="hand" hidden></div>
         <div id="verlauf" class="verlauf" role="log" aria-live="polite"></div>
         <div class="unten" id="unten">
+          <button id="runter" class="rund runter" type="button" title="Zum Ende" aria-label="Zum Ende des Gesprächs" tabindex="-1"><svg class="ikon"><use href="#i-pfeil-runter" /></svg></button>
           <div id="wartet" class="wartet" hidden></div>
           <div class="schnell" id="schnell">
             <button type="button" data-text="Was steht heute an?">Heute</button>

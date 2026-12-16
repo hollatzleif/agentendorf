@@ -62,6 +62,9 @@ const STUFEN = [
   { punkte: 0.5, schatten: false },
 ];
 
+/** so viele leichte Bilder in Folge, bis die Schonung eine Stufe schöner versucht */
+const GEDULD = 900;
+
 const FARBEN = {
   haut: 0xf3c7a2, haar: 0x3a2a20, pulli: 0x0a7aff, pulliHell: 0x6db4ff, hose: 0xb7a17d, schuh: 0xf5f5f7, sohle: 0xd2d2d7,
   brille: 0x1d1d1f, auge: 0x1a1210, mund: 0x5e2a22, wange: 0xff8f7a, tablet: 0xc7c7cc, schirm: 0x64b5ff, schirmSteuer: 0xff5a4f,
@@ -305,7 +308,7 @@ function figurBauen() {
   schein.position.set(0, 0.3, 0.0);
   tablet.add(schein);
 
-  return { wurzel, koerper, becken, rumpf, halsG, kopf, augen, brauen, laechelnG, offen, arme, beine, tablet, schein, mat };
+  return { wurzel, koerper, becken, rumpf, halsG, kopf, augen, brauen, brille, laechelnG, offen, arme, beine, tablet, tabletTeile: [tb, ts], schein, mat };
 }
 
 // ---------------------------------------------------------------- Arme: Hand-Ziel → Schulter + Ellbogen
@@ -379,7 +382,7 @@ export function figurStarten(leinwand, opt = {}) {
   const kamera = new T.PerspectiveCamera(30, 1, 0.5, 40);
 
   // Umgebung für weiche Spiegelungen: ein paar Leuchtflächen in einem grauen Raum
-  {
+  function umgebungBauen() {
     const raum = new T.Scene();
     raum.add(new T.Mesh(new T.SphereGeometry(12, 16, 12), new T.MeshBasicMaterial({ color: 0x8a8d96, side: T.BackSide })));
     const flaeche = (x, y, z, b, h, staerke) => {
@@ -392,9 +395,13 @@ export function figurStarten(leinwand, opt = {}) {
     flaeche(-6, 4, 3, 5, 6, 2.2);
     flaeche(0, 5, -7, 9, 4, 1.6);
     const pm = new T.PMREMGenerator(renderer);
+    const alt = szene.environment;
     szene.environment = pm.fromScene(raum, 0.035).texture;
     pm.dispose();
+    alt?.dispose();
+    raum.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
   }
+  umgebungBauen();
   szene.environmentIntensity = 0.55;
 
   const himmel = new T.HemisphereLight(0xffffff, 0x8890a8, 0.55);
@@ -455,7 +462,8 @@ export function figurStarten(leinwand, opt = {}) {
     steuer: false, spricht: 0, ruhig: matchMedia('(prefers-reduced-motion: reduce)').matches,
     lage: 'quer', hell: false, sichtbar: !document.hidden, bildNr: 0, laeuft: true,
     breite: 1, hoehe: 1, sichtH: 3.6,
-    stufe: 0, kosten: 0, gemessen: 0, freiBis: 0, aufwaermen: 4, gut: 0, geduld: 900, versuch: false, fest: false,
+    stufe: 0, kosten: 0, gemessen: 0, freiBis: 0, aufwaermen: 4, gut: 0, teuer: 0, geduld: GEDULD, versuch: false, fest: false,
+    dichte: 0, verloren: false,
   };
   const zufall = (a, b) => a + Math.random() * (b - a);
 
@@ -463,13 +471,16 @@ export function figurStarten(leinwand, opt = {}) {
     const r = leinwand.getBoundingClientRect();
     const b = Math.max(1, Math.round(r.width));
     const h = Math.max(1, Math.round(r.height));
-    if (b === S.breite && h === S.hoehe) return;
+    const dichte = window.devicePixelRatio || 1;
+    if (b === S.breite && h === S.hoehe && dichte === S.dichte) return;
     S.breite = b;
     S.hoehe = h;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2) * STUFEN[S.stufe].punkte);
+    S.dichte = dichte;
+    renderer.setPixelRatio(Math.min(dichte, 2) * STUFEN[S.stufe].punkte);
     renderer.setSize(b, h, false);
     const seite = b / h;
-    S.sichtH = Math.max(3.55, 2.7 / seite);
+    // schmale, hohe Spalte: er darf größer sein – ihm reichen gut zwei Schritte Breite
+    S.sichtH = Math.max(3.55, 2.1 / seite);
     const d = S.sichtH / (2 * Math.tan((kamera.fov * Math.PI) / 360));
     kamera.aspect = seite;
     kamera.position.set(0, 1.62, d);
@@ -477,6 +488,8 @@ export function figurStarten(leinwand, opt = {}) {
     kamera.updateProjectionMatrix();
     S.bereich = Math.max(0, (S.sichtH * seite) / 2 - 0.85);
     S.xZiel = klemme(S.xZiel, -S.bereich, S.bereich);
+    // die neue Größe hat die Leinwand geleert – gleich wieder füllen, sonst blitzt sie leer auf
+    if (S.bildNr > 0 && !S.verloren) renderer.render(szene, kamera);
   }
   const beobachter = new ResizeObserver(groesse);
   beobachter.observe(leinwand);
@@ -519,6 +532,7 @@ export function figurStarten(leinwand, opt = {}) {
     setze('brauL', 0); setze('brauR', 0); setze('brauWinkel', 0); setze('laecheln', 0.6); setze('mundAuf', 0);
     setze('augeX', 0); setze('augeY', 0); setze('tablet', 0); setze('lid', 1);
     setze('atem', Math.sin(t * (z === 'schlaeft' ? 1.0 : 1.9)));
+    K.kopfX.k = KANAELE.kopfX[1];
     armeHaengen();
     let blickFrei = true; // darf der Kopf dem Zeiger folgen?
     let lidZu = false;
@@ -653,6 +667,19 @@ export function figurStarten(leinwand, opt = {}) {
         const k = Math.sin(Math.PI * p);
         setze('fussL', Math.sin(a.t * 5) * 0.22 * k); setze('fussR', Math.sin(a.t * 5) * 0.22 * k); setze('hoehe', Math.max(0, Math.sin(a.t * 5)) * 0.03 * k);
         armZuPunkt(F.arme.L, -0.2, 0.02, -0.2, -1, 0, 0.2); armZuPunkt(F.arme.R, 0.2, 0.02, -0.2, 1, 0, 0.2);
+      } else if (a.name === 'brille') {
+        // rückt die Brille zurecht: Hand an den Bügel, kleiner Ruck nach oben, Hand wieder weg
+        const k = weich(klemme(Math.sin(Math.PI * p) * 1.7, 0, 1));
+        const ruck = Math.sin(klemme((p - 0.38) / 0.24, 0, 1) * Math.PI);
+        armZuPunkt(F.arme.R, mische(0.42, 0.37, k), mische(0.08, 1.16 + ruck * 0.02, k), mische(0.06, 0.31, k), 1, -0.25, -0.35);
+        setze('kopfX', 0.07 * k); setze('kopfZ', -0.06 * k); setze('kopfY', 0.08 * k); setze('augeY', -0.3 * k); setze('laecheln', 0.4);
+        a.brille = ruck * k;
+        blickFrei = false;
+      } else if (a.name === 'nicken') {
+        // „verstanden“: zweimal kurz nicken, das zweite kleiner
+        const k = Math.sin(p * TAU) ** 2 * (1 - p * 0.45);
+        K.kopfX.k = 260; // der Kopf folgt hier schneller als sonst, sonst verschluckt die Feder das Nicken
+        setze('kopfX', Z.kopfX + 0.46 * k); setze('rumpfX', Z.rumpfX + 0.04 * k); setze('brauL', 0.025 * k); setze('brauR', 0.025 * k); setze('laecheln', 0.85);
       } else if (a.name === 'stups') {
         const k = Math.sin(Math.PI * p);
         setze('hoehe', 0.14 * k); setze('stauch', 1 + 0.05 * k); setze('laecheln', 1); setze('brauL', 0.04); setze('brauR', 0.04);
@@ -698,7 +725,7 @@ export function figurStarten(leinwand, opt = {}) {
     }
     if (S.naechsteIdee < 0) {
       S.naechsteIdee = zufall(7, 16);
-      const [name, dauer] = [['umsehen', 3.2], ['strecken', 2.6], ['wippen', 2.4], ['umsehen', 2.6]][Math.floor(Math.random() * 4)];
+      const [name, dauer] = [['umsehen', 3.2], ['strecken', 2.6], ['wippen', 2.4], ['umsehen', 2.6], ['brille', 2.2]][Math.floor(Math.random() * 5)];
       S.aktion = { name, t: 0, dauer };
     }
   }
@@ -753,9 +780,16 @@ export function figurStarten(leinwand, opt = {}) {
     F.offen.scale.set(0.9 + l * 0.35, Math.max(0.01, K.mundAuf.x * 1.0), 0.25);
     F.offen.visible = K.mundAuf.x > 0.04;
     F.offen.position.y = -0.012;
+    const br = S.aktion?.brille ?? 0;
+    S.brille = mische(S.brille ?? 0, br, 1 - Math.exp(-dt * 30));
+    F.brille.position.y = 0.035 + S.brille * 0.014;
+    F.brille.rotation.z = S.brille * 0.03;
     // Tablet
     const tb = K.tablet.x;
-    F.tablet.visible = tb > 0.02;
+    // nur die Flächen ausblenden: das Licht bleibt immer in der Szene, sonst müsste die Grafik bei jedem
+    // Auf- und Zuklappen alle Schattierer neu übersetzen (ein Ruck – und die Schonung hielte ihn für Last)
+    const offenTb = tb > 0.02;
+    for (const teil of F.tabletTeile) teil.visible = offenTb;
     F.tablet.scale.setScalar(Math.max(0.001, tb));
     F.schein.intensity = tb * (S.hell ? 0.02 : 0.05);
     // Schattenfleck
@@ -776,6 +810,7 @@ export function figurStarten(leinwand, opt = {}) {
     S.kosten = 0;
     S.aufwaermen = 2;
     S.gut = 0;
+    S.teuer = 0;
     sonne.castShadow = STUFEN[n].schatten;
     S.breite = -1; // Größe neu setzen (andere Punktdichte)
     groesse();
@@ -787,7 +822,8 @@ export function figurStarten(leinwand, opt = {}) {
   function bild(jetzt) {
     if (!S.laeuft) return;
     nr = requestAnimationFrame(bild);
-    if (!S.sichtbar) { zuletzt = jetzt; return; }
+    if (!S.sichtbar || S.verloren) { zuletzt = jetzt; gezeichnetUm = 0; return; }
+    if ((window.devicePixelRatio || 1) !== S.dichte) groesse(); // Fenster auf einen anderen Bildschirm gezogen
     const dtRoh = Math.min(0.5, (jetzt - zuletzt) / 1000);
     zuletzt = jetzt;
     rest = Math.min(0.5, rest + dtRoh);
@@ -798,8 +834,11 @@ export function figurStarten(leinwand, opt = {}) {
       else if (dauer < 1500 && !S.fest) {
         S.kosten += (dauer - S.kosten) / Math.min(++S.gemessen, 8);
         if (S.kosten > 34) S.freiBis = jetzt + S.kosten * 2;
+        // ein einzelner Ruck (ein anderes Programm startet, der Müllsammler läuft) ist keine Last:
+        // einfacher wird es erst, wenn mehrere Bilder HINTEREINANDER teuer waren
+        S.teuer = dauer > 50 ? S.teuer + 1 : 0;
         const letzte = STUFEN.length - 1;
-        const runter = S.stufe < letzte && ((S.gemessen >= 2 && S.kosten > 120) || (S.gemessen >= 5 && S.kosten > 50));
+        const runter = S.stufe < letzte && ((S.teuer >= 3 && S.kosten > 120) || (S.teuer >= 5 && S.kosten > 50));
         if (runter) {
           // war das ein Versuch nach oben, dauert der nächste doppelt so lang (kein Hin und Her)
           if (S.versuch) S.geduld = Math.min(S.geduld * 2, 20000);
@@ -810,6 +849,8 @@ export function figurStarten(leinwand, opt = {}) {
           S.versuch = true;
           stufeSetzen(S.stufe - 1);
         } else if (S.kosten >= 20) S.gut = 0;
+        // der Versuch nach oben hat gehalten → beim nächsten Mal wieder mit normaler Geduld
+        if (S.versuch && S.gemessen >= 60) { S.versuch = false; S.geduld = GEDULD; }
       }
     }
     if (jetzt < S.freiBis) return;
@@ -838,6 +879,32 @@ export function figurStarten(leinwand, opt = {}) {
       opt.ort({ x: ((_p.x + 1) / 2) * S.breite, y: ((1 - _p.y) / 2) * S.hoehe, breite: S.breite, hoehe: S.hoehe });
     }
   }
+  // Die Grafik kann den Zeichner jederzeit wegnehmen (Treiber-Neustart, Standby, zu viele Fenster). Kommt er
+  // zurück, wird die Umgebung neu gebaut; bleibt er weg, übernimmt die flache Figur.
+  let verlorenUhr = 0;
+  const beiVerlust = (e) => {
+    e.preventDefault(); // sonst gibt es ihn nie zurück
+    S.verloren = true;
+    clearTimeout(verlorenUhr);
+    verlorenUhr = setTimeout(() => { if (S.verloren && S.laeuft) opt.verloren?.(); }, 5000);
+  };
+  const beiRueckkehr = () => {
+    clearTimeout(verlorenUhr);
+    S.verloren = false;
+    try {
+      umgebungBauen();
+      S.breite = -1;
+      zuletzt = performance.now();
+      gezeichnetUm = 0;
+      S.aufwaermen = 4;
+      groesse();
+    } catch (err) {
+      S.verloren = true;
+      opt.verloren?.();
+    }
+  };
+  leinwand.addEventListener('webglcontextlost', beiVerlust);
+  leinwand.addEventListener('webglcontextrestored', beiRueckkehr);
   const beiSicht = () => { S.sichtbar = !document.hidden; zuletzt = performance.now(); gezeichnetUm = 0; };
   document.addEventListener('visibilitychange', beiSicht);
   // ein paar Bilder vorrechnen, damit er schon steht, wenn er erscheint
@@ -878,14 +945,17 @@ export function figurStarten(leinwand, opt = {}) {
       const vorher = S.zustand;
       S.zustand = z;
       S.seit = S.t;
-      if (z !== 'bereit' && S.aktion && S.aktion.name !== 'jubel') S.aktion = null;
+      if (z !== 'bereit' && S.aktion && S.aktion.name !== 'jubel' && S.aktion.name !== 'nicken') S.aktion = null;
       if (z === 'arbeitet') S.xZiel = klemme(S.bereich * 0.15, -S.bereich, S.bereich);
       if (z === 'zeigt') S.xZiel = S.lage === 'hoch' ? S.x : klemme(S.bereich * 0.55, -S.bereich, S.bereich);
       if (z === 'schlaeft') S.xZiel = S.x;
       if (vorher === 'schlaeft') { S.blinzeln = 0; S.naechsteIdee = 0.6; S.naechsterWeg = zufall(6, 12); }
     },
-    winken() { S.aktion = { name: 'winken', t: 0, dauer: 2.1 }; S.seit = S.t; },
-    stupsen() { S.aktion = { name: 'stups', t: 0, dauer: 0.5 }; },
+    winken() { if (S.aktion?.name === 'jubel') return; S.aktion = { name: 'winken', t: 0, dauer: 2.1 }; S.seit = S.t; },
+    /** kleiner Hüpfer – ein laufender Jubel wird nicht mitten im Sprung ersetzt */
+    stupsen() { if (S.aktion?.name === 'jubel') return; S.aktion = { name: 'stups', t: 0, dauer: 0.5 }; },
+    /** kurzes Nicken („verstanden“) – nicht, wenn er gerade etwas Größeres macht */
+    nicken() { if (!S.aktion && S.zustand !== 'schlaeft') S.aktion = { name: 'nicken', t: 0, dauer: 0.8 }; },
     /** Antwort fließt gerade → Mund bewegt sich kurz weiter */
     spricht() { S.spricht = S.t + 0.5; },
     /** wohin er schaut, wenn der Zeiger ruht: Punkt am Bildschirm oder null */
@@ -922,13 +992,16 @@ export function figurStarten(leinwand, opt = {}) {
     },
     /** Testhilfe (Fotos): Zeichenqualität fest einstellen, die Schonung ruht */
     qualitaet(n) { S.fest = true; S.freiBis = 0; stufeSetzen(klemme(Math.round(n), 0, STUFEN.length - 1)); },
-    stand: () => ({ zustand: S.zustand, x: S.x, aktion: S.aktion?.name ?? null, bilder: S.bildNr, stufe: S.stufe, kosten: Math.round(S.kosten) }),
+    stand: () => ({ zustand: S.zustand, x: S.x, aktion: S.aktion?.name ?? null, bilder: S.bildNr, stufe: S.stufe, kosten: Math.round(S.kosten), verloren: S.verloren }),
     stopp() {
       S.laeuft = false;
       cancelAnimationFrame(nr);
       beobachter.disconnect();
       window.removeEventListener('pointermove', beiZeiger);
       document.removeEventListener('visibilitychange', beiSicht);
+      leinwand.removeEventListener('webglcontextlost', beiVerlust);
+      leinwand.removeEventListener('webglcontextrestored', beiRueckkehr);
+      clearTimeout(verlorenUhr);
       renderer.dispose();
     },
   };

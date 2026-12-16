@@ -18,7 +18,7 @@ const ORDNER = path.resolve(HIER, '../../programm/einrichten/edgar');
 const SEITE = 'http://edgar.lokal/index.html';
 const TYP: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.txt': 'text/plain' };
 
-type Stand = { gekoppelt: boolean; claude: string | null; alt?: boolean; langsamSenden?: number };
+type Stand = { gekoppelt: boolean; claude: string | null; alt?: boolean; langsamSenden?: number; langsamAktion?: number; aktionKaputt?: boolean; stoppKaputt?: boolean };
 
 async function oeffnen(page: Page, stand: Stand) {
   await page.route('http://edgar.lokal/**', (route) => {
@@ -46,6 +46,8 @@ async function oeffnen(page: Page, stand: Stand) {
     // Testhilfe: Edgar „schreibt“ gerade (entstehende Antwort) bzw. ist fertig
     w.__live = (text: string) => { live = text; zustand = text ? 'denkt' : zustand; };
     w.__antwort = (text: string) => { live = ''; neu('edgar', text); zustand = 'bereit'; };
+    // Testhilfe: ein beliebiger Eintrag im Verlauf (auch einer, den das Modell verbogen hat)
+    w.__eintrag = (von: string, text: unknown, karte?: unknown) => neu(von, text as string, karte);
     const kennung = () => JSON.stringify([nr, zustand, live, buehneNr, haende]);
     const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
     w.__TAURI_INTERNALS__ = {
@@ -91,10 +93,13 @@ async function oeffnen(page: Page, stand: Stand) {
           case 'edgar_dorf':
             if (args.art === 'start') return { todosHeute: 2, freigaben: 1, termin: { zeit: '14:00', titel: 'Mathe VO' }, fokus: null, buergermeister: { laeuft: false } };
             if (args.art === 'todos') return { todos };
+            if (args.art === 'heute') return { zeilen: [{ art: 'termin', zeit: '14:00', text: 'Mathe VO' }, { art: 'todo', id: 't1', text: 'Mathe Übung 3', erledigt: todos[0]!.erledigt }, { art: 'frist', text: 'Abgabe Statistik' }] };
             if (args.art === 'freigaben') return { freigaben: [{ id: 'f1', titel: 'Datei in Uni schreiben', gebaeude: 'Uni', text: 'Notizen ablegen' }] };
             return {};
           case 'edgar_aktion':
-            if ((args as { art: string }).art === 'todo_erledigt') todos[0]!.erledigt = true;
+            if (st.langsamAktion) await pause(st.langsamAktion);
+            if (st.aktionKaputt) throw 'Das Dorf antwortet nicht.';
+            if ((args as { art: string }).art === 'todo_erledigt') todos[0]!.erledigt = (args as { daten: { erledigt: boolean } }).daten.erledigt;
             return null;
           case 'edgar_erlauben': {
             const a = haende.antrag as { nonce: string; was: string; minuten: number } | null;
@@ -103,6 +108,10 @@ async function oeffnen(page: Page, stand: Stand) {
             if (args.ja) haende.erlaubnis = { was: a.was, bis: Date.now() + a.minuten * 60_000, frei: false };
             return null;
           }
+          case 'edgar_stopp':
+            if (st.stoppKaputt) throw 'Der Kopf antwortet nicht.';
+            zustand = 'bereit';
+            return null;
           case 'edgar_notaus':
             haende.erlaubnis = null;
             haende.antrag = null;
@@ -400,6 +409,208 @@ test('E299: Aussehen – hell/dunkel und Größe je Gerät, ohne Emoji in der Ob
   // Symbole sind Zeichnungen, keine Emoji
   const text = await page.locator('#app').innerText();
   expect(text).not.toMatch(/\p{Extended_Pictographic}/u);
+});
+
+test('E299: Ruhe-Bühne zeigt den Tag; ein Haken springt sofort um und zurück, wenn es im Dorf nicht klappt', async ({ page, browser }) => {
+  await page.setViewportSize({ width: 1600, height: 450 });
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude', langsamAktion: 700 });
+  // Ruhe: große Uhr, daneben „Heute“ – die kleine Uhr im Zimmer wäre doppelt, der Kopf der Bühne ist weg
+  await expect(page.locator('.buehne-leer .gross')).toHaveText(/^\d\d:\d\d$/);
+  await expect(page.locator('.ruhe-heute li')).toHaveCount(3);
+  await expect(page.locator('.ruhe-heute')).toContainText('Mathe VO');
+  await expect(page.locator('.buehne-kopf')).toBeHidden();
+  await expect(page.locator('.kopfzeile .zeit')).toHaveCSS('opacity', '0');
+  // Haken: sofort erledigt, obwohl das Dorf noch nicht geantwortet hat
+  const zeile = page.locator('.ruhe-heute li').nth(1);
+  await zeile.locator('button.haken').click();
+  await expect(zeile).toHaveClass(/erledigt/, { timeout: 400 });
+  await expect(zeile.locator('button.haken')).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(async () => (await aufrufe(page)).find((a) => a.befehl === 'edgar_aktion')?.args).toEqual({ art: 'todo_erledigt', daten: { id: 't1', erledigt: true } });
+  // nach dem Neuladen bleibt er erledigt (kommt jetzt aus dem Dorf)
+  await page.waitForTimeout(1400);
+  await expect(page.locator('.ruhe-heute li').nth(1)).toHaveClass(/erledigt/);
+
+  // klappt es im Dorf nicht: Haken springt zurück, eigene Meldung
+  const zwei = await (await browser.newContext({ viewport: { width: 1600, height: 450 } })).newPage();
+  await oeffnen(zwei, { gekoppelt: true, claude: '/usr/bin/claude', aktionKaputt: true });
+  const z2 = zwei.locator('.ruhe-heute li').nth(1);
+  await z2.locator('button.haken').click();
+  await expect(zwei.locator('#dialog')).toContainText('Das hat nicht geklappt');
+  await expect(z2).not.toHaveClass(/erledigt/);
+  await expect(z2.locator('button.haken')).toHaveAttribute('aria-pressed', 'false');
+  await zwei.context().close();
+});
+
+test('E299: kleines Fenster – alles passt hinein, die leere Bühne macht Platz, der Verlauf bleibt am Ende', async ({ page }) => {
+  await page.setViewportSize({ width: 430, height: 780 });
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
+  await expect(page.locator('#app')).toHaveClass(/eng/);
+  await expect(page.locator('#buehne')).toBeHidden();
+  await expect(page.locator('#uhr')).toHaveCSS('opacity', '1');
+  const passt = async () => {
+    for (const sel of ['#zimmer', '#chat']) {
+      const b = await box(page, sel);
+      expect(b.y).toBeGreaterThanOrEqual(0);
+      expect(b.y + b.height).toBeLessThanOrEqual(780);
+    }
+    expect(await page.evaluate(() => document.scrollingElement!.scrollTop)).toBe(0);
+  };
+  await passt();
+  // Karte kommt → Bühne erscheint, alles passt weiter, der Verlauf steht am Ende
+  await page.locator('#text').fill('Zeig mir die To-dos');
+  await page.locator('#text').press('Enter');
+  await expect(page.locator('#buehne-titel')).toHaveText('Deine To-dos');
+  await expect(page.locator('#buehne')).toBeVisible();
+  await passt();
+  const b = await box(page, '#buehne');
+  expect(b.y + b.height).toBeLessThanOrEqual(780);
+  await expect.poll(() => page.evaluate(() => { const v = document.getElementById('verlauf')!; return v.scrollHeight - v.scrollTop - v.clientHeight; })).toBeLessThan(4);
+  // quer und schmal: zwei Spalten ohne Bühne
+  await page.locator('#buehne-leeren').click();
+  await page.setViewportSize({ width: 900, height: 600 });
+  await expect(page.locator('#app')).toHaveClass(/lage-quer/);
+  await expect(page.locator('#buehne')).toBeHidden();
+  const [z, c] = [await box(page, '#zimmer'), await box(page, '#chat')];
+  expect(z.x + z.width).toBeLessThanOrEqual(c.x);
+  expect(c.x + c.width).toBeLessThanOrEqual(900);
+});
+
+test('E299: Zeitmarke, Adressen als Links, Knopf „Zum Ende“, Pfeil hoch, Nicken', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 450 });
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
+  await expect(page.locator('#app')).toHaveClass(/mit3d/, { timeout: 20_000 });
+  type Figur = { stand(): { aktion: string | null } };
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __edgarFigur: Figur }).__edgarFigur.stand().aktion), { timeout: 15_000 }).toBeNull();
+  await page.locator('#text').fill('Hallo Edgar');
+  await page.locator('#text').press('Enter');
+  expect(await page.evaluate(() => (window as unknown as { __edgarFigur: Figur }).__edgarFigur.stand().aktion)).toBe('nicken');
+  // Zeitmarke nur einmal (die bestätigte Nachricht bringt keine zweite)
+  await expect(page.locator('.zeitmarke')).toHaveCount(1);
+  await expect(page.locator('.zeitmarke')).toHaveText(/^Heute \d\d:\d\d$/);
+  await expect(page.locator('.nachricht.edgar')).toHaveCount(1);
+  await expect(page.locator('.zeitmarke')).toHaveCount(1);
+  // Pfeil hoch holt die letzte Nachricht zurück
+  await page.locator('#text').press('ArrowUp');
+  await expect(page.locator('#text')).toHaveValue('Hallo Edgar');
+  await page.locator('#text').fill('');
+  // nackte Adresse → Link (nur https, Satzzeichen bleibt draußen), fremder Text bleibt Text
+  await page.evaluate(() => (window as unknown as { __antwort: (t: string) => void }).__antwort('Schau auf https://www.beispiel.example/pfad. Nicht: javascript:alert(1) und http://unsicher.example'));
+  const link = page.locator('.nachricht.edgar a');
+  await expect(link).toHaveCount(1);
+  await expect(link).toHaveAttribute('href', 'https://www.beispiel.example/pfad');
+  await expect(link).toHaveText('beispiel.example/pfad');
+  // viele Antworten, Leif rollt hoch → Knopf „Zum Ende“, mit Punkt, sobald Neues kommt
+  await page.evaluate(() => { for (let i = 0; i < 30; i++) (window as unknown as { __antwort: (t: string) => void }).__antwort('Antwort ' + i); });
+  await expect(page.locator('.nachricht.edgar')).toHaveCount(32);
+  await expect(page.locator('#runter')).not.toHaveClass(/da/);
+  await page.evaluate(() => { document.getElementById('verlauf')!.scrollTop = 0; });
+  await expect(page.locator('#runter')).toHaveClass(/da/);
+  await page.evaluate(() => (window as unknown as { __antwort: (t: string) => void }).__antwort('Noch etwas'));
+  await expect(page.locator('#runter')).toHaveClass(/neues/);
+  expect(await page.evaluate(() => document.getElementById('verlauf')!.scrollTop)).toBeLessThan(50);
+  await page.locator('#runter').click();
+  await expect(page.locator('#runter')).not.toHaveClass(/da/);
+  await expect.poll(() => page.evaluate(() => { const v = document.getElementById('verlauf')!; return v.scrollHeight - v.scrollTop - v.clientHeight; })).toBeLessThan(4);
+});
+
+test('E299: verbogene Einträge halten das Fenster nicht an – die Abfrage läuft weiter, nichts friert ein', async ({ page }) => {
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
+  await expect(page.locator('#figur3d')).toBeVisible();
+  await page.evaluate(() => {
+    const e = (window as unknown as { __eintrag: (von: string, text: unknown, karte?: unknown) => void }).__eintrag;
+    e('werkzeug', 'notiz', { text: 42 }); // Zahl statt Text
+    e('werkzeug', 'constructor', null); // Name, den jedes Objekt erbt
+    e('werkzeug', 'pc_tippen', { text: ['a', 'b'] });
+    e('werkzeug', 'todo_anlegen', 'kein Objekt');
+    e('edgar', 'Zeile eins\u2028Zeile zwei\u2029- Punkt\u2028\u2028Ende'); // Zeilentrenner, die kein „\n“ sind
+    e('edgar', 'danach');
+  });
+  await expect(page.locator('.nachricht.edgar').last()).toHaveText('danach');
+  await expect(page.locator('.nachricht.edgar', { hasText: 'Zeile zwei' })).toContainText('Ende');
+  await expect(page.locator('.tat')).toHaveCount(4);
+  await expect(page.locator('.tat').nth(1)).toContainText('constructor');
+  // die Schleife lebt: ein späterer Eintrag kommt an
+  await page.evaluate(() => (window as unknown as { __antwort: (t: string) => void }).__antwort('und noch einer'));
+  await expect(page.locator('.nachricht.edgar').last()).toHaveText('und noch einer');
+});
+
+test('E299: Leerraum ist noch keine Antwort; Stopp, der scheitert, wird gemeldet; die Rückfrage hält den Fokus', async ({ page }) => {
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude', stoppKaputt: true });
+  await expect(page.locator('#figur3d')).toBeVisible();
+  const live = (t: string) => page.evaluate((text) => (window as unknown as { __live: (t: string) => void }).__live(text), t);
+  await live('\n\n ');
+  await expect(page.locator('.nachricht.tippt')).toBeVisible();
+  await expect(page.locator('.nachricht.live')).toHaveCount(0);
+  await live('\n\nHallo');
+  await expect(page.locator('.nachricht.live')).toContainText('Hallo');
+  await expect(page.locator('.nachricht.live')).toHaveAttribute('aria-hidden', 'true'); // angesagt wird erst die fertige Antwort
+  // Stopp scheitert → Leif erfährt es
+  await page.locator('#stopp').click();
+  const dialog = page.locator('#dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('Der Kopf antwortet nicht.');
+  // solange die Rückfrage offen ist, ist der Rest nicht bedienbar
+  expect(await page.evaluate(() => (document.getElementById('app') as HTMLElement).inert)).toBe(true);
+  await page.keyboard.press('Enter');
+  await expect(dialog).toBeHidden();
+  expect(await page.evaluate(() => (document.getElementById('app') as HTMLElement).inert)).toBe(false);
+  await page.evaluate(() => (window as unknown as { __antwort: (t: string) => void }).__antwort('Hallo Leif'));
+  await expect(page.locator('.nachricht.edgar').last()).toHaveText('Hallo Leif');
+  await expect(page.locator('.nachricht.edgar').last()).not.toHaveAttribute('aria-hidden', 'true');
+});
+
+test('E299: Live-Bild lässt sich wegklicken und bleibt weg, „Zusehen“ holt es zurück; der Not-Aus-Knopf bleibt derselbe', async ({ page }) => {
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
+  const haende = (fn: string) => page.evaluate((code) => new Function('h', code)((window as unknown as { __haende: Record<string, unknown> }).__haende), fn);
+  await haende(`h.erlaubnis = { was: 'Steam öffnen', bis: Date.now() + 10 * 60000, frei: false }; h.letztes = { zeit: Date.now(), tat: 'ansehen', text: '', bild: '1.jpg' };`);
+  await expect(page.locator('#buehne-titel')).toHaveText('Am Steuer');
+  const hand = page.locator('#hand');
+  await hand.getByRole('button', { name: 'Not-Aus' }).evaluate((b) => ((b as HTMLElement).dataset.marke = 'x'));
+  await page.locator('#buehne-leeren').click();
+  await expect(page.locator('#buehne-titel')).not.toHaveText('Am Steuer');
+  await expect(hand.getByRole('button', { name: 'Zusehen' })).toBeVisible();
+  // das nächste Bild holt die Ansicht NICHT zurück
+  await haende(`h.letztes = { zeit: Date.now(), tat: 'klicken', text: 'Klick', bild: '2.jpg' };`);
+  await page.waitForTimeout(600);
+  await expect(page.locator('#buehne-titel')).not.toHaveText('Am Steuer');
+  await hand.getByRole('button', { name: 'Zusehen' }).click();
+  await expect(page.locator('#buehne-titel')).toHaveText('Am Steuer');
+  await expect(hand.getByRole('button', { name: 'Zusehen' })).toHaveCount(0);
+  // die Minute läuft um: nur der Text ändert sich, der Knopf wird nicht neu gebaut
+  await hand.getByRole('button', { name: 'Not-Aus' }).evaluate((b) => ((b as HTMLElement).dataset.marke = 'y'));
+  await page.evaluate(() => {
+    const echt = Date.now;
+    Date.now = () => echt() + 3 * 60_000;
+  });
+  await haende(`h.letztes = { zeit: 1, tat: 'ansehen', text: '', bild: '3.jpg' };`);
+  await expect(hand.locator('.rest')).toContainText('noch 7 min');
+  await expect(hand.getByRole('button', { name: 'Not-Aus' })).toHaveAttribute('data-marke', 'y');
+});
+
+test('E299: nimmt die Grafik den Zeichner weg, kommt die Figur zurück – bleibt er weg, übernimmt die flache Figur', async ({ page }) => {
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
+  await expect(page.locator('#app')).toHaveClass(/mit3d/);
+  type Figur = { stand: () => { bilder: number; verloren: boolean } };
+  const stand = () => page.evaluate(() => (window as unknown as { __edgarFigur: Figur | null }).__edgarFigur?.stand() ?? null);
+  const kann = await page.evaluate(() => {
+    const gl = (document.getElementById('figur3d') as HTMLCanvasElement).getContext('webgl2');
+    const e = gl?.getExtension('WEBGL_lose_context');
+    (window as unknown as { __verlust: unknown }).__verlust = e;
+    return !!e;
+  });
+  test.skip(!kann, 'diese Grafik kann den Verlust nicht nachstellen');
+  await page.evaluate(() => (window as unknown as { __verlust: { loseContext(): void } }).__verlust.loseContext());
+  await expect.poll(async () => (await stand())?.verloren).toBe(true);
+  await page.evaluate(() => (window as unknown as { __verlust: { restoreContext(): void } }).__verlust.restoreContext());
+  await expect.poll(async () => (await stand())?.verloren).toBe(false);
+  const vorher = (await stand())!.bilder;
+  await page.evaluate(() => (window as unknown as { __edgarFigur: { winken(): void } }).__edgarFigur.winken());
+  await expect.poll(async () => (await stand())!.bilder).toBeGreaterThan(vorher + 3);
+  // jetzt bleibt er weg → nach ein paar Sekunden steht die flache Figur da
+  await page.evaluate(() => (window as unknown as { __verlust: { loseContext(): void } }).__verlust.loseContext());
+  await expect(page.locator('#app')).toHaveClass(/ohne3d/, { timeout: 9000 });
+  await expect(page.locator('#figur')).toBeVisible();
+  await expect(page.locator('#figur3d')).toBeHidden();
 });
 
 test('E299: three.js liegt unverändert bei (Bytes wie im Paket)', () => {

@@ -3604,3 +3604,42 @@ Leifs Auftrag über Nacht: „ganz im Apple Look … mega clean … die Figur pe
   - cargo: `neues_wartet_auf_aenderungen` (sofort ohne Kennung, wartet die volle Zeit, Deckel, geweckt durch Bühne/Nachricht/Hände).
   - e2e (`edgar-programm.spec.ts`, Seite jetzt über eine nachgebaute Adresse statt `file://`, weil Module dort nicht laden): 3D-Figur zeichnet wirklich und folgt dem Zustand, Rückfall ohne WebGL, sofortige Anzeige, fließende Antwort in derselben Blase, Fehler beim Senden, Warten auf Neues (auch gegen ein Programm ohne Kennung), hell/dunkel/Größe, keine Emoji, three.js byte-gleich.
   - Programm-Selbsttest: Die Seite läuft im echten Webview bis in ihre Warteschleife (`SELBSTTEST edgar_neues wartet`).
+
+## E300 (17.12.): Edgars Fenster – zweite Runde über Nacht (Ruhe-Bühne, kleine Fenster, sofort abhaken, Review-Funde)
+
+Leif: „Keine Nachfragen mehr bis 8:00 Uhr. Einfach machen. Und nicht aufhören bis 7:00 die ganze Zeit verbessern.“ Darum sind die Entscheidungen hier selbst getroffen und begründet. Betroffen ist wieder nur das lokale Fenster im Programm.
+
+- **Ruhe-Bühne:** Zeigt Edgar nichts, steht dort die große Uhr und daneben „Heute“ (bis zu 7 Zeilen aus dem Tag: Termine, To-dos zum Abhaken, Fristen). Die kleine Uhr oben links blendet solange aus (sonst stünde die Zeit doppelt da). Nachgeladen wird einmal je Minute.
+- **Kleine Fenster** (unter 1000 px in der langen Richtung, Klasse `eng`): Die leere Bühne macht Platz, nichts rollt aus dem Fenster. Im schmalen Zimmer brechen die Marken um, die Figur ist dort größer.
+- **Sofort abhaken:** Ein Haken springt beim Klick um (die Zeile gleich mit, Edgar hüpft kurz). Klappt es im Dorf nicht, springt er zurück und Leif bekommt die Meldung. Vorher wartete der Haken auf die Antwort des Dorfs.
+- **Verlauf**
+  - Zeitmarke („Heute 14:05“, „Gestern …“) nur nach mehr als 30 Minuten Pause oder an einem neuen Tag.
+  - Knopf „Zum Ende“, wenn Leif nach oben gerollt hat; kommt inzwischen etwas Neues, ist er blau.
+  - Der Verlauf bleibt am Ende, wenn sich die Größe ändert (Fenster, Eingabefeld, Hände-Leiste).
+  - Nackte `https://`-Adressen werden Links. Links öffnet weiter nur der Systembrowser, nie das Fenster selbst; nie `localhost`, nie Adressen mit Zugangsdaten.
+  - Codeblöcke haben einen Knopf „Kopieren“.
+  - Pfeil hoch im leeren Feld holt die letzte Eingabe zurück. Kommt das Fenster nach vorn, steht der Zeiger im Feld.
+  - Mehr als 400 Einträge schneidet die Seite vorn ab (das Programm hält 300).
+- **Figur:** nickt beim Absenden, rückt im Leerlauf ab und zu die Brille zurecht. Ein Jubel wird nicht mehr vom Winken oder Hüpfen abgeschnitten.
+- **Stopp ohne Fehlerzeile:** Hält Leif Edgar an, steht nicht mehr „Abgebrochen.“ rot im Verlauf – auch nicht im nächsten Gespräch (`Innen.gestoppt`).
+- **Unabhängiges Review** des E299-Stands (eigener Durchgang ohne Vorwissen) – 18 Funde, alle behoben:
+  - **Abfrage-Schleife konnte für immer stehen bleiben:** Ein Eintrag, den die Seite nicht zeigen konnte (Werkzeug-Eingabe als Zahl, Werkzeugname `constructor`), warf – und danach fragte nichts mehr nach. Jetzt: Schleife mit `finally`, jeder Eintrag einzeln abgesichert, Werkzeug-Texte nur über `Object.hasOwn` und als Text.
+  - **Endlosschleife im Markdown** bei den Zeilentrennern U+2028/U+2029 (das Fenster fror ein). Sie zählen jetzt als Zeilenumbruch, und ein Absatz verbraucht immer mindestens eine Zeile.
+  - **Schonung der 3D-Figur:** Ein einzelner Ruck stufte die Qualität herunter. Jetzt erst, wenn mehrere Bilder **hintereinander** teuer waren. Das Tablet-Licht bleibt immer in der Szene – sonst übersetzte die Grafik bei jedem Auf- und Zuklappen alle Schattierer neu. Nach einem geglückten Versuch nach oben gilt wieder die normale Geduld.
+  - **Leere Leinwand** nach einem Größen- oder Stufenwechsel: Es wird sofort wieder gezeichnet. Ein Wechsel der Punktdichte (Fenster auf einen anderen Bildschirm) wird bemerkt.
+  - **WebGL weg** (Treiber-Neustart, Standby): Kommt der Zeichner zurück, wird die Umgebung neu gebaut. Bleibt er 5 s weg, übernimmt die flache Figur.
+  - **Überholende Antworten:** Eine ältere Antwort von `edgar_neues` dreht den Stand nicht mehr zurück (`stand_nr` aus der Kennung). Bei Karten zählt nur der jüngste Abruf.
+  - **Live-Text:** Leerraum ist noch keine Antwort (keine leere Blase); die fertige Antwort steht hinter den Taten, die inzwischen dazukamen. Das Programm leert den Live-Text vor einer Tat.
+  - **Blätter und Rückfragen sind modal** (`inert` für den Rest, Fokus hinein und wieder zurück; bei gefährlichen Fragen liegt der Fokus auf „Abbrechen“).
+  - **Vorlesen:** Die wachsende Antwort ist für Vorleseprogramme verborgen, angesagt wird die fertige.
+  - **Navigation:** Edgars Fenster lädt nur noch Seiten unter `/edgar/`. Ein Link auf `tauri.localhost` (gleiche Herkunft!) hätte es sonst auf eine andere lokale Seite geführt.
+  - **Live-Bild wegklicken:** ✕ wirkte im Modus „Am Steuer“ nicht (das nächste Bild holte die Ansicht zurück). Jetzt bleibt es für diese Erlaubnis weg; „Zusehen“ in der Hände-Leiste holt es zurück.
+  - **Not-Aus-Knopf** wird nicht mehr jede Minute neu gebaut (ein Klick im falschen Moment ging ins Leere) – nur der Text ändert sich.
+  - **Stille Fehler** („nochmal“, Stopp, Bühne leeren, Protokoll, Entkoppeln, Neu anfangen) werden gemeldet.
+  - Kleineres: ruhige Bewegung (`prefers-reduced-motion`) auch beim Rollen und Nachfließen, Enter einer Eingabehilfe (IME) sendet nicht.
+- **Nebenbei gefunden:** Endete `claude` mit einem Fehlertext über 300 Bytes, schnitt das Programm ihn an einer Byte-Stelle ab – lag dort ein Umlaut, stürzte der Arbeiter ab. Jetzt wird nie mitten im Zeichen geschnitten (`ende_von`).
+- **Vom Review geprüft und in Ordnung:** fremder Text nie als HTML, kein verlorenes Wecken im Programm, keine Timer-Lecks, keine doppelten Nachrichten, Federn stabil.
+- **Nicht gemacht (Vorschlag für Leif):** `claude` dauerhaft offen halten, damit die erste Antwort schneller kommt. Das ändert, wie das Programm mit dem Abo spricht, und ließ sich ohne echtes Abo nicht prüfen.
+- **Tests**
+  - cargo: `fenster_laedt_nur_edgars_seiten`, `stopp_ohne_fehlerzeile` (mit nachgebautem claude; ein Abbruch ohne Leifs Stopp bleibt ein Fehler), `ende_schneidet_nie_im_zeichen`.
+  - e2e: Ruhe-Bühne mit Haken (springt um und bei Fehler zurück), kleines Fenster, Zeitmarke/Links/„Zum Ende“/Pfeil hoch/Nicken, verbogene Einträge und Zeilentrenner, Leerraum im Live-Text, gemeldeter Stopp-Fehler mit modaler Rückfrage, Live-Bild wegklicken und „Zusehen“, Zeichner weg und zurück bzw. flache Figur.

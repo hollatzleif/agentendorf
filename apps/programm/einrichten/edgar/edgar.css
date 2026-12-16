@@ -95,6 +95,17 @@ code, pre { font-family: var(--mono); font-size: 0.88em; }
 code { background: var(--fuellung); border-radius: 5px; padding: 0.08em 0.32em; }
 pre { background: var(--fuellung); border-radius: 12px; padding: 0.65rem 0.8rem; overflow-x: auto; white-space: pre-wrap; margin: 0.5em 0; }
 pre code { background: none; padding: 0; }
+.codeblock { position: relative; margin: 0.5em 0; }
+.codeblock pre { margin: 0; }
+.codeblock .kopieren { position: absolute; top: 0.3rem; right: 0.3rem; width: 1.75rem; height: 1.75rem; padding: 0; border-radius: 8px; display: grid; place-items: center;
+  color: var(--text2); background: var(--glas); border: 0.5px solid var(--glas-rand); opacity: 0; transition: opacity 0.15s, color 0.15s, transform 0.15s;
+  -webkit-backdrop-filter: blur(16px) saturate(180%); backdrop-filter: blur(16px) saturate(180%); }
+.codeblock:hover .kopieren, .codeblock .kopieren:focus-visible, .codeblock .kopieren.ok { opacity: 1; }
+.codeblock .kopieren:hover { color: var(--text); }
+.codeblock .kopieren:active { transform: scale(0.92); }
+.codeblock .kopieren.ok { color: var(--gruen); }
+.codeblock .kopieren .ikon { width: 1rem; height: 1rem; }
+@media (hover: none) { .codeblock .kopieren { opacity: 0.85; } }
 
 /* ---------- Anordnung ---------- */
 #app { height: 100vh; display: grid; gap: 10px; padding: 10px; }
@@ -103,6 +114,12 @@ pre code { background: none; padding: 0; }
 #app.lage-hoch #zimmer { order: 0; }
 #app.lage-hoch #buehne { order: 1; }
 #app.lage-hoch #chat { order: 2; }
+/* kleines Fenster (kein Edge): alles passt hinein, die leere Bühne macht dem Chat Platz */
+#app.eng.lage-quer { grid-template-columns: minmax(180px, 24%) minmax(0, 0.9fr) minmax(0, 1fr); }
+#app.eng.lage-quer[data-buehne='leer'] { grid-template-columns: minmax(200px, 32%) minmax(0, 1fr); }
+#app.eng.lage-hoch { grid-template-rows: minmax(0, 24%) minmax(0, 1fr) minmax(0, 1.05fr); }
+#app.eng.lage-hoch[data-buehne='leer'] { grid-template-rows: minmax(0, 36%) minmax(0, 1fr); }
+#app.eng[data-buehne='leer'] #buehne { display: none; }
 section { position: relative; background: var(--flaeche); border-radius: var(--r-karte); min-height: 0; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
 
 /* ---------- Zimmer ---------- */
@@ -112,12 +129,20 @@ section { position: relative; background: var(--flaeche); border-radius: var(--r
 #app.mit3d #figur3d { opacity: 1; }
 .kopfzeile { position: relative; display: flex; align-items: flex-start; gap: 0.45rem; padding: 0.85rem 0.85rem 0 1.1rem; z-index: 2; pointer-events: none; }
 .kopfzeile > * { pointer-events: auto; }
-.zeit { display: flex; flex-direction: column; line-height: 1.05; }
+.zeit { display: flex; flex-direction: column; line-height: 1.05; min-width: 0; }
+.kopfzeile .zeit { transition: opacity 0.4s; }
+/* die große Uhr der Ruhe-Bühne ist zu sehen → die kleine hier wäre doppelt */
+#app:not(.eng)[data-buehne='leer'] .kopfzeile .zeit { opacity: 0; }
 .uhr { font: 700 2.3rem/1 var(--rund); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
-.datum { color: var(--text2); font-size: 0.87rem; font-weight: 500; margin-top: 0.25rem; }
+.datum { color: var(--text2); font-size: 0.87rem; font-weight: 500; margin-top: 0.25rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .status { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; display: flex; gap: 0.35rem; padding: 0 0.8rem 0.8rem; overflow-x: auto; scrollbar-width: none;
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 0.8rem, #000 calc(100% - 1.4rem), transparent); mask-image: linear-gradient(90deg, transparent, #000 0.8rem, #000 calc(100% - 1.4rem), transparent); }
 .status::-webkit-scrollbar { display: none; }
+/* schmales Zimmer: die Marken brechen um, statt halb abgeschnitten zu rollen */
+#zimmer { container-type: inline-size; }
+@container (max-width: 25rem) {
+  .status { flex-wrap: wrap; overflow: visible; -webkit-mask-image: none; mask-image: none; }
+}
 .marke { display: inline-flex; align-items: center; gap: 0.3rem; white-space: nowrap; flex: none; font-size: 0.8rem; font-weight: 500; color: var(--text2);
   background: var(--glas); border: 0.5px solid var(--glas-rand); border-radius: 999px; padding: 0.28rem 0.65rem 0.28rem 0.5rem;
   -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%); }
@@ -180,6 +205,8 @@ section { position: relative; background: var(--flaeche); border-radius: var(--r
 .nachricht.leif.offen { opacity: 0.72; }
 .nachricht.edgar { align-self: flex-start; background: var(--blase-edgar); border-bottom-left-radius: 0.4rem; }
 .nachricht.fehler { align-self: stretch; max-width: none; background: color-mix(in srgb, var(--rot) 16%, var(--flaeche)); color: color-mix(in srgb, var(--rot) 70%, var(--text)); font-size: 0.9rem; border-radius: 0.9rem; }
+.zeitmarke { align-self: center; color: var(--text2); font-size: 0.74rem; padding: 0.35rem 0 0.05rem; font-variant-numeric: tabular-nums; }
+.zeitmarke b { font-weight: 600; }
 .nachricht.hinweis { align-self: center; background: transparent; color: var(--text2); font-size: 0.78rem; padding: 0.05rem 0.4rem; }
 .nachricht.tippt { padding: 0.45rem 0.75rem; }
 .nachricht.neu, .tat.neu { animation: herein 0.42s var(--feder-spring) backwards; transform-origin: 0 100%; }
@@ -205,6 +232,10 @@ section { position: relative; background: var(--flaeche); border-radius: var(--r
 
 .unten { position: absolute; left: 0; right: 0; bottom: 0; padding: 0.4rem 0.7rem 0.7rem; z-index: 2; pointer-events: none; }
 .unten > * { pointer-events: auto; }
+.runter { position: absolute; right: 0.9rem; top: -2.3rem; width: 2rem; height: 2rem; opacity: 0; transform: translateY(0.5rem) scale(0.8); pointer-events: none !important; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+  transition: opacity 0.22s, transform 0.3s var(--feder-spring), background-color 0.18s; }
+.runter.da { opacity: 1; transform: none; pointer-events: auto !important; }
+.runter.neues::after { content: ''; position: absolute; right: -1px; top: -1px; width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--blau); box-shadow: 0 0 0 2px var(--flaeche); }
 .wartet { font-size: 0.78rem; color: var(--text2); padding: 0 0.5rem 0.3rem; }
 .schnell { display: flex; gap: 0.35rem; padding: 0 0 0.45rem; overflow-x: auto; scrollbar-width: none; }
 .schnell::-webkit-scrollbar { display: none; }
@@ -246,6 +277,15 @@ section { position: relative; background: var(--flaeche); border-radius: var(--r
 .buehne-inhalt { flex: 1; min-height: 0; overflow: auto; padding: 0.3rem 1.1rem 1.1rem; }
 .buehne-inhalt.frisch > * { animation: buehne-auf 0.5s var(--feder-spring) backwards; }
 @keyframes buehne-auf { from { opacity: 0; transform: translateY(0.8rem) scale(0.985); } }
+#app[data-buehne='leer'] .buehne-kopf { display: none; }
+#app[data-buehne='leer'] .buehne-inhalt { padding-top: 1.1rem; }
+.ruhe { height: 100%; display: grid; gap: 1.4rem; align-items: center; }
+.lage-quer .ruhe.mit-heute { grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr); }
+.lage-hoch .ruhe.mit-heute { grid-template-rows: minmax(0, 0.8fr) minmax(0, 1.2fr); }
+.ruhe-heute { min-width: 0; max-height: 100%; overflow: auto; align-self: center; animation: buehne-auf 0.5s var(--feder-spring) backwards; }
+.lage-hoch .ruhe-heute { align-self: start; }
+.ruhe.mit-heute .buehne-leer .marke { display: none; }
+.ruhe-titel { color: var(--text2); font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; padding: 0 0.25rem 0.5rem; }
 .buehne-leer { height: 100%; display: grid; place-items: center; text-align: center; }
 .buehne-leer .gross { font: 700 clamp(3rem, 15vh, 7.5rem)/1 var(--rund); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .buehne-leer .tag { font-size: 1.15rem; font-weight: 500; color: var(--text2); margin-top: 0.5rem; }
@@ -262,13 +302,18 @@ section { position: relative; background: var(--flaeche); border-radius: var(--r
 .liste li.erledigt .haupttext { color: var(--text3); text-decoration: line-through; }
 .liste li .zeit { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 3.3em; color: var(--blau); }
 .liste li .zeit .ikon { width: 1.2em; height: 1.2em; }
+.liste li .zeit .haken .ikon { width: 0.95rem; height: 0.95rem; }
+.liste li .zeit { align-items: flex-start; }
 .liste li > button { flex: none; }
 .stern { color: var(--orange); display: inline-block; vertical-align: -0.16em; margin-right: 0.25em; }
 .stern .ikon { width: 1em; height: 1em; }
 .haken { width: 1.45rem; height: 1.45rem; border-radius: 50%; padding: 0; flex: none; box-shadow: inset 0 0 0 1.5px var(--text3); background: transparent; color: transparent; display: grid; place-items: center; }
 .haken:hover { background: var(--fuellung); box-shadow: inset 0 0 0 1.5px var(--blau); }
 .haken .ikon { width: 0.95rem; height: 0.95rem; stroke-width: 2.6; }
-.haken.an { background: var(--blau); box-shadow: none; color: #fff; animation: haken 0.35s var(--feder-spring); }
+.haken.an { background: var(--blau); box-shadow: none; color: #fff; }
+.haken.an.frisch { animation: haken 0.35s var(--feder-spring); }
+.haken:disabled { opacity: 1; }
+.liste li .haupttext > div:first-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
 @keyframes haken { from { transform: scale(0.6); } }
 .klein-rund { width: 1.9rem; height: 1.9rem; padding: 0; display: grid; place-items: center; }
 .uhren { display: grid; gap: 0.8rem; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
