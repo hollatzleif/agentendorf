@@ -213,3 +213,19 @@ input:focus { outline: none; border-color: var(--akzent); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
+
+/* E298: Edgars Hände am PC */
+.hand { margin: 0 0 0.4rem; padding: 0.5rem 0.7rem; border-radius: 12px; border: 2px solid var(--akzent); background: color-mix(in srgb, var(--akzent) 14%, transparent); display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+.hand .was { flex: 1; min-width: 12rem; font-weight: 600; }
+.hand.aktiv { border-color: var(--rot); background: color-mix(in srgb, var(--rot) 16%, transparent); animation: hand-puls 2.4s ease-in-out infinite; }
+.hand button { font-size: 1rem; padding: 0.45rem 1rem; }
+.hand .notaus { background: var(--rot); color: #fff; border-color: var(--rot); font-weight: 700; }
+@keyframes hand-puls { 50% { border-color: color-mix(in srgb, var(--rot) 40%, transparent); } }
+#app[data-steuer="an"] #raum { box-shadow: inset 0 0 0 3px var(--rot); }
+.pc-bild { width: 100%; height: 100%; display: flex; flex-direction: column; gap: 0.3rem; min-height: 0; }
+.pc-bild img { flex: 1; min-height: 0; width: 100%; object-fit: contain; border-radius: 8px; background: #000; }
+.protokoll { display: flex; flex-direction: column; gap: 0.3rem; }
+.protokoll .eintrag { display: flex; gap: 0.5rem; align-items: baseline; }
+.protokoll .eintrag button { font-size: 0.8rem; padding: 0.1rem 0.5rem; }
+#sperr-eigene { width: 100%; box-sizing: border-box; background: transparent; color: inherit; border: 1px solid var(--linie); border-radius: 8px; padding: 0.4rem; font: inherit; }
+@media (prefers-reduced-motion: reduce) { .hand.aktiv { animation: none; } }

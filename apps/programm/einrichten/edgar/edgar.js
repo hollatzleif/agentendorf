@@ -147,6 +147,7 @@ function gehenNach(x) {
 /** sichtbarer Zustand: der vom Kopf (bereit/denkt/arbeitet) oder ein kurzer (freut/zeigt/fehler) */
 function figurZeigen(kopf) {
   const jetzt = Date.now();
+  if (kopf === 'arbeitet' && letzterStand.haende?.erlaubnis) figurStand.blasenText = 'Hände am PC';
   if (kopf !== 'bereit') figurStand.letzteTat = jetzt;
   let z = kopf;
   if (kopf === 'bereit' && jetzt < figurStand.bis) z = figurStand.zustand;
@@ -208,6 +209,22 @@ const WERKZEUG = {
   freigaben_lesen: () => '🔐 schaut auf die Freigaben',
   gewohnheiten_lesen: () => '🔁 schaut auf die Gewohnheiten',
   merken: () => '🧠 merkt sich etwas',
+  pc_vorhaben: (e) => `🖐 fragt dich: ${e.was || ''}`,
+  pc_bildschirme: () => '🖥 schaut, welche Bildschirme da sind',
+  pc_fenster: () => '🪟 schaut, welche Fenster offen sind',
+  pc_programme: (e) => (e.suche ? `🎮 sucht „${e.suche}“` : '🎮 schaut, was installiert ist'),
+  pc_starten: (e) => {
+    const id = String(e.id || '');
+    if (id.startsWith('steam:')) return '🚀 startet ein Steam-Spiel';
+    if (id.startsWith('epic:')) return `🚀 startet ${id.slice(5)} (Epic)`;
+    return `🚀 startet ${id.replace(/^[a-z]+\d*:/, '').replace(/^.*\//, '').replace(/\.(lnk|url|app|desktop)$/i, '')}`;
+  },
+  pc_warten: (e) => `⏳ wartet ${e.sekunden || ''} s`,
+  pc_ansehen: () => '👀 schaut auf den Bildschirm',
+  pc_klicken: (e) => `👆 ${e.doppelt ? 'Doppelklick' : 'klickt'}${e.knopf && e.knopf !== 'links' ? ' (' + e.knopf + ')' : ''}`,
+  pc_tippen: (e) => `⌨ tippt: ${(e.text || '').slice(0, 50)}`,
+  pc_taste: (e) => `⌨ drückt ${e.tasten || ''}`,
+  pc_scrollen: (e) => `↕ scrollt ${e.richtung || ''}`,
   WebSearch: (e) => `🔎 sucht: ${e.query || ''}`,
   WebFetch: (e) => `🌐 liest ${(e.url || '').replace(/^https?:\/\//, '').slice(0, 60)}`,
 };
@@ -280,7 +297,14 @@ async function abfragen() {
   $('stopp').hidden = !arbeitet;
   $('wartet').hidden = !n.wartend;
   $('wartet').textContent = n.wartend ? `Noch ${n.wartend} Nachricht${n.wartend > 1 ? 'en' : ''} in der Schlange` : '';
-  if (n.buehneNr !== letzterStand.buehneNr) buehneZeigen(n.buehne);
+  handZeigen(n.haende || {});
+  const steuer = !!n.haende?.erlaubnis;
+  $('app').dataset.steuer = steuer ? 'an' : 'aus';
+  // Bühne: Karte · Live-Bild, solange Edgar am Steuer ist · Protokoll (bleibt, bis Leif ✕ tippt)
+  const bildNeu = n.haende?.letztes?.bild && n.haende.letztes.bild !== pcBildName;
+  if (steuer && buehnenModus !== 'protokoll' && (buehnenModus !== 'pc' || bildNeu)) pcBildZeigen(n.haende.letztes, 'pc');
+  else if (!steuer && buehnenModus === 'pc') { buehnenModus = 'karte'; pcBildName = ''; buehneZeigen(n.buehne); }
+  else if (buehnenModus === 'karte' && n.buehneNr !== letzterStand.buehneNr) buehneZeigen(n.buehne);
   letzterStand = n;
   figurZeigen(n.zustand);
 }
@@ -370,7 +394,101 @@ function buehneZeigen(karte) {
   laden();
   buehneTakt = setInterval(laden, karte.art === 'uhren' ? 1000 : 20_000);
 }
-$('buehne-leeren').addEventListener('click', () => aufruf('edgar_buehne', { karte: null }).then(abfragen));
+$('buehne-leeren').addEventListener('click', () => {
+  if (buehnenModus !== 'karte') { buehnenModus = 'karte'; pcBildName = ''; buehneZeigen(letzterStand.buehne); return; }
+  aufruf('edgar_buehne', { karte: null }).then(abfragen);
+});
+
+// ---------------------------------------------------------------- E298: Hände am PC
+
+const uhrzeitAus = (ms) => { const d = new Date(ms); return `${zweistellig(d.getHours())}:${zweistellig(d.getMinutes())}`; };
+let handSchluessel = '';
+function handZeigen(h) {
+  const box = $('hand');
+  const schluessel = JSON.stringify([h.antrag?.nonce, h.erlaubnis?.bis, h.erlaubnis && Math.ceil((h.erlaubnis.bis - Date.now()) / 60_000)]);
+  if (schluessel === handSchluessel) return;
+  handSchluessel = schluessel;
+  box.textContent = '';
+  box.className = 'hand';
+  if (h.antrag) {
+    box.append(el('span', 'was', `🖐 Edgar möchte an deinen PC: „${h.antrag.was}“ (${h.antrag.minuten} min)`));
+    const ja = knopf('Erlauben', 'haupt', () => entscheiden(h.antrag.nonce, true));
+    const nein = knopf('Nein', 'nein', () => entscheiden(h.antrag.nonce, false));
+    box.append(ja, nein);
+    box.hidden = false;
+    kurzerZustand('zeigt', 4000);
+  } else if (h.erlaubnis) {
+    box.classList.add('aktiv');
+    const rest = Math.max(0, Math.ceil((h.erlaubnis.bis - Date.now()) / 60_000));
+    box.append(el('span', 'was', `🖐 Edgar hat die Hände am PC bis ${uhrzeitAus(h.erlaubnis.bis)} (noch ${rest} min) · ${h.erlaubnis.frei ? 'freie Hand' : h.erlaubnis.was}`));
+    box.append(knopf('■ Not-Aus', 'notaus', () => aufruf('edgar_notaus').then(abfragen)));
+    box.hidden = false;
+  } else box.hidden = true;
+}
+async function entscheiden(nonce, ja) {
+  try {
+    await aufruf('edgar_erlauben', { nonce, ja });
+  } catch (err) {
+    eintragZeigen({ von: 'fehler', text: String(err) });
+  }
+  handSchluessel = '';
+  abfragen();
+}
+
+let buehnenModus = 'karte';
+let pcBildName = '';
+async function pcBildZeigen(letztes, modus) {
+  clearInterval(buehneTakt);
+  buehneTakt = null;
+  buehnenModus = modus;
+  $('buehne-titel').textContent = modus === 'pc' ? '🖐 Am Steuer' : 'Protokoll';
+  $('buehne-leeren').hidden = false;
+  const inhalt = $('buehne-inhalt');
+  if (!letztes?.bild) {
+    inhalt.textContent = '';
+    inhalt.append(leer('Edgar hat die Hände am PC – das erste Bild kommt gleich.'));
+    return;
+  }
+  pcBildName = letztes.bild;
+  try {
+    const url = await aufruf('edgar_pc_bild', { name: letztes.bild });
+    if (pcBildName !== letztes.bild) return;
+    const w = el('div', 'pc-bild');
+    const img = document.createElement('img');
+    img.src = url;
+    img.alt = 'Edgars letzter Blick auf den Bildschirm';
+    w.append(img, el('div', 'leise', `${uhrzeitAus(letztes.zeit)} · ${letztes.text || letztes.tat}`));
+    inhalt.textContent = '';
+    inhalt.append(w);
+  } catch (err) {
+    inhalt.textContent = '';
+    inhalt.append(el('p', 'karten-fehler', String(err)));
+  }
+}
+
+const TAT_TEXT = { vorhaben: '🖐 Vorhaben', ansehen: '👀 angesehen', klicken: '👆', tippen: '⌨', taste: '⌨', scrollen: '↕ scrollt', starten: '🚀 gestartet', notaus: '■ Not-Aus' };
+async function protokollZeigen() {
+  einrichtungZeigen(false);
+  clearInterval(buehneTakt);
+  buehneTakt = null;
+  buehnenModus = 'protokoll';
+  pcBildName = '';
+  $('buehne-titel').textContent = 'Protokoll (7 Tage)';
+  $('buehne-leeren').hidden = false;
+  const inhalt = $('buehne-inhalt');
+  inhalt.textContent = '';
+  const p = await aufruf('edgar_protokoll');
+  if (!p.length) { inhalt.append(leer('Edgar hat am PC noch nichts getan.')); return; }
+  const w = el('div', 'protokoll');
+  for (const e of p) {
+    const z = el('div', 'eintrag');
+    const d = new Date(e.zeit);
+    z.append(el('span', 'leise', `${d.toLocaleDateString('de-AT', { day: 'numeric', month: 'numeric' })} ${uhrzeitAus(e.zeit)}`), el('span', '', `${TAT_TEXT[e.tat] || e.tat} ${e.text || ''}`));
+    if (e.bild) z.append(knopf('Bild', '', () => pcBildZeigen(e, 'protokoll')));
+    w.append(z);
+  }
+  inhalt.append(w);
+}
 
 function liste(spalten) {
   return el('ul', 'liste' + (spalten ? ' spalten' : ''));
@@ -589,8 +707,31 @@ async function standLaden() {
 function einrichtungZeigen(an) {
   $('einrichtung').hidden = !an;
   $('e-fehler').textContent = '';
-  if (an) standLaden();
+  if (an) { standLaden(); sperrlisteLaden(); }
 }
+async function sperrlisteLaden(text) {
+  try {
+    const s = await aufruf('edgar_sperrliste', { text: text ?? null });
+    $('sperr-eigene').value = s.eigene;
+    $('sperr-eingebaut').textContent = 'Eingebaut: ' + s.eingebaut.map((x) => x.replace(/^=/, '')).join(', ');
+    $('notaus-kuerzel').textContent = s.kuerzel.replace('CommandOrControl', stand.betriebssystem === 'macos' ? '⌘' : 'Strg').replace('Space', 'Leertaste').replace('Alt', stand.betriebssystem === 'macos' ? '⌥' : 'Alt');
+  } catch (err) {
+    $('e-fehler').textContent = String(err);
+  }
+}
+$('sperr-speichern').addEventListener('click', () => sperrlisteLaden($('sperr-eigene').value));
+$('protokoll-zeigen').addEventListener('click', protokollZeigen);
+document.querySelectorAll('button.frei').forEach((b) => b.addEventListener('click', async () => {
+  const m = Number(b.dataset.min);
+  if (!confirm(`Edgar ${m} Minuten freie Hand am PC geben? Er darf dann ohne Nachfragen ansehen, klicken und tippen (Sperrliste gilt weiter).`)) return;
+  try {
+    await aufruf('edgar_freie_hand', { minuten: m });
+    einrichtungZeigen(false);
+    abfragen();
+  } catch (err) {
+    $('e-fehler').textContent = String(err);
+  }
+}));
 $('knopf-einstellungen').addEventListener('click', () => einrichtungZeigen(true));
 $('e-schliessen').addEventListener('click', () => einrichtungZeigen(false));
 $('knopf-dorf').addEventListener('click', () => aufruf('edgar_dorf_zeigen'));

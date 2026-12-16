@@ -78,7 +78,7 @@ jobs:
       - name: Linux-Bibliotheken für Tauri
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev xvfb dbus-x11
+          sudo apt-get install -y -q libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev xvfb dbus-x11 libpipewire-0.3-dev libspa-0.2-dev libclang-dev libegl-dev libgbm-dev libwayland-dev openbox xterm
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -90,6 +90,8 @@ jobs:
           (cd apps/web && bash e2e/server-starten.sh > /tmp/server.log 2>&1 &)
           for i in $(seq 1 60); do curl -fs http://127.0.0.1:3999/api/gesundheit && break; sleep 1; done
           bash apps/programm/test/selbsttest.sh
+      - name: Edgars Hände (Bildschirmfoto, Maus, Tastatur unter Xvfb)
+        run: bash apps/programm/test/haende-test.sh
 
   programme-pruefen:
     name: Programme – schon auf dem Server?

@@ -14,7 +14,7 @@ use super::konfig::Ordner;
 
 /// eingebaute Werkzeuge der CLI, die Edgar haben darf – alles andere fehlt (kein Bash, Edit, Write, Read)
 pub const EINGEBAUT: &[&str] = &["WebSearch", "WebFetch"];
-pub const MAX_RUNDEN: u32 = 40;
+pub const MAX_RUNDEN: u32 = 80;
 
 /// `claude` suchen: EDGAR_CLAUDE (Tests/Notfall), PATH, dann die üblichen Installationsorte
 pub fn claude_finden() -> Option<PathBuf> {
@@ -178,6 +178,8 @@ pub fn lauf(claude: &Path, ordner: &Ordner, sitzung: Option<&str>, nachricht: &s
     let mut kind = befehl(claude)
         .args(argumente(ordner, sitzung))
         .current_dir(ordner.arbeit())
+        // E298: pc_vorhaben wartet bis zu 90 s auf Leifs Klick; Bilder vom Bildschirm sind groß
+        .env("MCP_TOOL_TIMEOUT", "180000")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

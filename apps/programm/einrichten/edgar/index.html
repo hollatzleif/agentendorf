@@ -52,6 +52,8 @@
 
       <!-- Chat -->
       <section id="chat" aria-label="Chat mit Edgar">
+        <!-- E298: Edgars Vorhaben am PC (Erlauben/Nein) bzw. „Hände am PC“ mit Not-Aus -->
+        <div id="hand" class="hand" hidden></div>
         <div id="verlauf" class="verlauf" role="log" aria-live="polite"></div>
         <div id="wartet" class="wartet leise" hidden></div>
         <div class="schnell" id="schnell">
@@ -102,6 +104,23 @@
               <button type="button" id="entkoppeln" hidden>Entkoppeln</button>
             </div>
           </form>
+        </div>
+        <div class="schritt">
+          <h3>🖐 PC</h3>
+          <p class="leise">Programme und Spiele startet Edgar direkt. Ansehen, Klicken und Tippen nur, wenn du sein Vorhaben erlaubst. Not-Aus: <b id="notaus-kuerzel">Strg+Alt+Leertaste</b>, Maus in die Ecke oben links oder ■.</p>
+          <div class="zeile">
+            <span>Freie Hand:</span>
+            <button type="button" class="frei" data-min="15">15 min</button>
+            <button type="button" class="frei" data-min="30">30 min</button>
+            <button type="button" class="frei" data-min="60">60 min</button>
+            <button type="button" id="protokoll-zeigen">Protokoll</button>
+          </div>
+          <details>
+            <summary>Sperrliste – hier fasst Edgar nie etwas an</summary>
+            <p class="leise" id="sperr-eingebaut"></p>
+            <label>Eigene Einträge (je Zeile ein Wort aus Fenstertitel oder Programmname)<textarea id="sperr-eigene" rows="4" spellcheck="false"></textarea></label>
+            <div class="zeile"><button type="button" id="sperr-speichern">Sperrliste speichern</button></div>
+          </details>
         </div>
         <div class="schritt">
           <h3>Gespräch</h3>

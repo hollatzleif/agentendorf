@@ -1,4 +1,4 @@
-//! E297: Edgars Hände (Etappe 1: nur das Dorf) – ein MCP-Server über stdio (JSON-RPC, eine Nachricht je Zeile).
+//! E297: Edgars Hände im Dorf (E298: am PC in haende.rs) – ein MCP-Server über stdio (JSON-RPC, eine Nachricht je Zeile).
 //! claude startet ihn als `<dieses Programm> --edgar-mcp` (mcp.json, Umgebungsvariable EDGAR_ORDNER).
 //!
 //! Die Leine sitzt hier im Code: jedes Werkzeug ruft genau einen festen Pfad der Geräte-API auf, Eingaben werden
@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 
 use super::dorf::{kennung_ok, Dorf, Netz};
+use super::haende::{self, Haende, Pc};
 use super::konfig::{self, Konto, Ordner};
 
 const PROTOKOLL: &str = "2025-06-18";
@@ -211,7 +212,7 @@ pub fn aufrufen(netz: Option<&dyn Netz>, ordner: &Ordner, name: &str, a: &Value)
 }
 
 /// eine JSON-RPC-Nachricht beantworten (None = Benachrichtigung, keine Antwort)
-pub fn nachricht(netz: Option<&dyn Netz>, ordner: &Ordner, m: &Value) -> Option<Value> {
+pub fn nachricht(netz: Option<&dyn Netz>, pc: &mut dyn Pc, ordner: &Ordner, m: &Value) -> Option<Value> {
     let id = m.get("id")?.clone();
     let methode = m.get("method").and_then(|v| v.as_str()).unwrap_or_default();
     let ergebnis = match methode {
@@ -221,13 +222,18 @@ pub fn nachricht(netz: Option<&dyn Netz>, ordner: &Ordner, m: &Value) -> Option<
             "serverInfo": { "name": "edgar", "version": env!("CARGO_PKG_VERSION") }
         }),
         "ping" => json!({}),
-        "tools/list" => json!({ "tools": werkzeuge() }),
+        "tools/list" => json!({ "tools": werkzeuge().into_iter().chain(haende::werkzeuge()).collect::<Vec<_>>() }),
         "tools/call" => {
             let name = m["params"]["name"].as_str().unwrap_or_default();
             let leer = json!({});
             let args = m["params"].get("arguments").unwrap_or(&leer);
-            match aufrufen(netz, ordner, name, args) {
-                Ok(t) => json!({ "content": [{ "type": "text", "text": t }], "isError": false }),
+            let r = if name.starts_with("pc_") {
+                Haende { pc, o: ordner, warten: haende::WARTEN_AUF_LEIF }.aufrufen(name, args)
+            } else {
+                aufrufen(netz, ordner, name, args).map(|t| vec![json!({ "type": "text", "text": t })])
+            };
+            match r {
+                Ok(inhalt) => json!({ "content": inhalt, "isError": false }),
                 Err(f) => json!({ "content": [{ "type": "text", "text": f }], "isError": true }),
             }
         }
@@ -236,10 +242,10 @@ pub fn nachricht(netz: Option<&dyn Netz>, ordner: &Ordner, m: &Value) -> Option<
     Some(json!({ "jsonrpc": "2.0", "id": id, "result": ergebnis }))
 }
 
-pub fn bedienen(netz: Option<&dyn Netz>, ordner: &Ordner, ein: impl BufRead, mut aus: impl Write) {
+pub fn bedienen(netz: Option<&dyn Netz>, pc: &mut dyn Pc, ordner: &Ordner, ein: impl BufRead, mut aus: impl Write) {
     for z in ein.lines().map_while(Result::ok) {
         let Ok(m) = serde_json::from_str::<Value>(&z) else { continue };
-        if let Some(a) = nachricht(netz, ordner, &m) {
+        if let Some(a) = nachricht(netz, pc, ordner, &m) {
             if writeln!(aus, "{a}").and_then(|_| aus.flush()).is_err() {
                 break;
             }
@@ -258,8 +264,10 @@ pub fn starten() {
         (Some(d), Some(t)) => Dorf::neu(&d, &t).ok(),
         _ => None,
     };
+    haende::protokoll_aufraeumen(&o, haende::jetzt());
+    let mut pc = haende::Echt::default();
     let stdin = std::io::stdin();
-    bedienen(dorf.as_ref().map(|d| d as &dyn Netz), &o, stdin.lock(), std::io::stdout());
+    bedienen(dorf.as_ref().map(|d| d as &dyn Netz), &mut pc, &o, stdin.lock(), std::io::stdout());
 }
 
 #[cfg(test)]
@@ -290,12 +298,13 @@ mod tests {
         let o = ordner();
         let ein = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\"}}\n{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\nMuell\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}\n{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"gibtsnicht\"}\n";
         let mut aus = Vec::new();
-        bedienen(None, &o, &ein[..], &mut aus);
+        let mut pc = haende::tests::Attrappe::default();
+        bedienen(None, &mut pc, &o, &ein[..], &mut aus);
         let zeilen: Vec<Value> = String::from_utf8(aus).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
         assert_eq!(zeilen.len(), 3);
         assert_eq!(zeilen[0]["result"]["serverInfo"]["name"], "edgar");
         let namen: Vec<&str> = zeilen[1]["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert!(namen.contains(&"buergermeister_auftrag") && namen.contains(&"zeigen"));
+        assert!(namen.contains(&"buergermeister_auftrag") && namen.contains(&"zeigen") && namen.contains(&"pc_vorhaben") && namen.contains(&"pc_klicken"));
         // nichts, was Leif vorbehalten ist
         for n in &namen {
             assert!(!n.contains("entscheid") && !n.contains("loeschen") && !n.contains("senden"), "{n}");

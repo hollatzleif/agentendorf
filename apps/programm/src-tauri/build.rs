@@ -23,6 +23,13 @@ fn main() {
         "edgar_dorf",
         "edgar_aktion",
         "edgar_dorf_zeigen",
+        // E298: Edgars Hände am PC (nur Edgars Fenster)
+        "edgar_erlauben",
+        "edgar_freie_hand",
+        "edgar_notaus",
+        "edgar_protokoll",
+        "edgar_pc_bild",
+        "edgar_sperrliste",
     ])))
     .expect("tauri-build");
 }

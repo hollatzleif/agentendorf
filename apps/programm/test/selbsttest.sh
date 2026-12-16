@@ -26,4 +26,10 @@ echo "$AUS" | grep SELBSTTEST || true
 echo "$AUS" | grep -q 'SELBSTTEST edgar_fenster normal' || { echo "FEHLER: Edgars Fenster ging nicht auf"; echo "$AUS" | tail -30; exit 1; }
 echo "$AUS" | grep -q 'SELBSTTEST edgar_stand' || { echo "FEHLER: Edgars Seite erreicht ihre Befehle nicht"; echo "$AUS" | tail -30; exit 1; }
 echo "$AUS" | grep -q 'SELBSTTEST zaehler 777' || { echo "FEHLER: die Dorf-Seite durfte einen verbotenen Befehl (mit Edgar)"; echo "$AUS" | tail -30; exit 1; }
+# E298: Leif hat Edgar freie Hand gegeben → roter Rahmen um den Bildschirm (Klicks gehen hindurch)
+JETZT=$(($(date +%s) * 1000))
+printf '{"nonce":"frei-selbsttest","was":"Freie Hand","erteilt":%s,"bis":%s,"frei":true,"abgelehnt":false}\n' "$JETZT" "$((JETZT + 600000))" > "$KONF/app.agentendorf.dorf/edgar/erlaubnis.json"
+AUS=$(lauf)
+echo "$AUS" | grep -q 'SELBSTTEST rahmen an' || { echo "FEHLER: der rote Rahmen kam nicht"; echo "$AUS" | tail -30; exit 1; }
+echo "$AUS" | grep -q 'SELBSTTEST zaehler 777' || { echo "FEHLER: mit Rahmen durfte die Dorf-Seite etwas Verbotenes"; echo "$AUS" | tail -30; exit 1; }
 echo "Selbsttest bestanden: erlaubt nur, was freigegeben ist."

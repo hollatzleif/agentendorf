@@ -178,3 +178,113 @@ pub async fn edgar_aktion(app: AppHandle, art: String, daten: Value) -> Result<(
 pub fn edgar_dorf_zeigen(app: AppHandle) {
     crate::fenster_zeigen(&app);
 }
+
+// ───────────── E298: Edgars Hände am PC ─────────────
+
+/// Leifs Klick „Erlauben“/„Nein“ auf Edgars Vorhaben
+#[tauri::command]
+pub fn edgar_erlauben(nonce: String, ja: bool, e: State<'_, Arc<Edgar>>) -> Result<(), String> {
+    e.entscheiden(&nonce, ja)
+}
+
+/// „Freie Hand für X Minuten“
+#[tauri::command]
+pub fn edgar_freie_hand(minuten: u64, e: State<'_, Arc<Edgar>>) -> Result<(), String> {
+    e.freie_hand(minuten)
+}
+
+/// Not-Aus (Knopf im Fenster; das Tastenkürzel ruft dasselbe)
+#[tauri::command]
+pub fn edgar_notaus(e: State<'_, Arc<Edgar>>) {
+    e.stopp();
+}
+
+#[tauri::command]
+pub fn edgar_protokoll(e: State<'_, Arc<Edgar>>) -> Vec<Value> {
+    edgar::haende::protokoll_lesen(&e.ordner, 200)
+}
+
+#[tauri::command]
+pub fn edgar_pc_bild(name: String, e: State<'_, Arc<Edgar>>) -> Result<String, String> {
+    edgar::haende::protokoll_bild(&e.ordner, &name)
+}
+
+/// Leifs eigene Sperrliste lesen (text = None) oder speichern
+#[tauri::command]
+pub fn edgar_sperrliste(text: Option<String>, e: State<'_, Arc<Edgar>>) -> Result<Value, String> {
+    if let Some(t) = text {
+        edgar::haende::sperrliste_speichern(&e.ordner, &t)?;
+    }
+    Ok(json!({
+        "eigene": std::fs::read_to_string(e.ordner.sperrliste()).unwrap_or_default(),
+        "eingebaut": edgar::haende::SPERRLISTE,
+        "kuerzel": crate::NOTAUS_KUERZEL,
+    }))
+}
+
+pub const RAHMEN: &str = "edgar-rahmen";
+
+/// Roter Rahmen um den Hauptbildschirm, solange Edgar die Hände am PC hat (Klicks gehen hindurch, nimmt nie den
+/// Fokus). Nicht am Mac – dort bräuchte ein durchsichtiges Fenster private Schnittstellen.
+#[cfg(not(target_os = "macos"))]
+fn rahmen_setzen(app: &AppHandle, an: bool) {
+    match (app.get_webview_window(RAHMEN), an) {
+        (Some(w), true) => {
+            if !w.is_visible().unwrap_or(false) {
+                let _ = w.show();
+            }
+        }
+        (Some(w), false) => {
+            let _ = w.hide();
+        }
+        (None, true) => {
+            let Ok(Some(m)) = app.primary_monitor() else { return };
+            let gebaut = WebviewWindowBuilder::new(app, RAHMEN, WebviewUrl::App("edgar/rahmen.html".into()))
+                .title(edgar::haende::RAHMEN_TITEL)
+                .decorations(false)
+                .transparent(true)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .focusable(false)
+                .focused(false)
+                .resizable(false)
+                .shadow(false)
+                .visible(false)
+                .on_navigation(lokal)
+                .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+                .build();
+            if let Ok(w) = gebaut {
+                let _ = w.set_position(*m.position());
+                let _ = w.set_size(*m.size());
+                // erst zeigen, dann Klicks durchlassen (unter Linux braucht das ein schon sichtbares Fenster)
+                let _ = w.show();
+                let _ = w.set_ignore_cursor_events(true);
+                #[cfg(debug_assertions)]
+                if std::env::var("DORF_PROGRAMM_SELBSTTEST").is_ok() {
+                    println!("SELBSTTEST rahmen an");
+                }
+            }
+        }
+        (None, false) => {}
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn rahmen_setzen(_app: &AppHandle, _an: bool) {}
+
+/// Wächter: zeigt/versteckt den Rahmen nach der Erlaubnis (jede Sekunde)
+pub fn rahmen_waechter(app: AppHandle) {
+    std::thread::spawn(move || {
+        let mut war = false;
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(800));
+            let Some(e) = app.try_state::<Arc<Edgar>>() else { continue };
+            let an = edgar::haende::gueltig(&e.ordner, edgar::haende::jetzt()).is_some();
+            if an != war {
+                war = an;
+                let h = app.clone();
+                let _ = app.run_on_main_thread(move || rahmen_setzen(&h, an));
+            }
+        }
+    });
+}

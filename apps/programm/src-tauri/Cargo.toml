@@ -22,6 +22,11 @@ serde_json = "1"
 url = "2"
 # E297: Edgar spricht mit der Geräte-API des Dorfs (blockierend, rustls – kein OpenSSL nötig)
 ureq = { version = "2.12", features = ["json"] }
+# E298: Edgars PC-Hände – Bildschirmfoto, Maus/Tastatur, JPEG fürs Modell
+xcap = "0.10"
+enigo = "0.6"
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+base64 = "0.22"
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 tauri-plugin-global-shortcut = "2.4"

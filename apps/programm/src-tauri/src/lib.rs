@@ -37,6 +37,8 @@ const LEISTE: &str = "leiste";
 /// E296: zweites Fenster für den Xeneon Edge (Seite /edge mit Edgar)
 const EDGE: &str = "edge";
 pub const SCHNELL_KUERZEL: &str = "CommandOrControl+Shift+Space";
+/// E298: Not-Aus für Edgars Hände (überall, auch wenn Edgars Fenster nicht vorn ist)
+pub const NOTAUS_KUERZEL: &str = "CommandOrControl+Alt+Space";
 
 #[derive(Default)]
 struct Zustand {
@@ -389,6 +391,11 @@ const SELBSTTEST_JS: &str = r#"
     await darf('edgar_koppeln', { adresse: 'https://boese.example', code: '123456' }),
     await darf('edgar_aktion', { art: 'freigabe', daten: { id: 'f1', entscheidung: 'ja' } }),
     await darf('edgar_neues', { seit: 0 }),
+    // E298: Erlaubnis für Edgars Hände gibt nur Leif in Edgars Fenster
+    await darf('edgar_freie_hand', { minuten: 60 }),
+    await darf('edgar_erlauben', { nonce: 'x', ja: true }),
+    await darf('edgar_sperrliste', { text: '' }),
+    await darf('edgar_pc_bild', { name: '1.jpg' }),
   ];
   await i.invoke('zaehler_setzen', { anzahl: verboten.some(Boolean) ? 666 : 777 });
 })();
@@ -488,14 +495,21 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| fenster_zeigen(app)))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_window_state::Builder::default().with_denylist(&[SCHNELL, EINRICHTEN, EDGE, edgar_fenster::EDGAR]).build())
+        .plugin(tauri_plugin_window_state::Builder::default().with_denylist(&[SCHNELL, EINRICHTEN, EDGE, edgar_fenster::EDGAR, edgar_fenster::RAHMEN]).build())
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--autostart"])))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, _kuerzel, ereignis| {
+                .with_handler(|app, kuerzel, ereignis| {
                     if ereignis.state() == tauri_plugin_global_shortcut::ShortcutState::Pressed {
-                        schnell_umschalten(app);
+                        let notaus: Option<tauri_plugin_global_shortcut::Shortcut> = NOTAUS_KUERZEL.parse().ok();
+                        if notaus.is_some_and(|n| n.id() == kuerzel.id()) {
+                            if let Some(e) = app.try_state::<std::sync::Arc<edgar::Edgar>>() {
+                                e.stopp();
+                            }
+                        } else {
+                            schnell_umschalten(app);
+                        }
                     }
                 })
                 .build(),
@@ -505,7 +519,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![adresse_lesen, adresse_speichern, neu_verbinden, melden, zaehler_setzen, schnell_schliessen, glocke, glocke_stopp, edge_fenster,
             edgar_fenster::edgar_stand, edgar_fenster::edgar_neues, edgar_fenster::edgar_senden, edgar_fenster::edgar_stopp,
             edgar_fenster::edgar_neu, edgar_fenster::edgar_buehne, edgar_fenster::edgar_koppeln, edgar_fenster::edgar_entkoppeln,
-            edgar_fenster::edgar_dorf, edgar_fenster::edgar_aktion, edgar_fenster::edgar_dorf_zeigen])
+            edgar_fenster::edgar_dorf, edgar_fenster::edgar_aktion, edgar_fenster::edgar_dorf_zeigen,
+            edgar_fenster::edgar_erlauben, edgar_fenster::edgar_freie_hand, edgar_fenster::edgar_notaus, edgar_fenster::edgar_protokoll,
+            edgar_fenster::edgar_pc_bild, edgar_fenster::edgar_sperrliste])
         .setup(move |app| {
             let h = app.handle().clone();
             // E297: Edgar (Kopf + Verlauf) – läuft unabhängig davon, ob das Dorf offen ist
@@ -514,7 +530,9 @@ pub fn run() {
                 let e = edgar::Edgar::neu(o, programm);
                 let arbeiter = e.clone();
                 std::thread::spawn(move || arbeiter.arbeiten());
+                edgar::haende::protokoll_aufraeumen(&e.ordner, edgar::haende::jetzt());
                 h.manage(e);
+                edgar_fenster::rahmen_waechter(h.clone());
                 if edgar_fenster::gekoppelt(&h) && edgar_fenster::edge_bildschirm(&h).is_some() {
                     let _ = edgar_fenster::oeffnen(&h);
                 }
@@ -524,6 +542,9 @@ pub fn run() {
                 use tauri_plugin_global_shortcut::GlobalShortcutExt;
                 if let Err(e) = h.global_shortcut().register(SCHNELL_KUERZEL) {
                     eprintln!("Tastenkürzel {SCHNELL_KUERZEL} nicht verfügbar: {e}");
+                }
+                if let Err(e) = h.global_shortcut().register(NOTAUS_KUERZEL) {
+                    eprintln!("Not-Aus {NOTAUS_KUERZEL} nicht verfügbar: {e}");
                 }
             }
             // Autostart beim ersten Start einschalten (Leifs Wunsch); danach entscheidet das Häkchen in der Leiste

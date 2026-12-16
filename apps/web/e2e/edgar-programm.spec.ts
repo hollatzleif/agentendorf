@@ -24,6 +24,8 @@ async function oeffnen(page: Page, stand: { gekoppelt: boolean; claude: string |
       { id: 't1', titel: 'Mathe Übung 3', faellig: '2026-12-17', wichtig: true, erledigt: false, schritte: [] },
       { id: 't2', titel: 'Tee kaufen', faellig: null, wichtig: false, erledigt: false, schritte: [] },
     ];
+    const haende: Record<string, unknown> = { antrag: null, erlaubnis: null, letztes: null };
+    w.__haende = haende;
     w.__aufrufe = aufrufe;
     w.__TAURI_INTERNALS__ = {
       invoke: async (befehl: string, args: Record<string, unknown> = {}) => {
@@ -33,7 +35,7 @@ async function oeffnen(page: Page, stand: { gekoppelt: boolean; claude: string |
             return { ...st, dorf: 'https://dorf.example/', edge: false, version: '0.1.0', betriebssystem: 'windows' };
           case 'edgar_neues': {
             const seit = Number(args.seit);
-            return { eintraege: eintraege.filter((e) => (e.nr as number) > seit), neuBegonnen: false, nr, zustand, live: '', wartend: 0, buehne, buehneNr };
+            return { eintraege: eintraege.filter((e) => (e.nr as number) > seit), neuBegonnen: false, nr, zustand, live: '', wartend: 0, buehne, buehneNr, haende };
           }
           case 'edgar_senden': {
             neu('leif', String(args.text));
@@ -56,6 +58,23 @@ async function oeffnen(page: Page, stand: { gekoppelt: boolean; claude: string |
           case 'edgar_aktion':
             if ((args as { art: string }).art === 'todo_erledigt') todos[0]!.erledigt = true;
             return null;
+          case 'edgar_erlauben': {
+            const a = haende.antrag as { nonce: string; was: string; minuten: number } | null;
+            if (!a || a.nonce !== args.nonce) throw 'Diese Anfrage gilt nicht mehr.';
+            haende.antrag = null;
+            if (args.ja) haende.erlaubnis = { was: a.was, bis: Date.now() + a.minuten * 60_000, frei: false };
+            return null;
+          }
+          case 'edgar_notaus':
+            haende.erlaubnis = null;
+            haende.antrag = null;
+            return null;
+          case 'edgar_pc_bild':
+            return 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><rect width="160" height="90" fill="#3a6"/></svg>');
+          case 'edgar_protokoll':
+            return [{ zeit: Date.now(), tat: 'klicken', text: 'Klick bei 10/20.', bild: '1.jpg' }];
+          case 'edgar_sperrliste':
+            return { eigene: '', eingebaut: ['bitwarden', '=edgar'], kuerzel: 'CommandOrControl+Alt+Space' };
           case 'edgar_buehne':
             buehne = args.karte ?? null;
             buehneNr++;
@@ -130,4 +149,57 @@ test('E297: Freigaben nur per Klick von Leif', async ({ page }) => {
   await expect(page.locator('#buehne-titel')).toHaveText('Freigaben');
   await page.getByRole('button', { name: 'Nein' }).click();
   await expect.poll(async () => (await aufrufe(page)).find((a) => a.befehl === 'edgar_aktion')?.args).toEqual({ art: 'freigabe', daten: { id: 'f1', entscheidung: 'nein' } });
+});
+
+test('E298: Edgar fragt, Leif erlaubt – Hände am PC mit Live-Bild und Not-Aus', async ({ page }) => {
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
+  await page.evaluate(() => {
+    const h = (window as unknown as { __haende: Record<string, unknown> }).__haende;
+    h.antrag = { nonce: 'n1', was: 'Steam öffnen und <b>Dota</b> starten', minuten: 10, zeit: Date.now() };
+  });
+  const hand = page.locator('#hand');
+  await expect(hand).toContainText('Edgar möchte an deinen PC');
+  await expect(hand).toContainText('<b>Dota</b>'); // fremder Text nie als HTML
+  await hand.getByRole('button', { name: 'Erlauben' }).click();
+  await expect(hand).toContainText('Hände am PC');
+  await expect(hand).toHaveClass(/aktiv/);
+  expect((await aufrufe(page)).find((a) => a.befehl === 'edgar_erlauben')?.args).toEqual({ nonce: 'n1', ja: true });
+  await expect(page.locator('#app')).toHaveAttribute('data-steuer', 'an');
+  // erstes Bild kommt → Bühne zeigt es
+  await page.evaluate(() => {
+    const h = (window as unknown as { __haende: Record<string, unknown> }).__haende;
+    h.letztes = { zeit: Date.now(), tat: 'ansehen', text: '', bild: '5.jpg' };
+  });
+  await expect(page.locator('#buehne-titel')).toHaveText('🖐 Am Steuer');
+  await expect(page.locator('.pc-bild img')).toBeVisible();
+  if (process.env.E2E_BILDER) await page.screenshot({ path: path.join(process.env.E2E_BILDER, 'edgar-steuer.png') });
+  await hand.getByRole('button', { name: '■ Not-Aus' }).click();
+  await expect(hand).toBeHidden();
+  await expect(page.locator('#buehne-titel')).not.toHaveText('🖐 Am Steuer');
+  expect((await aufrufe(page)).some((a) => a.befehl === 'edgar_notaus')).toBe(true);
+});
+
+test('E298: Nein, freie Hand nur nach Rückfrage, Protokoll', async ({ page }) => {
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
+  await page.evaluate(() => {
+    const h = (window as unknown as { __haende: Record<string, unknown> }).__haende;
+    h.antrag = { nonce: 'n2', was: 'Mails aufräumen', minuten: 5, zeit: Date.now() };
+  });
+  await page.locator('#hand').getByRole('button', { name: 'Nein' }).click();
+  await expect(page.locator('#hand')).toBeHidden();
+  expect((await aufrufe(page)).find((a) => a.befehl === 'edgar_erlauben')?.args).toEqual({ nonce: 'n2', ja: false });
+  await page.locator('#knopf-einstellungen').click();
+  await expect(page.locator('#notaus-kuerzel')).toHaveText('Strg+Alt+Leertaste');
+  page.once('dialog', (d) => d.dismiss());
+  await page.getByRole('button', { name: '30 min' }).click();
+  expect((await aufrufe(page)).some((a) => a.befehl === 'edgar_freie_hand')).toBe(false);
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: '30 min' }).click();
+  await expect.poll(async () => (await aufrufe(page)).find((a) => a.befehl === 'edgar_freie_hand')?.args).toEqual({ minuten: 30 });
+  await page.locator('#knopf-einstellungen').click();
+  await page.getByRole('button', { name: 'Protokoll' }).click();
+  await expect(page.locator('#buehne-titel')).toHaveText('Protokoll (7 Tage)');
+  await expect(page.locator('.protokoll')).toContainText('Klick bei 10/20.');
+  await page.waitForTimeout(1500); // bleibt stehen, auch wenn abgefragt wird
+  await expect(page.locator('#buehne-titel')).toHaveText('Protokoll (7 Tage)');
 });

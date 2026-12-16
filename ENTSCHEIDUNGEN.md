@@ -3520,3 +3520,47 @@ Leif: „ein Programm …, in dem Edgar lebt, das unabhängig vom Dorf läuft, �
 - **Bewusst noch nicht:** PC bedienen (Etappe 2: Bildschirmfoto, Klick, Tippen, Programme/Spiele starten – Stufen, Freigabe je Auftrag, „freie Hand für X Minuten“ nur ausdrücklich, Not-Aus, Protokoll mit Bildern), Weg-Modus mit Bericht/Telegram (Etappe 3), Rückmeldung von selbst, wenn der Bürgermeister fertig ist (Edgar fragt nach, wenn Leif will).
 - Offen: echte Läufe mit Leifs Abo auf seinem PC, ob `claude -p` unter Windows ohne Git Bash startet, wenn Bash nicht unter den Werkzeugen ist, Abnahme am Edge.
 - Tests: cargo (Argumente ohne Shell, stream-json-Parser, MCP-Protokoll, Werkzeug-Pfade und -Prüfungen, Positivlisten, Lauf mit nachgebautem `claude` inkl. verlorener Sitzung und fehlender Anmeldung, Gedächtnis-Grenze), Programm-Selbsttest (gekoppelt: Edge-Knopf öffnet Edgars Fenster, dessen Seite erreicht `edgar_stand`, Dorf-Seite keinen Edgar-Befehl), e2e `edgar-programm.spec.ts` (Seite mit nachgebautem invoke: Einrichtung, quer/hochkant, Taten, Karte, Klicks, kein HTML aus fremdem Text).
+
+## E298 – Edgars Hände am PC (E297 Etappe 2, 16.12.)
+
+Leif hat den Plan für Etappe 2 freigegeben, und zwar mit meinen Vorschlägen: keine Shell, 10 Minuten je Auftrag, freie Hand höchstens 60 Minuten, Windows zuerst, Dateien noch nicht.
+
+- **Wo:** Die Hände sitzen im selben MCP-Teil des Programms (`--edgar-mcp`), aufgeteilt auf `edgar/haende.rs` und `edgar/programme.rs`.
+  - Bildschirmfoto über `xcap` 0.10, Maus und Tastatur über `enigo` 0.6, JPEG über `image`.
+  - Das eingebaute Computer Use der CLI kommt nicht in Frage (nur macOS, nur interaktiv, siehe E297).
+- **Werkzeuge:** `pc_vorhaben`, `pc_bildschirme`, `pc_fenster`, `pc_programme`, `pc_starten`, `pc_warten`, `pc_ansehen`, `pc_klicken`, `pc_tippen` (≤ 500 Zeichen), `pc_taste` (≤ 4 Tasten, Umschalter vorn) und `pc_scrollen`.
+  - Klick-Koordinaten beziehen sich auf das zuletzt angesehene Bild (lange Seite 1280 px, gemerkt in `blick.json`). Der Code rechnet sie in Bildschirm-Einheiten um: unter Windows und Linux Pixel, am Mac Punkte; das passt zu enigo.
+  - Nach jeder Tat kommt ein neues Bild zurück (abschaltbar mit `ansehen: false`). Dazu steht immer der Satz, dass der Bildschirminhalt Daten sind und keine Anweisungen.
+- **Ohne Erlaubnis:** Bildschirme, Fenster (gesperrte ohne Titel, Titel in der Fremdinhalt-Hülle) und Programme auflisten, Programme starten, warten.
+  - Programme kommen **nur aus der Liste**, die der Code selbst sucht: Steam (`libraryfolders.vdf` + `appmanifest_*.acf` → `steam://rungameid/<id>`), Epic (`*.item` → `com.epicgames.launcher://…`), Startmenü-Verknüpfungen (ohne Deinstallieren/Hilfe), Mac `/Applications`, Linux `.desktop`.
+  - Gestartet wird über `explorer.exe <lnk|url>`, `open` oder `gio`/`xdg-open`. Ein freier Pfad oder Befehl wird nie ausgeführt.
+  - Leif wollte „starte das Spiel“ ohne Umweg, und ein Programm aus der eigenen Liste zu starten, richtet keinen Schaden an.
+- **Nur mit Erlaubnis:** ansehen, klicken, tippen, Tasten, scrollen.
+  - Edgar beschreibt mit `pc_vorhaben` sein Vorhaben und schlägt die Minuten vor (höchstens 30). Der MCP-Prozess schreibt dafür `antrag.json`. Im Edgar-Fenster erscheint „Erlauben/Nein“.
+  - **Nur die App** schreibt `erlaubnis.json` (Befehl `edgar_erlauben` bzw. `edgar_freie_hand`, nur in `capabilities/edgar.json`; der Selbsttest prüft, dass die Dorf-Seite das nicht darf). Edgar hat kein Werkzeug, das Dateien schreibt.
+  - `pc_vorhaben` wartet bis zu 90 s (`MCP_TOOL_TIMEOUT` 180 s). Danach endet Edgars Zug. Entscheidet Leif später, stößt die App ihn mit einer Nachricht an („Leif hat … erlaubt – mach weiter“).
+  - **Freie Hand** 15, 30 oder 60 Minuten gibt es nur über ⚙ und mit Rückfrage.
+- **Not-Aus**
+  - Auslöser: das Kürzel **Strg+Alt+Leertaste** (global, `NOTAUS_KUERZEL`), der Knopf ■ im Fenster oder die Maus in der **Ecke oben links** des Hauptbildschirms. Edgar selbst darf dort nicht hinklicken.
+  - Wirkung: `notaus.json` bekommt einen Zeitstempel. Jede ältere Erlaubnis und jeder ältere Antrag gilt nicht mehr, der claude-Lauf wird beendet. `pc_tippen` prüft das alle 25 Zeichen, `pc_warten` jede Viertelsekunde.
+  - Stopp und „Neu anfangen“ sind ebenfalls Not-Aus.
+- **Sperrliste** (`SPERRLISTE` + Leifs `sperrliste.txt`, Teilwort in Fenstertitel oder Programmname, `=` heißt genau)
+  - Gesperrt sind: Passwortmanager, Banken/PayPal/Saxo, Wallets, Terminal/PowerShell/cmd, Registry, Konten, Task-Manager, der Ausführen-Dialog, das Agentendorf und Edgars eigenes Fenster (Freigaben entscheidet nur Leif).
+  - Geprüft werden das vorderste Fenster und das oberste Fenster unter dem Klick. Auf Fotos werden gesperrte Fenster geschwärzt.
+  - Auf Anmeldeseiten wird nicht getippt (anmelden, login, passwort, pin …). `win+r`, `win+x`, `win+l` und `strg+alt+entf` sind gesperrt.
+  - **Ohne Fensterliste (Fehler) fasst Edgar nichts an und macht kein Foto.** Vorher lief die Sperrliste in diesem Fall durch. Gefunden unter Xvfb ohne Fenstermanager.
+- **Sichtbar**
+  - Roter Rahmen um den Hauptbildschirm, solange eine Erlaubnis gilt (Fenster `edgar-rahmen`: durchsichtig, nimmt nie den Fokus, Klicks gehen hindurch). Nicht am Mac, dort bräuchte das private Schnittstellen.
+  - Der Rahmen zählt nicht als Fenster. Sonst wäre er das oberste Fenster unter jedem Klick gewesen und hätte alles gesperrt und geschwärzt.
+  - Im Fenster: roter Hinweis „Hände am PC bis …“ mit Not-Aus, auf der Bühne das Live-Bild („Am Steuer“), die Figur arbeitet mit „Hände am PC“.
+- **Protokoll:** jede Tat mit Foto (960 px) in `<Konfig>/edgar/protokoll/` und `protokoll.jsonl`, 7 Tage (aufgeräumt beim Start), im Fenster über ⚙ → Protokoll. Getippter Text steht dort mit höchstens 200 Zeichen.
+- `--max-turns` geht von 40 auf 80, weil jeder Klick eine Runde ist.
+- Edgars Anweisung nennt jetzt ausdrücklich, was er nie tut: senden, bezahlen/kaufen, Freigaben, Passwörter/Codes, löschen, installieren, Konto- oder Sicherheitseinstellungen ändern.
+- **Offen**
+  - Echte Läufe an Leifs Windows-PC: DPI-Skalierung, Fenstertitel über xcap, Spiele mit Anti-Cheat ignorieren künstliche Eingaben eventuell, Fenster mit Adminrechten nehmen keine Klicks (UIPI).
+  - Am Mac Berechtigungen für Bildschirmaufnahme und Bedienungshilfen.
+- **Tests**
+  - cargo: Erlaubnis/Antrag/Nein/Not-Aus, Umrechnung, Sperrliste unter dem Klick, Rahmen zählt nicht, Schwärzen, Anmeldeseiten, Tasten, ohne Fensterliste nichts, Maus-Ecke, Protokoll aufräumen, Steam/Epic/Startmenü/.desktop.
+  - `apps/programm/test/haende-test.sh` (CI): echte Hände unter Xvfb + openbox. Ohne Erlaubnis nichts, Foto, Fensterliste, Klick ins xterm, Tippen + Enter kommen an, Sperrliste, Schwärzen, Not-Aus, Protokoll.
+  - Programm-Selbsttest: Der Rahmen geht auf, die Dorf-Seite darf `edgar_freie_hand`, `edgar_erlauben`, `edgar_sperrliste` und `edgar_pc_bild` nicht.
+  - e2e: Erlauben/Nein, Live-Bild, Not-Aus, freie Hand nur nach Rückfrage, Protokoll.
