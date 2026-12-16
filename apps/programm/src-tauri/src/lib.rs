@@ -4,11 +4,12 @@
 //! immer vom Server – jedes Deploy ist sofort da. Dazu kommen: Systemmeldungen, Symbol in der Leiste mit der Zahl
 //! offener Freigaben, Schnelleingabe per Tastenkürzel, Autostart, automatische (signierte) Updates.
 //!
-//! Sicherheit: Die Seiten vom Server dürfen nur fünf eigene Befehle aufrufen (melden, zaehler_setzen,
-//! schnell_schliessen, glocke, glocke_stopp) – freigegeben zur Laufzeit genau für den Ursprung der Dorf-Adresse. Keine Dateien, keine Shell.
+//! Sicherheit: Die Seiten vom Server dürfen nur sechs eigene Befehle aufrufen (melden, zaehler_setzen,
+//! schnell_schliessen, glocke, glocke_stopp, edge_fenster) – freigegeben zur Laufzeit genau für den Ursprung der Dorf-Adresse. Keine Dateien, keine Shell.
 //! Fremde Links öffnen im normalen Browser.
 
 mod adresse;
+mod edge;
 mod einstellungen;
 mod glocke;
 
@@ -28,6 +29,8 @@ const HAUPT: &str = "main";
 const SCHNELL: &str = "schnell";
 const EINRICHTEN: &str = "einrichten";
 const LEISTE: &str = "leiste";
+/// E296: zweites Fenster für den Xeneon Edge (Seite /edge mit Edgar)
+const EDGE: &str = "edge";
 pub const SCHNELL_KUERZEL: &str = "CommandOrControl+Shift+Space";
 
 #[derive(Default)]
@@ -101,12 +104,13 @@ fn dorf_oeffnen(app: &AppHandle, url: Url, sichtbar: bool) -> tauri::Result<()> 
             CapabilityBuilder::new("dorf")
                 .remote(adresse::ursprung(&url))
                 .local(false)
-                .windows([HAUPT, SCHNELL])
+                .windows([HAUPT, SCHNELL, EDGE])
                 .permission("allow-melden")
                 .permission("allow-zaehler-setzen")
                 .permission("allow-schnell-schliessen")
                 .permission("allow-glocke")
-                .permission("allow-glocke-stopp"),
+                .permission("allow-glocke-stopp")
+                .permission("allow-edge-fenster"),
         )?;
         *offen = Some(url.clone());
     }
@@ -281,6 +285,57 @@ fn zaehler_setzen(app: AppHandle, anzahl: u32) {
     }
 }
 
+/// E296: Edge-Fenster öffnen (oder nach vorn holen). Liegt ein Bildschirm wie der Xeneon Edge am Rechner, füllt das
+/// Fenster ihn randlos; sonst ein normales Fenster im Edge-Format. Nur die Dorf-Seite /edge, Links bleiben im Dorf.
+#[tauri::command]
+async fn edge_fenster(app: AppHandle) -> Result<(), String> {
+    // async: ein Fenster in einem synchronen Befehl zu bauen, blockiert unter Windows (Tauri #4121)
+    if let Some(w) = app.get_webview_window(EDGE) {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+        return Ok(());
+    }
+    let dorf = app.state::<Zustand>().offen.lock().unwrap().clone().ok_or("Das Dorf ist noch nicht geöffnet.")?;
+    let ziel = dorf.join("edge").map_err(|e| e.to_string())?;
+    let monitore = app.available_monitors().map_err(|e| e.to_string())?;
+    let groessen: Vec<(u32, u32)> = monitore.iter().map(|m| (m.size().width, m.size().height)).collect();
+    let bildschirm = edge::bildschirm_waehlen(&groessen).and_then(|i| monitore.get(i));
+    let h = app.clone();
+    let h2 = app.clone();
+    let dorf2 = dorf.clone();
+    let w = WebviewWindowBuilder::new(&app, EDGE, WebviewUrl::External(ziel))
+        .title("Agentendorf – Edge")
+        .inner_size(1280.0, 360.0)
+        .min_inner_size(320.0, 240.0)
+        .decorations(bildschirm.is_none())
+        .visible(false)
+        .on_navigation(move |ziel| {
+            if adresse::intern(&dorf2, ziel) {
+                return true;
+            }
+            let _ = h.opener().open_url(ziel.as_str(), None::<&str>);
+            false
+        })
+        .on_new_window(move |ziel, _| {
+            let _ = h2.opener().open_url(ziel.as_str(), None::<&str>);
+            tauri::webview::NewWindowResponse::Deny
+        })
+        .build()
+        .map_err(|e| e.to_string())?;
+    if let Some(m) = bildschirm {
+        let _ = w.set_position(*m.position());
+        let _ = w.set_size(*m.size());
+    }
+    let _ = w.show();
+    let _ = w.set_focus();
+    #[cfg(debug_assertions)]
+    if std::env::var("DORF_PROGRAMM_SELBSTTEST").is_ok() {
+        println!("SELBSTTEST edge_fenster {}", if bildschirm.is_some() { "edge" } else { "normal" });
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn schnell_schliessen(app: AppHandle) {
     if let Some(w) = app.get_webview_window(SCHNELL) {
@@ -289,7 +344,7 @@ fn schnell_schliessen(app: AppHandle) {
 }
 
 /// Selbsttest (nur Debug): läuft in der Dorf-Seite wie deren eigenes JavaScript.
-/// Erlaubt: zaehler_setzen, glocke (nur bekannte Töne). Verboten: adresse_speichern (nur Einrichtungsseite), Plugin-Befehle ohne Freigabe.
+/// Erlaubt: zaehler_setzen, glocke (nur bekannte Töne), edge_fenster. Verboten: adresse_speichern (nur Einrichtungsseite), Plugin-Befehle ohne Freigabe.
 #[cfg(debug_assertions)]
 const SELBSTTEST_JS: &str = r#"
 (async () => {
@@ -298,6 +353,7 @@ const SELBSTTEST_JS: &str = r#"
   await i.invoke('zaehler_setzen', { anzahl: 3 });
   await i.invoke('glocke', { art: 'schlag', mal: 2 });
   await i.invoke('glocke_stopp');
+  await i.invoke('edge_fenster');
   const verboten = [
     await darf('glocke', { art: '../../etc/passwd', mal: 1 }),
     await darf('adresse_speichern', { adresse: 'https://boese.example' }),
@@ -399,7 +455,7 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| fenster_zeigen(app)))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_window_state::Builder::default().with_denylist(&[SCHNELL, EINRICHTEN]).build())
+        .plugin(tauri_plugin_window_state::Builder::default().with_denylist(&[SCHNELL, EINRICHTEN, EDGE]).build())
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--autostart"])))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
@@ -413,7 +469,7 @@ pub fn run() {
         )
         .manage(Zustand::default())
         .manage(glocke::Glocke::default())
-        .invoke_handler(tauri::generate_handler![adresse_lesen, adresse_speichern, neu_verbinden, melden, zaehler_setzen, schnell_schliessen, glocke, glocke_stopp])
+        .invoke_handler(tauri::generate_handler![adresse_lesen, adresse_speichern, neu_verbinden, melden, zaehler_setzen, schnell_schliessen, glocke, glocke_stopp, edge_fenster])
         .setup(move |app| {
             let h = app.handle().clone();
             leiste_bauen(&h)?;

@@ -27,7 +27,8 @@ export function agentenRouten(
   app.get('/api/aktionen', async (req): Promise<AktionInfo[]> => {
     const { gebaeude } = z.object({ gebaeude: z.string().optional() }).parse(req.query);
     // Prompt und Kopf bleiben auf dem Server
-    return (await aktionenListe(vault, gebaeude)).map(({ kopf: _k, prompt: _p, anhaenge: _a, ...info }) => {
+    // E296: Edgar ist keine Aktion zum Starten – er wohnt im Edge-Fenster
+    return (await aktionenListe(vault, gebaeude)).filter((a) => a.rolle !== 'assistent').map(({ kopf: _k, prompt: _p, anhaenge: _a, ...info }) => {
       const naechsterLauf = d.automatik?.naechster(info);
       return naechsterLauf ? { ...info, naechsterLauf } : info;
     });

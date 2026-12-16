@@ -521,7 +521,7 @@ describe('E200: Fakten-Sammler (ohne KI) – mit und ohne Anlass', () => {
 
   it('verwaiste-notizen: ohne eingehenden Link und seit 60 Tagen unverändert; Rathaus, Listen, Skills und Verlinktes nicht', async () => {
     const x = await aufbau();
-    const lange = Date.now() - 90 * TAG;
+    const lange = JETZT - 90 * TAG; // an der Test-Uhr, nicht an der echten (kippte am 16.12.2026)
     const alle = {
       'Bibliothek/vergessen.md': '# Vergessen',
       'Bibliothek/index.md': 'Siehe [[verlinkt]] und [Mehr](Unterordner/auch%20verlinkt.md).',

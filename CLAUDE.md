@@ -154,6 +154,10 @@ apps/server     Node + Fastify + SQLite (better-sqlite3). Einstieg: src/start.ts
   src/kalender.ts      Hauptkalender (geheime iCal-Adresse) – nur lesen, nie speichern
   src/kalender-google.ts E75: Marktplatz-Kalender über die Google Calendar API (Leif schreibt per App/Telegram/Cardputer, nie Einladungen;
                        Agenten tragen in Leifs eigenen Kalender direkt ein – termin_*, E185, mit „Rückgängig“; mit Gästen per Freigabe); lernplan (E96)
+  src/edge.ts          E296 Edgar (Leifs Assistent im Edge-Fenster): Aktion Rathaus/aktionen/edgar.md mit rolle: assistent, EIN Dauer-Chat
+                       (dorf_stand edge_chat), Karten edge_karten + Bühne (edge_buehne), Aufträge ans Rathaus (edge_auftraege, Rückmeldung genau
+                       einmal über Schreibtisch.beiStatus, ≤ 10/h), Kontext <edge_fenster>, /api/edge*; Werkzeuge zeigen/rathaus_auftrag/
+                       edgar_merken in agenten/werkzeuge-edgar.ts (nur rolle assistent)
   src/kirchturm.ts     E74: Wecker/Timer/Pomodoro/Stoppuhr auf dem Server (Takt 1 s), Klingeln = Live-Ereignis; Glocke nur im Programm
   src/saxo.ts          E73: Saxo OpenAPI nur lesen (Code-Flow, Refresh-Token-Rotation in dorf_stand, nur 4 GET-Pfade); E222 Tagesstände + bewegung(tag), depot_* für Agenten
   src/uni/todo-bruecke.ts E71: Uni-Fristen → To-dos, Abhaken in beide Richtungen (uni_todos); Teilschritte aus Vorlage (E130)
@@ -183,9 +187,10 @@ apps/server     Node + Fastify + SQLite (better-sqlite3). Einstieg: src/start.ts
   src/dorfplan.ts Etappe 5: Layout des Dorfs (DB, Version, 409 bei Konflikt, neue Gebäude automatisch platzieren) + Status (Rauch/Baustelle/Brief/Frist/Figuren)
   src/cli.ts      Verwaltung (passwort, totp-aus, sitzungen-beenden, db-sichern, vault-ergaenzen)
 apps/web        React + Vite, eigener Mini-Router (src/router.ts), TanStack Query, PWA (vite-plugin-pwa)
-  src/edge.ts + edge.css E293: Xeneon-Edge-Modus je Gerät (localStorage dorf-edge: aus/quer/hochkant/auto) → html[data-edge]; Knopf
-                  komponenten/EdgeKnopf.tsx in beiden Kopfleisten; quer = Navigation links + Inhalt nebeneinander (Reader: PDF-Seiten in
-                  einer Reihe, useEdge() in PdfReader/Reader), hochkant = einspaltig, Datei unter dem Chat. Layout nur in edge.css
+  src/edge/       E296 Edge-Fenster (/edge, lazy, ohne Schale): EdgeSeite.tsx (Status · Chat · Bühne, Lage nach Fensterform, ?lage= für Tests),
+                  karten.tsx (Karten klein/groß, live aus vorhandenen Schnittstellen, eigenes SVG-Diagramm), fenster.ts (Öffnen: Programm-Befehl
+                  edge_fenster oder getScreenDetails-Popup; BroadcastChannel „dorf-edge“ → Hauptfenster), edge.css (beide Looks).
+                  Knopf komponenten/EdgeKnopf.tsx nur am PC → Befehl edge.fenster. Der E293-Modus ist entfernt
   src/komponenten/Markdown.tsx E294: KaTeX (remark-math/rehype-katex) für $…$/$$…$$, vorher matheVorbereiten (packages/shared/src/mathe.ts: \( \[ → $, Geld-$ geschützt, Code unberührt)
   src/komponenten/Diktat.tsx E289: DiktierKnopf (MediaRecorder → WAV 16 kHz mono → POST /api/sprache, Server: spracheErkennen in geraete.ts), Text nur ins Feld
   src/komponenten/EingangFeld.tsx E266: EIN Eingabefeld (Taste E/➕ → Eingang.tsx, Programm-Schnelleingabe), rät per eingangEinordnen, Vorlagen
@@ -273,8 +278,9 @@ apps/browser    Moodle-Browser (E57): Chromium über playwright-core + Runner (H
                 Zugangsdaten nur in /srv/dorf/browser.env (als Datei eingebunden, nicht env_file). Compose-Profil „browser“.
                 Tests: leine (pnpm test), gegen nachgebautes Moodle mit Chromium (pnpm --filter @dorf/browser e2e).
 apps/programm  Etappe 6 (E66): Tauri-v2-Hülle für Mac/Windows. src-tauri/src/lib.rs (Fenster, Leiste, Schnelleingabe,
-                Autostart, Updater, Befehle melden/zaehler_setzen/schnell_schliessen/glocke/glocke_stopp – zur Laufzeit NUR für den Ursprung
-                der Dorf-Adresse freigegeben), adresse.rs (https-Prüfung, Tests), einrichten/ (lokale Einrichtungsseite).
+                Autostart, Updater, Befehle melden/zaehler_setzen/schnell_schliessen/glocke/glocke_stopp/edge_fenster – zur Laufzeit NUR für den
+                Ursprung der Dorf-Adresse freigegeben), adresse.rs (https-Prüfung, Tests), edge.rs (E296: Edge unter den Monitoren finden, Tests),
+                einrichten/ (lokale Einrichtungsseite).
                 test/selbsttest.sh: Debug-Build unter Xvfb gegen den e2e-Server, prüft die Freigaben. Gebaut in der CI.
 apps/cardputer  E184/E193: Firmware für den M5Stack Cardputer Adv (aus HaloOS 0.3, Arduino-ESP32 2.0.17): Startmenü 1 Fernbedienung
                 (unverändert) · 2 Agentendorf (WLAN/HTTPS mit eingebetteten Root-CAs, Listen-App über /api/geraet/*, Offline-
@@ -393,9 +399,10 @@ Lokal: `COOKIE_SICHER=false` setzen, wenn ohne HTTPS getestet wird (Dev-Server �
 - [x] E213 (22.11.): Handschrift kann Mathe – Formeln ($…$ oder schlicht), Rechenwege am „=“ ausgerichtet, Brüche/Wurzeln/∑∫, Markdown-Tabellen mit Handgitter (handformel.py + Hershey); „=“ wird nicht mehr zu „-“
 - [x] E214 (22.11.): Handschrift realistischer – gerade Linien wie GoodNotes (Tabellen, Bruchstriche), ruhigere Formeln, gleichmäßiger Stift, Logik-Zeichen (∧ ∨ ¬ ↔ ⊢ ⊨ ⊤ ⊥ □), Wahrheitstafeln mittig
 - [x] E215 (22.11.): Handschrift `stil: einheitlich` (Standard) – EINE Hand für Text, Formeln und Tabellen (Schreiber-Profil je Dokument, jedes Zeichen einmalig verformt, Wortgrundlinien, Unterschneiden); `stil: ki` = KI-Modell für freien Fließtext
+- [x] E296 (16.12.): Edge-Fenster mit Edgar – Knopf (nur PC) öffnet ein zweites Fenster für den Xeneon Edge (Programm: randlos auf dem Edge), darin EIN Chat mit Edgar, der Kurzes selbst erledigt, Dinge groß auf der Bühne zeigt (Dateien, Uhren, To-dos, Termine, Diagramme, Tafel …) und Größeres ans Rathaus gibt (meldet sich, wenn fertig); quer Status · Chat · Bühne, hochkant untereinander; ersetzt E293 – Programm-Update und Abnahme am echten Edge stehen aus
 - [x] E295 (11.12.): Atelier-Vorschauen aus Openverse – Bildabrufe mit `Accept: */*` (Openverse antwortete auf `image/…` bei vielen Flickr-Bildern mit 406), Kachel ohne Vorschau zeigt den Titel
 - [x] E294 (10.12.): Formeln in jedem Chat mit KaTeX ($…$, $$…$$; Agenten schreiben Mathe immer als LaTeX), Bibliothekar-Fenster aufgeräumt (Verlauf scrollt, Eingabe fest unten)
-- [x] E293 (10.12.): Xeneon-Edge-Modus – Knopf neben Ablage/Hell-Dunkel (Dorf + Apple): Normal · quer (2560×720: Navigation links, PDF-Seiten nebeneinander, Text in Spalten, Chat + Datei Seite an Seite, Heute in Spalten) · hochkant (720×2560: einspaltig, Datei unter dem Chat) · automatisch nach Fensterform; nur dieses Gerät – Abnahme am echten Edge steht aus
+- [x] E293 (10.12., ersetzt durch E296): Xeneon-Edge-Modus – Knopf neben Ablage/Hell-Dunkel (Dorf + Apple): Normal · quer (2560×720: Navigation links, PDF-Seiten nebeneinander, Text in Spalten, Chat + Datei Seite an Seite, Heute in Spalten) · hochkant (720×2560: einspaltig, Datei unter dem Chat) · automatisch nach Fensterform; nur dieses Gerät – Abnahme am echten Edge steht aus
 - [x] E292 (09.12.): Atelier „＋ Bild“ – Bilder im Internet suchen (Openverse, freie CC-Bilder, landen mit Lizenz-Notiz in Atelier/bilder/internet/), Sticker-Packs (OpenMoji), als neue Ebene in die Mitte + gleich transformieren, „Hintergrund gleich entfernen“ mit besserem Modell (IS-Net) – Rechenraum-Image (+176 MB) kommt mit dem Deploy, Abnahme am Gerät steht aus
 - [x] E291 (09.12.): Reader mit schwebender Schnellleiste unten (Text · Stift · Radierer), Fensterleiste klebt beim Scrollen oben (Dorf + Apple)
 - [x] E290 (09.12.): Turnier-Regeln wie in „Grok Arena 3“ – Pflicht je Runde mit Last Call, mindestHaltenBisPflicht, trailAbProzent, glockeZurRunde, Crowd-Cap der Gruppe mit Überlauf (`hafen_gruppe_einstellen`), junge Coins, LLM-Budget je Bot/Gruppe, Rangliste nach Netto je Runde – an den 40 Bots einzuschalten und auf dem Server abzunehmen

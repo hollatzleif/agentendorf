@@ -1,0 +1,672 @@
+/* E296: Edge-Fenster (Corsair Xeneon Edge) – nur hier geladen. quer = Status | Chat | Bühne, hochkant = untereinander.
+   Farben aus den Variablen des Dorf-Looks; im Apple-Look die --a-*-Variablen (unten). */
+html[data-edge-fenster] {
+  height: 100%;
+  overflow: hidden;
+}
+html[data-edge-fenster] body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+html[data-edge-fenster] #root {
+  height: 100%;
+}
+
+.edge-fenster {
+  --e-grund: var(--grund);
+  --e-flaeche: var(--karte);
+  --e-flaeche-2: var(--flaeche-2);
+  --e-text: var(--text);
+  --e-leise: var(--leise);
+  --e-rand: var(--rand);
+  --e-akzent: var(--gruen);
+  --e-auf-akzent: var(--auf-akzent);
+  --e-kopf: var(--kopf);
+  --e-kopf-text: var(--kopf-text);
+  --e-radius: var(--radius);
+  --e-rand-dick: var(--rahmen-dick) solid var(--navy);
+  --e-blase-leif: var(--kopf-2);
+  --e-blase-leif-text: var(--kopf-text);
+  box-sizing: border-box;
+  height: 100vh;
+  display: grid;
+  gap: 10px;
+  padding: 10px;
+  background: var(--e-grund);
+  color: var(--e-text);
+  font-size: clamp(14px, calc(min(100vw, 100vh) * 0.024), 20px);
+  overflow: hidden;
+}
+.edge-fenster *,
+.edge-fenster *::before,
+.edge-fenster *::after {
+  box-sizing: border-box;
+}
+.edge-fenster[data-lage='quer'] {
+  grid-template-columns: minmax(11rem, 14rem) minmax(22rem, 34%) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.edge-fenster[data-lage='hochkant'] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 44fr) minmax(0, 56fr);
+}
+.edge-fenster[data-lage='hochkant'] .edge-status {
+  order: 0;
+}
+.edge-fenster[data-lage='hochkant'] .edge-buehne {
+  order: 1;
+}
+.edge-fenster[data-lage='hochkant'] .edge-chat {
+  order: 2;
+}
+.edge-laden,
+.edge-fehler {
+  display: grid;
+  place-items: center;
+  font-size: 1.3rem;
+}
+
+/* ---- Tafeln ------------------------------------------------------------------------------------------------ */
+.edge-status,
+.edge-chat,
+.edge-buehne {
+  min-width: 0;
+  min-height: 0;
+  background: var(--e-flaeche);
+  border: var(--e-rand-dick);
+  border-radius: var(--e-radius);
+}
+
+/* ---- Status ------------------------------------------------------------------------------------------------ */
+.edge-status {
+  display: flex;
+  gap: 8px;
+  padding: 10px;
+  background: var(--e-kopf);
+  color: var(--e-kopf-text);
+  overflow: auto;
+}
+.edge-fenster[data-lage='quer'] .edge-status {
+  flex-direction: column;
+  align-items: stretch;
+}
+.edge-fenster[data-lage='hochkant'] .edge-status {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.edge-zeit {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.1;
+  margin-right: 6px;
+}
+.edge-zeit strong {
+  font-size: 2.4em;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+.edge-zeit small {
+  opacity: 0.85;
+}
+.edge-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 2.2em;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.16);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.edge-chip b {
+  font-variant-numeric: tabular-nums;
+}
+.edge-chip.pause {
+  opacity: 0.7;
+}
+.edge-chip:hover {
+  background: rgb(255 255 255 / 0.26);
+}
+.edge-klingelt {
+  background: var(--rot);
+  animation: edge-puls 1s ease-in-out infinite;
+}
+@keyframes edge-puls {
+  50% {
+    opacity: 0.65;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .edge-klingelt {
+    animation: none;
+  }
+}
+.edge-status-luecke {
+  flex: 1;
+}
+.edge-menue-box {
+  position: relative;
+  align-self: flex-start;
+}
+.edge-fenster[data-lage='quer'] .edge-menue-box {
+  align-self: flex-end;
+}
+.edge-status .edge-klein-knopf {
+  color: inherit;
+  background: rgb(255 255 255 / 0.14);
+}
+.edge-menue {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  min-width: 13rem;
+  padding: 6px;
+  background: var(--e-flaeche);
+  color: var(--e-text);
+  border: var(--e-rand-dick);
+  border-radius: 12px;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.25);
+}
+.edge-fenster[data-lage='quer'] .edge-menue {
+  bottom: 110%;
+  left: 0;
+}
+.edge-fenster[data-lage='hochkant'] .edge-menue {
+  top: 110%;
+  right: 0;
+}
+.edge-menue button {
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.edge-menue button:hover {
+  background: var(--e-flaeche-2);
+}
+
+/* ---- Chat -------------------------------------------------------------------------------------------------- */
+.edge-chat {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.edge-verlauf {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overscroll-behavior: contain;
+}
+.edge-hallo {
+  margin: auto 0 0;
+  color: var(--e-leise);
+}
+.edge-zeile {
+  display: flex;
+  max-width: 100%;
+}
+.edge-blase {
+  max-width: 92%;
+  padding: 8px 12px;
+  border-radius: 16px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.edge-blase > :first-child {
+  margin-top: 0;
+}
+.edge-blase > :last-child {
+  margin-bottom: 0;
+}
+.edge-leif {
+  justify-content: flex-end;
+}
+.edge-leif .edge-blase {
+  background: var(--e-blase-leif);
+  color: var(--e-blase-leif-text);
+  border-bottom-right-radius: 4px;
+  white-space: pre-wrap;
+}
+.edge-wartend .edge-blase {
+  opacity: 0.6;
+}
+.edge-edgar .edge-blase {
+  background: var(--e-flaeche-2);
+  border-bottom-left-radius: 4px;
+}
+.edge-punkte::after {
+  content: ' …';
+  animation: edge-puls 1.2s ease-in-out infinite;
+}
+.edge-dorf {
+  display: block;
+  font-size: 0.85em;
+  color: var(--e-leise);
+}
+.edge-dorf summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px dashed var(--e-rand);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.edge-dorf-text {
+  padding: 6px 8px;
+  color: var(--e-text);
+}
+.edge-hinweis {
+  justify-content: center;
+  font-size: 0.85em;
+  color: var(--e-leise);
+  margin: 0;
+}
+.edge-zeile-karte {
+  justify-content: flex-start;
+}
+.edge-karte-klein {
+  color: inherit;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(100%, 26rem);
+  padding: 8px 10px;
+  border: 1px solid var(--e-rand);
+  border-left: 4px solid var(--e-akzent);
+  border-radius: 12px;
+  background: var(--e-flaeche);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.edge-karte-klein:hover,
+.edge-karte-klein.gewaehlt {
+  background: var(--e-flaeche-2);
+}
+.edge-karte-symbol {
+  font-size: 1.4em;
+}
+.edge-karte-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.edge-karte-text strong,
+.edge-karte-text small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.edge-karte-text small,
+.edge-karte-pfeil {
+  color: var(--e-leise);
+}
+.edge-schnell {
+  display: flex;
+  gap: 6px;
+  padding: 6px 10px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.edge-schnell button {
+  flex: none;
+  padding: 4px 10px;
+  border: 1px solid var(--e-rand);
+  border-radius: 999px;
+  background: var(--e-flaeche);
+  color: inherit;
+  font: inherit;
+  font-size: 0.85em;
+  cursor: pointer;
+}
+.edge-schnell button:hover {
+  background: var(--e-flaeche-2);
+}
+.edge-eingabe {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 8px 10px 10px;
+}
+.edge-eingabe textarea {
+  flex: 1;
+  min-height: 2.6em;
+  max-height: 8em;
+  padding: 10px 12px;
+  border: 1px solid var(--e-rand);
+  border-radius: 14px;
+  background: var(--e-flaeche);
+  color: inherit;
+  font: inherit;
+  resize: none;
+  field-sizing: content;
+}
+.edge-senden {
+  width: 2.6em;
+  height: 2.6em;
+  border: 0;
+  border-radius: 50%;
+  background: var(--e-akzent);
+  color: var(--e-auf-akzent);
+  font: inherit;
+  font-size: 1.1em;
+  font-weight: 700;
+  cursor: pointer;
+}
+.edge-senden:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.edge-eingabe-fehler {
+  margin: 0 12px 8px;
+}
+
+/* ---- Bühne ------------------------------------------------------------------------------------------------- */
+.edge-buehne {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.edge-buehne-kopf {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--e-rand);
+}
+.edge-buehne-kopf h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 1.15em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.edge-klein-knopf {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--e-flaeche-2);
+  color: inherit;
+  font: inherit;
+  font-size: 0.9em;
+  cursor: pointer;
+}
+.edge-buehne-inhalt {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px;
+}
+.edge-buehne-leer {
+  margin: auto;
+  max-width: 40rem;
+  padding: 20px;
+  text-align: center;
+}
+.edge-buehne-leer-gross {
+  font-size: 1.5em;
+  font-weight: 700;
+  margin: 0 0 8px;
+}
+/* PDF-Seiten nutzen im Querformat die ganze Breite der Bühne */
+.edge-datei {
+  height: 100%;
+}
+.edge-seite-hinweis {
+  margin: 0 0 6px;
+}
+.edge-tafel {
+  font-size: 1.15em;
+  line-height: 1.5;
+}
+.edge-fenster[data-lage='quer'] .edge-tafel {
+  columns: 30rem auto;
+  column-gap: 2.5rem;
+}
+.edge-mehr {
+  margin-top: 12px;
+}
+.edge-mehr summary {
+  cursor: pointer;
+  color: var(--e-leise);
+}
+
+/* Uhren */
+.edge-uhren {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.edge-uhr {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 12rem;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: var(--e-flaeche-2);
+}
+.edge-uhr.pause {
+  opacity: 0.7;
+}
+.edge-uhr-zahl {
+  font-size: 3em;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.edge-uhr.klein .edge-uhr-zahl {
+  font-size: 1.6em;
+}
+.edge-uhr-knoepfe {
+  display: flex;
+  gap: 6px;
+}
+.edge-uhr-knoepfe button {
+  padding: 4px 10px;
+  border: 1px solid var(--e-rand);
+  border-radius: 8px;
+  background: var(--e-flaeche);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* Listen */
+.edge-liste ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.edge-fenster[data-lage='quer'] .edge-liste ul,
+.edge-fenster[data-lage='quer'] .edge-termine {
+  columns: 24rem auto;
+  column-gap: 2rem;
+}
+.edge-liste li,
+.edge-termin {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 2px;
+  border-bottom: 1px solid var(--e-rand);
+  break-inside: avoid;
+}
+.edge-liste-titel {
+  flex: 1;
+  min-width: 0;
+}
+.edge-liste small {
+  color: var(--e-leise);
+}
+.edge-ueberfaellig {
+  color: var(--rot) !important;
+}
+.edge-haken {
+  flex: none;
+  width: 1.4em;
+  height: 1.4em;
+  border: 2px solid var(--e-akzent);
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+.edge-haken:hover {
+  background: color-mix(in srgb, var(--e-akzent) 25%, transparent);
+}
+.edge-termine h4 {
+  margin: 10px 0 2px;
+  color: var(--e-leise);
+  break-after: avoid;
+}
+.edge-termin-zeit {
+  min-width: 7.5em;
+  font-variant-numeric: tabular-nums;
+  color: var(--e-leise);
+}
+
+/* Wetter */
+.edge-wetter {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  font-size: 1.2em;
+}
+.edge-wetter-symbol {
+  font-size: 4em;
+}
+.edge-wetter-temp {
+  font-size: 3em;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* Aufgabe */
+.edge-aufgabe-status {
+  margin: 0 0 8px;
+  font-weight: 600;
+}
+.edge-aufgabe-status.fertig {
+  color: var(--e-akzent);
+}
+
+/* Diagramm */
+.edge-diagramm {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 16rem;
+}
+.edge-diagramm-flaeche {
+  position: relative;
+  flex: 1;
+  min-height: 12rem;
+}
+.edge-diagramm-flaeche svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+.edge-gitter {
+  stroke: var(--e-rand);
+  stroke-width: 1;
+}
+.edge-fadenkreuz {
+  stroke: var(--e-leise);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+.edge-achse {
+  fill: var(--e-leise);
+  font-size: 13px;
+}
+.edge-legende {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-bottom: 6px;
+  font-size: 0.9em;
+}
+.edge-legende span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.edge-legende i {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+.edge-diagramm-wert {
+  margin: 4px 0 0;
+  min-height: 1.4em;
+  font-variant-numeric: tabular-nums;
+}
+.edge-diagramm table {
+  border-collapse: collapse;
+}
+.edge-diagramm th,
+.edge-diagramm td {
+  padding: 3px 10px;
+  border-bottom: 1px solid var(--e-rand);
+  text-align: right;
+}
+
+/* ---- Apple-Look -------------------------------------------------------------------------------------------- */
+html[data-design='apple'] .edge-fenster {
+  --e-grund: var(--a-grund);
+  --e-flaeche: var(--a-flaeche);
+  --e-flaeche-2: var(--a-fuellung);
+  --e-text: var(--a-text);
+  --e-leise: var(--a-grau);
+  --e-rand: var(--a-trenner-fein);
+  --e-akzent: var(--a-akzent);
+  --e-auf-akzent: #fff;
+  --e-kopf: var(--a-glas-dicht);
+  --e-kopf-text: var(--a-text);
+  --e-radius: var(--a-r-l);
+  --e-rand-dick: 0 solid transparent;
+  --e-blase-leif: var(--a-blau);
+  --e-blase-leif-text: #fff;
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
+}
+html[data-design='apple'] .edge-status {
+  backdrop-filter: var(--a-glas-blur);
+  box-shadow: var(--a-glas-schatten);
+}
+html[data-design='apple'] .edge-chip,
+html[data-design='apple'] .edge-status .edge-klein-knopf {
+  background: var(--a-fuellung);
+}
+html[data-design='apple'] .edge-chip:hover {
+  background: var(--a-trenner-fein);
+}
+html[data-design='apple'] .edge-klingelt {
+  background: var(--a-rot);
+  color: #fff;
+}
+html[data-design='apple'] .edge-karte-klein {
+  border-left-width: 1px;
+}

@@ -10,6 +10,7 @@ fn main() {
         "schnell_schliessen",
         "glocke",
         "glocke_stopp",
+        "edge_fenster",
     ])))
     .expect("tauri-build");
 }

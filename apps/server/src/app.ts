@@ -76,6 +76,7 @@ import { schriftprobeRouten } from './schriftprobe.js';
 import type { AgentenDienst } from './agenten/dienst.js';
 import { agentenRouten } from './agenten/routen.js';
 import type { Schreibtisch } from './schreibtisch.js';
+import { edgeRouten, type EdgeDienst } from './edge.js';
 import type { Buergermeister } from './agenten/buergermeister.js';
 import type { TelegramBot } from './telegram/bot.js';
 import type { Uni } from './uni/abgleich.js';
@@ -136,6 +137,8 @@ export interface Abhaengigkeiten {
   hafen?: Hafen;
   apps?: AppDienst;
   schach?: Schachhaus;
+  /** E296: Edgar im Edge-Fenster */
+  edge?: EdgeDienst;
 }
 
 /** Für Agenten-HTML: Skripte ja, aber undurchsichtiger Ursprung und kein Netz. Bilder/Schriften nur eingebettet (data:). */
@@ -793,6 +796,7 @@ export async function appBauen(a: Abhaengigkeiten): Promise<FastifyInstance> {
   aussehenRouten(app, { db: a.db, hub: a.hub }); // E224
   tastenkuerzelRouten(app, { db: a.db, hub: a.hub }); // E261
   vorlagenRouten(app, { db: a.db, hub: a.hub, schreibtisch: a.schreibtisch }); // E266
+  if (a.edge) edgeRouten(app, a.edge); // E296
   wochenreviewRouten(app, { db: a.db, hub: a.hub, uhr }); // E267
   nutzungRouten(app, { db: a.db, hub: a.hub, uhr }); // E267
   ablageRouten(app, { db: a.db, hub: a.hub, vault, uhr: a.uhr }); // E258

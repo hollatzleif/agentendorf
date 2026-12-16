@@ -249,7 +249,7 @@ describe('Skills anlegen', () => {
     expect(await bm({ ...ohne, name: 'Mail entwerfen', anweisung: 'Zweite Fassung der Anweisung.', ersetzen: true })).toMatch(/Skill ersetzt \(alte Fassung: Bibliothek\/archiv\/aktionen\/.+_mail-entwerfen\.md\)/);
     expect((await d.vault.lesen(pfad)).inhalt).toContain('Zweite Fassung');
     // seine eigene Aktion ersetzt er nicht
-    expect(await bm({ ...ohne, gebaeude: 'Rathaus', ablage: 'Rathaus/00_x.md', name: 'Buergermeister', anweisung: 'Ich darf jetzt alles.', ersetzen: true })).toMatch(/\(verweigert\) Die Aktion des Bürgermeisters ändert nur Leif/);
+    expect(await bm({ ...ohne, gebaeude: 'Rathaus', ablage: 'Rathaus/00_x.md', name: 'Buergermeister', anweisung: 'Ich darf jetzt alles.', ersetzen: true })).toMatch(/\(verweigert\) Die Aktionen von Bürgermeister und Edgar ändert nur Leif/);
     expect((await d.vault.lesen('Rathaus/aktionen/buergermeister.md')).inhalt).toContain('rolle: buergermeister');
     // Rückgängig: erst die Änderung (alte Fassung zurück), dann das Anlegen (Papierkorb) – je genau einmal
     const [geaendert, neuAngelegt] = d.agenten.rueckgaengig.liste();

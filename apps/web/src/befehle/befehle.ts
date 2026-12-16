@@ -3,6 +3,7 @@
 // „gebaeude:Uni:noten“, „aktion:Uni/lernen“) – der Wächter braucht für sie also keine Liste.
 // Befehle eines Bereichs (reader, chat, atelier, schach) gehen als Ereignis „dorf:befehl“ an die Seite, die gerade offen ist.
 import { useQuery } from '@tanstack/react-query';
+import { edgeFensterMitHinweis } from '../edge/fenster';
 import { useSyncExternalStore } from 'react';
 import type { AktionInfo, Tastenbelegung as Belegung, Gebaeude } from '@dorf/shared';
 import { api } from '../api';
@@ -81,6 +82,7 @@ export const FESTE: Fest[] = [
     ['todo.neu', 'Neues To-do', ['N'], neuesTodo],
     ['eingang', 'Eingang: To-do, Termin, Notiz oder Auftrag', ['E'], () => window.dispatchEvent(new Event('dorf:eingang'))],
     ['dunkel', 'Hell/Dunkel umschalten', undefined, () => schnellDunkelUmschalten()],
+    ['edge.fenster', 'Edge-Fenster öffnen (Edgar auf dem Xeneon Edge)', undefined, () => void edgeFensterMitHinweis()],
     ['zurueck', 'Zurück (Verlauf)', undefined, () => history.back()],
     ['vor', 'Vor (Verlauf)', undefined, () => history.forward()],
     ['nach-oben', 'Nach oben scrollen', undefined, () => window.scrollTo({ top: 0, behavior: 'smooth' })],

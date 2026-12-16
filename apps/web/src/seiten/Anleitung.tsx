@@ -133,6 +133,21 @@ export function Anleitung() {
       </ul>
 
       <h2>
+        <Em e="🖥️" /> Edgar auf dem Xeneon Edge
+      </h2>
+      <ul>
+        <li>
+          Am PC öffnet der <b>Leisten-Knopf</b> oben rechts ein zweites Fenster für den Edge. Das Programm legt es von selbst randlos auf den Edge; im Browser ziehst du es hinüber und drückst F11. Quer und hochkant richtet es sich nach der Fensterform.
+        </li>
+        <li>
+          Darin wohnt <b>Edgar</b>: ein Chat für alles. Er erledigt Kurzes selbst, <b>zeigt</b> Dinge groß auf der Bühne (Dateien, Timer, To-dos, Termine, Diagramme, Notizen) und gibt Größeres ans Rathaus weiter – wenn es fertig ist, meldet er sich.
+        </li>
+        <li>
+          Die Knöpfe über dem Eingabefeld zeigen Uhren, To-dos, Termine & Co. sofort, ohne ihn zu fragen. „↗ Im Hauptfenster“ öffnet das Gezeigte groß im Dorf. Was er sich merken soll, sag ihm einfach – sein Gedächtnis liegt in <code>Rathaus/edgar/gedaechtnis.md</code>.
+        </li>
+      </ul>
+
+      <h2>
         <Em e="🔌" /> Was fehlt noch?
       </h2>
       <p>

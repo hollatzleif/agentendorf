@@ -79,7 +79,11 @@ export type DorfWerkzeug =
   | HafenWerkzeug
   // E279: Schach (Stellung/Zug mit der Engine prüfen, Partien, Fehlerkatalog – nur lesen)
   | SchachWerkzeug
-  | 'bild_bearbeiten'; // E198
+  | 'bild_bearbeiten' // E198
+  // E296: Edgar im Edge-Fenster – Karten zeigen, Aufgaben ans Rathaus geben, eigenes Gedächtnis
+  | 'zeigen'
+  | 'rathaus_auftrag'
+  | 'edgar_merken';
 export const LESE_WERKZEUGE: DorfWerkzeug[] = ['vault_lesen', 'vault_liste', 'vault_suchen'];
 /**
  * Nur Aktionen mit werkzeuge: [post]: Mails aus dem Posteingang (dem Dorf bekannt) suchen und lesen, Entwürfe anlegen
@@ -115,6 +119,12 @@ export const BUERGERMEISTER_WERKZEUGE: DorfWerkzeug[] = [
   // E279: Schach – Leif fragt auch im Rathaus nach seinen Partien
   ...SCHACH_WERKZEUGE,
 ];
+/**
+ * E296: nur Edgar (rolle: assistent, Leifs Ansprechpartner im Edge-Fenster). zeigen legt eine Karte in seinen Chat (nur ein
+ * Verweis, die App zeichnet live), rathaus_auftrag gibt Größeres als Schreibtisch-Aufgabe an den Bürgermeister, edgar_merken
+ * pflegt sein eigenes Gedächtnis (Rathaus/edgar/gedaechtnis.md). Die WerkzeugKiste lehnt sie ohne Edgar-Kontext ab.
+ */
+export const EDGAR_WERKZEUGE: DorfWerkzeug[] = ['zeigen', 'rathaus_auftrag', 'edgar_merken'];
 /**
  * Nur Aktionen mit werkzeuge: [rechenraum]. Der Rechenraum hat weder Internet noch Vault. Heraus kommt nur, was
  * rechenraum_ablegen in den vom Code bestimmten Ordner legt.
@@ -244,9 +254,10 @@ export function werkzeugeAktuell(liste: string[], bekannt: (n: string) => boolea
  * jeder Lauf nach: der Bürgermeister bekommt seine aktuelle Liste (wie ein neuer Chat), und wer schon ein Werkzeug einer
  * Gruppe hat (Hafen, Schach – also die Fähigkeit), bekommt die ganze aktuelle Gruppe. Nie mehr als ein neuer Chat bekäme.
  */
-export function werkzeugeNachziehen(liste: string[], o: { buergermeister: boolean; rechenraum: boolean }): string[] {
+export function werkzeugeNachziehen(liste: string[], o: { buergermeister: boolean; rechenraum: boolean; assistent?: boolean }): string[] {
   const dazu: string[] = [];
   if (o.buergermeister) dazu.push(...BUERGERMEISTER_WERKZEUGE, ...(o.rechenraum ? RECHENRAUM_WERKZEUGE : []), 'web');
+  if (o.assistent) dazu.push(...EDGAR_WERKZEUGE, 'web'); // E296: Edgars Dauer-Chat bekommt neue Edgar-Werkzeuge
   for (const gruppe of [HAFEN_WERKZEUGE, SCHACH_WERKZEUGE] as readonly (readonly string[])[]) if (gruppe.some((n) => liste.includes(n))) dazu.push(...gruppe);
   return [...new Set([...liste, ...dazu])];
 }

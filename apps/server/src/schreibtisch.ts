@@ -27,6 +27,9 @@ interface Zeile {
  * Die Datenbank führt Status und Verknüpfungen, das Frontmatter der Notiz spiegelt den Status für Obsidian.
  */
 export class Schreibtisch {
+  /** E296: Zuhörer für Statuswechsel (Edgar erfährt so, dass eine Aufgabe, die er gegeben hat, fertig ist) */
+  readonly beiStatus: ((id: string, status: SchreibtischStatus) => void | Promise<void>)[] = [];
+
   constructor(
     private db: DB,
     private uhr: Uhr,
@@ -109,6 +112,7 @@ export class Schreibtisch {
       }
     }
     this.hub.senden({ typ: 'schreibtisch.geaendert' });
+    for (const fn of this.beiStatus) await Promise.resolve(fn(id, status)).catch((e) => console.error('Schreibtisch-Zuhörer fehlgeschlagen', e));
   }
 
   perPfad(pfad: string): SchreibtischAufgabe | undefined {

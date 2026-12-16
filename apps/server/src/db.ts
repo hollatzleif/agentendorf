@@ -465,6 +465,17 @@ const MIGRATIONEN: string[] = [
   CREATE INDEX IF NOT EXISTS schach_versuche_zeit ON schach_versuche (zeit);
   CREATE TABLE IF NOT EXISTS schach_cache (schluessel TEXT PRIMARY KEY, wert TEXT NOT NULL, zeit INTEGER NOT NULL);
   `,
+  // 33: E296 Edgar im Edge-Fenster – Karten in seinem Dauer-Chat (nur Verweise, die App zeichnet live) und Aufgaben, die er ans
+  // Rathaus gegeben hat (gemeldet = Rückmeldung an Edgar ist raus, genau einmal)
+  `
+  CREATE TABLE IF NOT EXISTS edge_karten (
+    id TEXT PRIMARY KEY, chat_id TEXT NOT NULL, lauf_id TEXT, art TEXT NOT NULL, titel TEXT NOT NULL, daten TEXT NOT NULL, von TEXT NOT NULL, erstellt INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS edge_karten_chat ON edge_karten (chat_id, erstellt);
+  CREATE TABLE IF NOT EXISTS edge_auftraege (
+    schreibtisch_id TEXT PRIMARY KEY, karte_id TEXT NOT NULL, chat_id TEXT NOT NULL, titel TEXT NOT NULL, erstellt INTEGER NOT NULL, gemeldet INTEGER
+  );
+  `,
 ];
 
 export function dbOeffnen(datei: string): DB {

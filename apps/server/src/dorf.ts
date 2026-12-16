@@ -27,6 +27,7 @@ import { ServerEngine } from './schach/engine.js';
 import { Hafen, kryptoBewertenBauen, kryptoInternRouten } from './krypto-dorf.js';
 import type { KryptoUebersicht } from '@dorf/shared';
 import { Schreibtisch } from './schreibtisch.js';
+import { EdgeDienst } from './edge.js';
 import { Buergermeister } from './agenten/buergermeister.js';
 import fs from 'node:fs';
 import { TelegramBot } from './telegram/bot.js';
@@ -72,6 +73,7 @@ import { Boerse, eodhdKlient, ezbKurs, type BoerseKlient, type Fremdwaehrung } f
 /** Dateien, die das Dorf zum Arbeiten braucht: fehlen sie (z. B. Vault aus einer älteren Etappe), werden sie aus der Vorlage ergänzt – nie überschrieben. */
 const PFLICHT_DATEIEN = [
   'Rathaus/aktionen/buergermeister.md',
+  'Rathaus/aktionen/edgar.md', // E296
   '00_Stadtordnung/telegram.md',
   '00_Stadtordnung/aufwachen.md',
   '00_Stadtordnung/rundgang.md',
@@ -314,6 +316,8 @@ export async function dorfStarten(
   const schreibtisch = new Schreibtisch(db, uhr, vault, hub);
   schreibtischRef.aktuell = schreibtisch;
   const buergermeister = new Buergermeister(db, uhr, vault, agenten, schreibtisch, hub);
+  // E296: Edgar im Edge-Fenster (Dauer-Chat, Karten, Aufgaben ans Rathaus)
+  const edge = new EdgeDienst({ db, uhr, vault, hub, agenten, schreibtisch, buergermeister });
   await schreibtisch.abgleichen();
   const uni = new Uni({
     db,
@@ -723,7 +727,7 @@ export async function dorfStarten(
   const dorfplan = new Dorfplan({ db, uhr, hub, vault, uni, wetter, todos, kirchturm });
   // E227: Hafen – Kryptowerk (eigener Container) + LLM-Bewertung für Prompt-Bots auf dem internen Port
   kryptoInternRouten(intern, konfig.kryptoGeheimnis, kryptoBewertenBauen({ db, uhr, ...(ki ? { ki } : {}), ...(konfig.turnierLlmTagUsd ? { turnierTagUsd: konfig.turnierLlmTagUsd } : {}) }));
-  const app = await appBauen({ konfig, ki, lernziele, db, uhr, vault, suche, hub, agenten, schreibtisch, buergermeister, telegram, uni, postbote, morgenzeitung, aufwachen, dorfplan, automatik, listen, bank, corps, boerse, saxo, kirchturm, googleKalender, wochenrueckblick, karten, gewohnheiten, wochenziele, notizen, noten, hafen, apps, schach });
+  const app = await appBauen({ konfig, ki, lernziele, db, uhr, vault, suche, hub, agenten, schreibtisch, buergermeister, telegram, uni, postbote, morgenzeitung, aufwachen, dorfplan, automatik, listen, bank, corps, boerse, saxo, kirchturm, googleKalender, wochenrueckblick, karten, gewohnheiten, wochenziele, notizen, noten, hafen, apps, schach, edge });
   // Abhaken in Obsidian kommt ohne Ereignis an → zusätzlich alle 10 Minuten abgleichen
   const uniTodoTakt = opt.beobachten !== false ? setInterval(() => uniTodosAnstossen(), 600_000) : undefined;
   uniTodoTakt?.unref();
@@ -749,5 +753,5 @@ export async function dorfStarten(
     await agenten.ruhe();
     db.close();
   });
-  return { app, hafen, lernziele, db, vault, suche, hub, angelegt, agenten, intern, register, schreibtisch, buergermeister, telegram, uni, postbote, ki, kalender, morgenzeitung, aufwachen, dorfplan, wetter, automatik, todos, listen, bank, corps, boerse, uniTodos, saxo, kirchturm, googleKalender, wochenrueckblick, karten, gewohnheiten, wochenziele, erinnerungen, notizen, noten, apps };
+  return { app, edge, hafen, lernziele, db, vault, suche, hub, angelegt, agenten, intern, register, schreibtisch, buergermeister, telegram, uni, postbote, ki, kalender, morgenzeitung, aufwachen, dorfplan, wetter, automatik, todos, listen, bank, corps, boerse, uniTodos, saxo, kirchturm, googleKalender, wochenrueckblick, karten, gewohnheiten, wochenziele, erinnerungen, notizen, noten, apps };
 }

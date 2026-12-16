@@ -33,3 +33,19 @@ export const schnellSchliessen = () => befehl('schnell_schliessen');
 export const glocke = (art: 'schlag' | 'gelaeut', mal = 1) => befehl('glocke', { art, mal: Math.max(1, Math.min(20, Math.round(mal))) });
 /** Glocke sofort verstummen lassen */
 export const glockeStopp = () => befehl('glocke_stopp');
+
+/**
+ * E296: Edge-Fenster (Corsair Xeneon Edge) öffnen – das Programm sucht den schmalen Bildschirm selbst.
+ * „alt“ = Programmversion ohne diesen Befehl, sonst Fehlertext oder null (geöffnet).
+ */
+export async function edgeFensterProgramm(): Promise<null | 'alt' | string> {
+  const f = aufruf();
+  if (!f) return 'alt';
+  try {
+    await f('edge_fenster');
+    return null;
+  } catch (e) {
+    const t = String(e instanceof Error ? e.message : e);
+    return /not found|not allowed|unknown|nicht erlaubt/i.test(t) ? 'alt' : t;
+  }
+}

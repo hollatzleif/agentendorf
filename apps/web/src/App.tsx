@@ -25,6 +25,7 @@ import { BibliothekarWirt } from './reader/BibliothekarWirt';
 import { Toast } from './komponenten/Toast';
 import { AblageKnopf } from './ablage/Ablage';
 import { EdgeKnopf } from './komponenten/EdgeKnopf';
+import { edgeKanalHoeren } from './edge/fenster';
 
 // Seiten erst laden, wenn man sie öffnet – der Start (Dorf) bleibt klein
 const GebaeudeSeite = lazy(() => import('./seiten/Gebaeude').then((m) => ({ default: m.GebaeudeSeite })));
@@ -50,6 +51,7 @@ const AtelierSeite = lazy(() => import('./atelier/Atelier').then((m) => ({ defau
 // E216: Schriftprobe – Leifs Hand für handschrift_schreiben
 const Schriftprobe = lazy(() => import('./seiten/Schriftprobe').then((m) => ({ default: m.Schriftprobe })));
 const ReaderSeite = lazy(() => import('./reader/Reader').then((m) => ({ default: m.ReaderSeite })));
+const EdgeSeite = lazy(() => import('./edge/EdgeSeite')); // E296
 const FokusVollbild = lazy(() => import('./seiten/FokusVollbild').then((m) => ({ default: m.FokusVollbild })));
 
 export function App() {
@@ -72,6 +74,14 @@ export function App() {
   if (!angemeldet) return <Anmelden />;
   // Schnelleingabe (Desktop-Programm, Tastenkürzel): ohne Kopfleiste
   if (location.pathname === '/schnell') return <Schnelleingabe />;
+  // E296: Edge-Fenster (Xeneon Edge) – nur Edgar, ohne Kopfleiste und Navigation
+  if (location.pathname === '/edge')
+    return (
+      <Suspense fallback={<div className="laden">Edgar wacht auf …</div>}>
+        <EdgeSeite />
+        <Toast />
+      </Suspense>
+    );
   return (
     <>
       <ProgrammMeldungen />
@@ -91,6 +101,8 @@ let startGeprueft = false;
 
 function Rahmen() {
   const { pfad } = useOrt();
+  // E296: „Im Hauptfenster öffnen“ aus dem Edge-Fenster
+  useEffect(() => edgeKanalHoeren((p) => navigieren(p)), []);
   useEffect(() => {
     if (startGeprueft) return;
     startGeprueft = true;

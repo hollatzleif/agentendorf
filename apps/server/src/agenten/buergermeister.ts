@@ -162,7 +162,7 @@ export class Buergermeister implements RollenHandler {
   private async aktionAnlegen(eingabe: unknown, k: LaufKontext): Promise<WerkzeugAufrufErgebnis> {
     const { ersetzen = false, ...entwurf } = z.object({ ersetzen: z.boolean().optional() }).passthrough().parse(eingabe);
     const s = await skillPruefen(this.vault, entwurf, { ersetzen });
-    if (s.existiert && (await aktionLaden(this.vault, s.id)).rolle === 'buergermeister') throw new DorfFehler(403, 'Die Aktion des Bürgermeisters ändert nur Leif.');
+    if (s.existiert && (await aktionLaden(this.vault, s.id)).rolle) throw new DorfFehler(403, 'Die Aktionen von Bürgermeister und Edgar ändert nur Leif.');
     const zeitplan = !!SkillEntwurf.parse(entwurf).zeitplan;
     // Review zu E185: Hat die alte Fassung einen Schutz oder Zeitplan (freigabe_vor_start, zeitplan, zeitplan_je, rolle), entscheidet Leif
     if (zeitplan || s.geschuetzt.length) {
@@ -192,7 +192,7 @@ export class Buergermeister implements RollenHandler {
 
   private async aktionenText() {
     const offen = new Set((await gebaeudeListe(this.vault)).filter((g) => g.status === 'offen' && !g.fehler).map((g) => g.id));
-    const liste = (await aktionenListe(this.vault)).filter((a) => offen.has(a.gebaeude) && !a.fehler && a.rolle !== 'buergermeister');
+    const liste = (await aktionenListe(this.vault)).filter((a) => offen.has(a.gebaeude) && !a.fehler && !a.rolle);
     const zeilen = liste.map((a) =>
       JSON.stringify({
         gebaeude: a.gebaeude,
@@ -218,7 +218,7 @@ export class Buergermeister implements RollenHandler {
     if (t.aktion) {
       const a = await aktionLaden(this.vault, `${t.gebaeude}/${t.aktion}`);
       if (a.fehler) throw new DorfFehler(400, a.fehler);
-      if (a.rolle === 'buergermeister') throw new DorfFehler(400, 'Der Bürgermeister kann sich nicht selbst als Helfer starten.');
+      if (a.rolle) throw new DorfFehler(400, a.rolle === 'assistent' ? 'Edgar ist kein Helfer – er wohnt im Edge-Fenster.' : 'Der Bürgermeister kann sich nicht selbst als Helfer starten.');
       // wirft bei fehlenden/ungültigen Eingaben – Auswahl-Quellen (z. B. uni.faecher = Ordner in Uni/faecher/) wie beim Start
       eingabenAnwenden(a, t.eingaben ?? {}, this.agenten.quellen);
       motor = a.motor;

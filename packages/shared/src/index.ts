@@ -344,7 +344,7 @@ export interface AktionInfo {
   werkzeuge: AktionsWerkzeug[];
   fremdinhalte: boolean;
   freigabeVorStart: boolean;
-  rolle?: 'buergermeister';
+  rolle?: 'buergermeister' | 'assistent';
   /** Läuft von selbst, z. B. „täglich 06:00“ */
   zeitplan?: string;
   /** Zeitplan läuft für jeden Wert dieser Eingabe (z. B. „fach“) einmal */
@@ -626,7 +626,8 @@ export type AgentenEreignis =
   | { typ: 'plaene.geaendert' }
   | { typ: 'uni.geaendert' }
   | { typ: 'post.geaendert' }
-  | { typ: 'morgenzeitung.geaendert' };
+  | { typ: 'morgenzeitung.geaendert' }
+  | { typ: 'edge.geaendert' };
 
 // ---- Etappe 2b: Bürgermeister, Schreibtisch, Pläne ---------------------------------------------
 
@@ -1245,3 +1246,4 @@ export interface WartetAuf {
   wochenreview?: string;
 }
 export * from './mathe.js';
+export * from './edge.js';
