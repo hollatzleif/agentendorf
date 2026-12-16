@@ -3564,3 +3564,7 @@ Leif hat den Plan für Etappe 2 freigegeben, und zwar mit meinen Vorschlägen: k
   - `apps/programm/test/haende-test.sh` (CI): echte Hände unter Xvfb + openbox. Ohne Erlaubnis nichts, Foto, Fensterliste, Klick ins xterm, Tippen + Enter kommen an, Sperrliste, Schwärzen, Not-Aus, Protokoll.
   - Programm-Selbsttest: Der Rahmen geht auf, die Dorf-Seite darf `edgar_freie_hand`, `edgar_erlauben`, `edgar_sperrliste` und `edgar_pc_bild` nicht.
   - e2e: Erlauben/Nein, Live-Bild, Not-Aus, freie Hand nur nach Rückfrage, Protokoll.
+- **Nachtrag Deploy (16.12.)**
+  - Der Runner hatte eine kaputte Docker-Hub-Anmeldung (401, dann 429), obwohl sich der Workflow nirgends anmeldet. Deshalb läuft vor dem Image-Bau `docker logout`.
+  - sherpa-onnx hat das Parakeet-Archiv am 14.12. neu gepackt, mit einem anderen `encoder.int8.onnx`. Die Prüfsumme schlug zu Recht an.
+  - Wir übernehmen die neue Fassung nicht ungeprüft. Der Rechenraum lädt dieselben Bytes wie seit E273 jetzt einzeln von Hugging Face, mit fester Revision `ed5d7456` (ändert sich nie). Jede Datei hat ihre Prüfsumme, auch README und Probe-WAV.

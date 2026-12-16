@@ -90,24 +90,27 @@ RUN apt-get update && apt-get install -y --no-install-recommends bzip2 && rm -rf
     && pip3 install --no-cache-dir --break-system-packages --no-deps --only-binary=:all: --require-hashes \
          --python-version 3.11 --platform manylinux2014_x86_64 --target /sherpa -r /tmp/sherpa.txt \
     && rm -rf /sherpa/bin /tmp/sherpa.txt && mkdir /parakeet
-RUN R=https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models; P=sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8; \
-    if curl -fsSL -o /tmp/p.tar.bz2 "$R/$P.tar.bz2" && curl -fsSL -o /parakeet/silero_vad.onnx "$R/silero_vad.onnx"; then \
-      echo "1495e91b59d7fc53ddca91f3431758ec99f8fa253fdb0e1e851be0f72b14b0f9  /tmp/p.tar.bz2" | sha256sum -c - \
-      && echo "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6  /parakeet/silero_vad.onnx" | sha256sum -c - \
-      && tar -xjf /tmp/p.tar.bz2 -C /tmp "$P/encoder.int8.onnx" "$P/decoder.int8.onnx" "$P/joiner.int8.onnx" "$P/tokens.txt" "$P/README.md" "$P/test_wavs/de.wav" \
-      && mv /tmp/$P/encoder.int8.onnx /tmp/$P/decoder.int8.onnx /tmp/$P/joiner.int8.onnx /tmp/$P/tokens.txt /parakeet/ \
-      && mv /tmp/$P/README.md /parakeet/LIZENZ-README.md \
-      && mv /tmp/$P/test_wavs/de.wav /parakeet/probe-de.wav \
-      && cd /parakeet && printf '%s\n' \
+# Parakeet einzeln von Hugging Face mit FESTER Revision (E298: das GitHub-Archiv wurde am 14.12. mit
+# neuem Encoder neu gepackt – eine Revision ändert sich nie). Gleiche Bytes und Prüfsummen wie seit E273.
+RUN R=https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models; \
+    H=https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/ed5d745623472f97cfc2e6c2916ee248798fc5a8; \
+    cd /parakeet; \
+    if curl -fsSL -o encoder.int8.onnx "$H/encoder.int8.onnx" && curl -fsSL -o decoder.int8.onnx "$H/decoder.int8.onnx" \
+       && curl -fsSL -o joiner.int8.onnx "$H/joiner.int8.onnx" && curl -fsSL -o tokens.txt "$H/tokens.txt" \
+       && curl -fsSL -o LIZENZ-README.md "$H/README.md" && curl -fsSL -o probe-de.wav "$H/test_wavs/de.wav" \
+       && curl -fsSL -o silero_vad.onnx "$R/silero_vad.onnx"; then \
+      printf '%s\n' \
         "1afbe69c1ffdabee94755f42e4daf1d93549131a3da11356bda84fcef0f2c479  encoder.int8.onnx" \
         "0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5  decoder.int8.onnx" \
         "cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98  joiner.int8.onnx" \
-        "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d  tokens.txt" | sha256sum -c - \
+        "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d  tokens.txt" \
+        "701a3375e3fe77308d280c673d34146162d2f1602b44f97d99086e3f537a1119  LIZENZ-README.md" \
+        "36d3c4845b9808a1656a2a2e92d884590e2db94389e6fe559643291ae0cd3710  probe-de.wav" \
+        "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6  silero_vad.onnx" | sha256sum -c - \
       && printf '%s\n' "Parakeet TDT 0.6B v3 – NVIDIA, https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3" \
         "Lizenz: CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/). Verändert: ONNX-Export und int8-Quantisierung durch das" \
-        "sherpa-onnx-Projekt (k2-fsa). Silero VAD – MIT, https://github.com/snakers4/silero-vad" > /parakeet/LIZENZ \
-      && rm -rf /tmp/p.tar.bz2 /tmp/$P; \
-    else echo "WARNUNG: Parakeet nicht geladen – Transkription läuft mit whisper"; rm -rf /parakeet/* /tmp/p.tar.bz2; fi
+        "sherpa-onnx-Projekt (k2-fsa). Silero VAD – MIT, https://github.com/snakers4/silero-vad" > /parakeet/LIZENZ; \
+    else echo "WARNUNG: Parakeet nicht geladen – Transkription läuft mit whisper"; rm -rf /parakeet/*; fi
 
 # E212 Handschrift (handschrift.py): Gewichte des Graves-Modells aus X-rayLaser/pytorch-handwriting-synthesis-toolkit
 # (MIT, © 2021 Evgenii Dolotov; trainiert auf IAM-OnDB) – fester Commit, Prüfsummen. Kein PyTorch: handschrift.py liest
