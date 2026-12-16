@@ -123,7 +123,7 @@ pub fn aufrufen(netz: Option<&dyn Netz>, ordner: &Ordner, name: &str, a: &Value)
         }
         _ => {}
     }
-    let n = netz.ok_or("Edgar ist nicht mit dem Dorf gekoppelt – Leif koppelt im Edgar-Fenster (⚙).")?;
+    let n = netz.ok_or("Edgar ist nicht mit dem Dorf gekoppelt – Leif koppelt im Edgar-Fenster (Einstellungen).")?;
     let roh = |v: Value| Ok(v.to_string());
     match name {
         "dorf_heute" => {

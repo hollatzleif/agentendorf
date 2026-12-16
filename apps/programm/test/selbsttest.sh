@@ -25,6 +25,8 @@ AUS=$(lauf)
 echo "$AUS" | grep SELBSTTEST || true
 echo "$AUS" | grep -q 'SELBSTTEST edgar_fenster normal' || { echo "FEHLER: Edgars Fenster ging nicht auf"; echo "$AUS" | tail -30; exit 1; }
 echo "$AUS" | grep -q 'SELBSTTEST edgar_stand' || { echo "FEHLER: Edgars Seite erreicht ihre Befehle nicht"; echo "$AUS" | tail -30; exit 1; }
+# E299: Die neue Seite (Modul, three.js daneben) läuft im echten Webview bis in ihre Warteschleife – auch ohne 3D-Grafik
+echo "$AUS" | grep -q 'SELBSTTEST edgar_neues wartet' || { echo "FEHLER: Edgars Seite wartet nicht auf Neues (Skript läuft im Webview nicht durch?)"; echo "$AUS" | tail -30; exit 1; }
 echo "$AUS" | grep -q 'SELBSTTEST zaehler 777' || { echo "FEHLER: die Dorf-Seite durfte einen verbotenen Befehl (mit Edgar)"; echo "$AUS" | tail -30; exit 1; }
 # E298: Leif hat Edgar freie Hand gegeben → roter Rahmen um den Bildschirm (Klicks gehen hindurch)
 JETZT=$(($(date +%s) * 1000))

@@ -210,13 +210,28 @@ jobs:
           # Kennung = Hash über Dockerfile, Runner, Dorfwerk (E199), Handschrift (E212) und Handformel (E213); gleiches Rezept → gleiches Image → nicht erneut schicken
           RV=$(cat apps/rechenraum/Dockerfile apps/rechenraum/runner.py apps/rechenraum/dorfwerk.py apps/rechenraum/handschrift.py apps/rechenraum/handformel.py apps/rechenraum/handbewegung.py apps/rechenraum/sprache.py apps/rechenraum/hershey/glyphen.json | sha256sum | cut -c1-16)
           echo "kennung=$RV" >> "$GITHUB_OUTPUT"
+          # Den Server fragen – bei Verbindungsfehlern (SSH endet mit 255) bis zu fünfmal. Am 16.12. kam einmal keine
+          # Antwort an; das galt als „nein“, die CI baute das 6-GB-Rechenraum-Image neu und wollte es schicken. Bleibt der
+          # Server stumm, bricht der Lauf jetzt hier ab (ausliefern ginge ohnehin nicht). Antwortet er mit einem anderen
+          # Fehler (älteres dorf-Skript kennt den Befehl nicht), gilt der Rückfall.
+          fragen() { # befehl rückfall
+            local antwort code n
+            for n in 1 2 3 4 5; do
+              code=0
+              antwort=$(ssh -o BatchMode=yes -o ConnectTimeout=20 "$DEPLOY_USER@$DEPLOY_HOST" "$1" 2>/dev/null) || code=$?
+              if [ "$code" = 0 ]; then echo "$antwort"; return 0; fi
+              if [ "$code" != 255 ]; then echo "$2"; return 0; fi
+              sleep $((n * 10))
+            done
+            echo "::error::Der Server antwortet nicht auf „$1“ (SSH) – Abbruch, statt Images auf Verdacht neu zu bauen." >&2
+            return 1
+          }
           HAT=nein
           if [ -n "$DEPLOY_HOST" ] && [ "${{ github.ref }}" = refs/heads/main ] && [ "${{ github.event_name }}" != pull_request ]; then
             install -m 700 -d ~/.ssh
             printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
             printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
-            # ältere dorf-Skripte kennen hat-image nicht → wie „nein“ behandeln
-            HAT=$(ssh -o BatchMode=yes "$DEPLOY_USER@$DEPLOY_HOST" "hat-image $RV" 2>/dev/null || echo nein)
+            HAT=$(fragen "hat-image $RV" nein)
           fi
           echo "Server hat agentendorf-rechenraum:$RV: $HAT"
           echo "hat=$HAT" >> "$GITHUB_OUTPUT"
@@ -225,7 +240,7 @@ jobs:
           echo "browser_kennung=$BV" >> "$GITHUB_OUTPUT"
           HATB=nein
           if [ -f ~/.ssh/id_ed25519 ]; then
-            HATB=$(ssh -o BatchMode=yes "$DEPLOY_USER@$DEPLOY_HOST" "hat-browser $BV" 2>/dev/null || echo nein)
+            HATB=$(fragen "hat-browser $BV" nein)
           fi
           [ "$HATB" = ja ] || HATB=nein
           echo "Server hat agentendorf-browser:$BV: $HATB"
@@ -239,7 +254,7 @@ jobs:
           # ohne Deploy-Schlüssel (Prüfläufe): bauen und rauchtesten wie bisher, damit das Rezept geprüft bleibt
           HATC=nein
           if [ -f ~/.ssh/id_ed25519 ]; then
-            HATC=$(ssh -o BatchMode=yes "$DEPLOY_USER@$DEPLOY_HOST" "hat-coding $CV" 2>/dev/null || echo aus)
+            HATC=$(fragen "hat-coding $CV" aus)
             case "$HATC" in ja|nein) ;; *) HATC=aus ;; esac
           fi
           echo "Server hat agentendorf-coding:$CV: $HATC"

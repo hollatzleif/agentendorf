@@ -9,7 +9,7 @@ use crate::edgar::{self, dorf::Dorf, konfig, Edgar};
 use crate::{adresse, edge, einstellungen};
 
 pub const EDGAR: &str = "edgar";
-/// Selbsttest: Edgars Seite hat edgar_stand erreicht
+/// Selbsttest: Edgars Seite läuft (sie wartet auf Neues, E299)
 #[cfg(debug_assertions)]
 pub static SELBSTTEST_GESEHEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -49,6 +49,8 @@ pub fn oeffnen(app: &AppHandle) -> Result<(), String> {
         .inner_size(1280.0, 360.0)
         .min_inner_size(320.0, 240.0)
         .decorations(bildschirm.is_none())
+        // dunkel, bis die Seite da ist – kein weißes Aufblitzen (E299)
+        .background_color(tauri::window::Color(0, 0, 0, 255))
         .visible(false)
         .on_navigation(move |ziel| {
             if lokal(ziel) {
@@ -83,7 +85,6 @@ pub fn edgar_stand(app: AppHandle, e: State<'_, Arc<Edgar>>) -> Value {
     #[cfg(debug_assertions)]
     if std::env::var("DORF_PROGRAMM_SELBSTTEST").is_ok() {
         println!("SELBSTTEST edgar_stand");
-        SELBSTTEST_GESEHEN.store(true, std::sync::atomic::Ordering::SeqCst);
     }
     let k = e.konto();
     let claude = edgar::kopf::claude_finden();
@@ -97,9 +98,19 @@ pub fn edgar_stand(app: AppHandle, e: State<'_, Arc<Edgar>>) -> Value {
     })
 }
 
+/// E299: wartet (höchstens `warten` ms), bis sich gegenüber `kennung` etwas geändert hat – auf einem eigenen Faden, damit
+/// weder die Oberfläche noch andere Befehle stehen
 #[tauri::command]
-pub fn edgar_neues(seit: u64, e: State<'_, Arc<Edgar>>) -> Value {
-    e.neues(seit)
+pub async fn edgar_neues(seit: u64, kennung: Option<String>, warten: Option<u64>, e: State<'_, Arc<Edgar>>) -> Result<Value, String> {
+    // Selbsttest: Die Seite läuft im echten Webview bis in ihre Warteschleife (Modul geladen, Kennung zurückgeschickt)
+    #[cfg(debug_assertions)]
+    if kennung.is_some() && warten.unwrap_or(0) > 0 && std::env::var("DORF_PROGRAMM_SELBSTTEST").is_ok() {
+        static GEMELDET: std::sync::Once = std::sync::Once::new();
+        GEMELDET.call_once(|| println!("SELBSTTEST edgar_neues wartet"));
+        SELBSTTEST_GESEHEN.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+    let e = e.inner().clone();
+    blockierend(move || Ok(e.neues(seit, kennung.as_deref(), warten.unwrap_or(0)))).await
 }
 
 #[tauri::command]

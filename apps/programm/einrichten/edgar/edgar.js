@@ -1,16 +1,28 @@
-// E297: Edgars Fenster (lokal im Programm, auf dem Xeneon Edge). Reines JavaScript ohne Build-Schritt.
+// E297/E299: Edgars Fenster (lokal im Programm, auf dem Xeneon Edge). Reines JavaScript ohne Build-Schritt.
 // Darf nur Edgars Befehle aufrufen (capabilities/edgar.json). Alles, was aus dem Dorf oder vom Modell kommt, wird
-// als Text in DOM-Knoten gesetzt – nie als HTML (kein innerHTML mit fremden Inhalten).
-'use strict';
+// als Text in DOM-Knoten gesetzt – nie als HTML (kein innerHTML). Symbole sind feste Zeichnungen aus index.html.
+// E299: Apple-Look, 3D-Figur (figur3d.js, nachgeladen), Warten auf Neues statt Abfragen im Takt, eigene Rückfragen.
 
 const aufruf = (befehl, args) => window.__TAURI_INTERNALS__.invoke(befehl, args);
 const $ = (id) => document.getElementById(id);
+const app = $('app');
 
 function el(tag, klasse, text) {
   const e = document.createElement(tag);
   if (klasse) e.className = klasse;
   if (text !== undefined && text !== null) e.textContent = String(text);
   return e;
+}
+
+const SVG = 'http://www.w3.org/2000/svg';
+function ikon(name, klasse) {
+  const s = document.createElementNS(SVG, 'svg');
+  s.setAttribute('class', 'ikon' + (klasse ? ' ' + klasse : ''));
+  s.setAttribute('aria-hidden', 'true');
+  const u = document.createElementNS(SVG, 'use');
+  u.setAttribute('href', '#i-' + name);
+  s.append(u);
+  return s;
 }
 
 // ---------------------------------------------------------------- Markdown (sichere Teilmenge, nur DOM-Knoten)
@@ -95,59 +107,113 @@ function markdown(text) {
   return wurzel;
 }
 
+// ---------------------------------------------------------------- Rückfrage (statt Browser-Dialog)
+
+let frageOffen = null;
+/** eigene Rückfrage; liefert true (Ja) oder false. Ohne `nein` nur ein Knopf (Meldung). */
+function frage(titel, text, { ja = 'OK', nein = 'Abbrechen', gefahr = false } = {}) {
+  frageOffen?.(false);
+  $('d-titel').textContent = titel;
+  $('d-text').textContent = text || '';
+  $('d-ja').textContent = ja;
+  $('d-ja').classList.toggle('gefahr', gefahr);
+  $('d-nein').textContent = nein || '';
+  $('d-nein').hidden = !nein;
+  $('dialog').hidden = false;
+  $('d-ja').focus();
+  return new Promise((fertig) => {
+    frageOffen = (antwort) => {
+      frageOffen = null;
+      $('dialog').hidden = true;
+      fertig(antwort);
+    };
+  });
+}
+const meldung = (titel, text) => frage(titel, text, { nein: null });
+$('d-ja').addEventListener('click', () => frageOffen?.(true));
+$('d-nein').addEventListener('click', () => frageOffen?.(false));
+$('dialog').addEventListener('pointerdown', (e) => { if (e.target === $('dialog')) frageOffen?.(false); });
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (frageOffen) frageOffen(false);
+  else if (!$('einrichtung').hidden) einrichtungZeigen(false);
+});
+
 // ---------------------------------------------------------------- Lage, Uhr
 
 function lageSetzen() {
   const quer = window.innerWidth / Math.max(1, window.innerHeight) >= 1.4;
-  $('app').className = quer ? 'lage-quer' : 'lage-hoch';
+  app.classList.toggle('lage-quer', quer);
+  app.classList.toggle('lage-hoch', !quer);
+  figur.d3?.lage(quer ? 'quer' : 'hoch');
 }
-window.addEventListener('resize', lageSetzen);
-lageSetzen();
 
 const zweistellig = (n) => String(n).padStart(2, '0');
+let uhrText = '';
 function uhrZeigen() {
   const d = new Date();
-  $('uhr').textContent = `${zweistellig(d.getHours())}:${zweistellig(d.getMinutes())}`;
-  $('lage-text').textContent = d.toLocaleDateString('de-AT', { weekday: 'short', day: 'numeric', month: 'short' });
+  const t = `${zweistellig(d.getHours())}:${zweistellig(d.getMinutes())}`;
+  if (t === uhrText) return;
+  uhrText = t;
+  $('uhr').textContent = t;
+  $('lage-text').textContent = d.toLocaleDateString('de-AT', { weekday: 'long', day: 'numeric', month: 'long' });
 }
-setInterval(uhrZeigen, 1000);
-uhrZeigen();
 
-// ---------------------------------------------------------------- Figur
+// ---------------------------------------------------------------- Figur (3D; flach nur ohne WebGL)
 
-const figur = $('figur');
-const figurStand = { zustand: 'bereit', bis: 0, x: 40, letzteTat: Date.now(), blasenText: '' };
+const figur = { d3: null, flach: $('figur') };
+const figurStand = { zustand: 'bereit', bis: 0, text: '', x: 50, letzteTat: Date.now(), blasenText: '', gezeigt: '' };
 const NACHT = () => { const h = new Date().getHours(); return h >= 22 || h < 7; };
+const raum = $('raum');
 
 function blase(text, art) {
   const b = $('blase');
+  const schluessel = (art || '') + '|' + (text || '');
+  if (b.dataset.s === schluessel) return;
+  b.dataset.s = schluessel;
   if (!text) { b.hidden = true; return; }
-  b.hidden = false;
-  b.className = 'blase' + (art ? ' ' + art : '');
+  b.hidden = true; // neu einblenden (Feder)
   b.textContent = '';
   if (text === '…') {
     const p = el('span', 'punkte');
-    p.append(el('span', '', '•'), el('span', '', '•'), el('span', '', '•'));
+    p.append(el('span'), el('span'), el('span'));
     b.append(p);
   } else b.textContent = text;
+  void b.offsetWidth;
+  b.hidden = false;
 }
 
-function gehenNach(x) {
-  x = Math.max(12, Math.min(80, x));
-  if (Math.abs(x - figurStand.x) < 1) return;
-  figur.classList.toggle('links-schauen', x < figurStand.x);
-  figur.classList.toggle('rechts-schauen', x >= figurStand.x);
-  figur.classList.add('geht');
-  figurStand.x = x;
-  figur.style.setProperty('--x', x + '%');
-  clearTimeout(gehenNach.t);
-  gehenNach.t = setTimeout(() => figur.classList.remove('geht'), 2600);
+/** Stelle über dem Kopf (kommt je Bild von der 3D-Figur) */
+let ortX = -1;
+let ortY = -1;
+function ortSetzen(o) {
+  const x = Math.round(Math.min(o.breite - 70, Math.max(70, o.x)));
+  const y = Math.round(Math.max(52, o.y));
+  if (x === ortX && y === ortY) return;
+  ortX = x;
+  ortY = y;
+  raum.style.setProperty('--bx', x + 'px');
+  raum.style.setProperty('--by', y + 'px');
 }
+
+function flachGehen(x) {
+  x = Math.max(16, Math.min(84, x));
+  if (Math.abs(x - figurStand.x) < 1) return;
+  figur.flach.classList.toggle('links-schauen', x < figurStand.x);
+  figur.flach.classList.add('geht');
+  figurStand.x = x;
+  figur.flach.style.setProperty('--x', x + '%');
+  raum.style.setProperty('--bx', x + '%');
+  clearTimeout(flachGehen.t);
+  flachGehen.t = setTimeout(() => figur.flach.classList.remove('geht'), 2600);
+}
+
+const KOPF_TEXT = { bereit: 'bereit', denkt: 'denkt nach …', arbeitet: 'arbeitet …', fehler: 'bereit', schlaeft: 'schläft' };
 
 /** sichtbarer Zustand: der vom Kopf (bereit/denkt/arbeitet) oder ein kurzer (freut/zeigt/fehler) */
 function figurZeigen(kopf) {
   const jetzt = Date.now();
-  if (kopf === 'arbeitet' && letzterStand.haende?.erlaubnis) figurStand.blasenText = 'Hände am PC';
+  const steuer = !!letzterStand.haende?.erlaubnis;
   if (kopf !== 'bereit') figurStand.letzteTat = jetzt;
   let z = kopf;
   if (kopf === 'bereit' && jetzt < figurStand.bis) z = figurStand.zustand;
@@ -155,163 +221,305 @@ function figurZeigen(kopf) {
     const ruhe = jetzt - figurStand.letzteTat;
     if (ruhe > (NACHT() ? 3 : 10) * 60_000) z = 'schlaeft';
   }
-  if (figur.dataset.z !== z) {
-    figur.dataset.z = z;
-    figur.className = figur.className.replace(/zustand-\S+/g, '').trim() + ' zustand-' + z;
-    $('app').dataset.zustand = z;
-    if (z === 'arbeitet') gehenNach(68);
-    if (z === 'zeigt') { figur.classList.remove('links-schauen'); figur.classList.add('rechts-schauen'); }
+  if (figurStand.gezeigt !== z) {
+    figurStand.gezeigt = z;
+    app.dataset.zustand = z;
+    figur.d3?.zustand(z);
+    figur.flach.className = 'figur zustand-' + z;
+    if (!figur.d3 && z === 'arbeitet') flachGehen(62);
+    $('zz').hidden = z !== 'schlaeft';
   }
+  app.dataset.kopf = kopf;
+  $('zustand-text').textContent = steuer ? 'hat die Hände am PC' : z === 'schlaeft' ? 'schläft' : kopf === 'arbeitet' && figurStand.blasenText ? figurStand.blasenText : KOPF_TEXT[kopf] || kopf;
   if (z === 'denkt') blase('…', 'denken');
-  else if (z === 'arbeitet') blase(figurStand.blasenText || 'Moment …');
+  else if (z === 'arbeitet') blase(steuer ? 'Hände am PC' : figurStand.blasenText || 'Moment …');
   else if (z === 'fehler') blase('Hm?');
   else if (z === 'freut') blase('Erledigt!');
-  else if (z === 'zeigt') blase('Schau mal →');
+  else if (z === 'zeigt') blase(figurStand.text || 'Schau mal');
+  else if (jetzt < figurStand.gruss) blase(NACHT() ? 'Noch wach?' : 'Hallo Leif!');
   else blase('');
 }
 
-function kurzerZustand(z, ms) {
+function kurzerZustand(z, ms, text) {
   figurStand.zustand = z;
+  figurStand.text = text || '';
   figurStand.bis = Date.now() + ms;
   figurStand.letzteTat = Date.now();
 }
 
-// umherlaufen, wenn nichts zu tun ist
-setInterval(() => {
-  if (figur.dataset.z !== 'bereit' || Math.random() < 0.35) return;
-  gehenNach(14 + Math.random() * 46);
-}, 5200);
-
-figur.addEventListener('click', () => {
+function gruessen() {
   figurStand.letzteTat = Date.now();
-  figur.classList.add('winkt');
-  setTimeout(() => figur.classList.remove('winkt'), 2100);
-  blase(NACHT() ? 'Noch wach?' : 'Hallo Leif!');
-  setTimeout(() => figurZeigen(letzterStand.zustand || 'bereit'), 2200);
-});
+  figurStand.gruss = Date.now() + 2200;
+  figur.d3?.winken();
+  if (!figur.d3) {
+    figur.flach.classList.add('winkt');
+    setTimeout(() => figur.flach.classList.remove('winkt'), 2100);
+  }
+  figurZeigen(letzterStand.zustand || 'bereit');
+  setTimeout(() => figurZeigen(letzterStand.zustand || 'bereit'), 2300);
+}
+figur.flach.addEventListener('click', gruessen);
 
-// ---------------------------------------------------------------- Werkzeuge in Worten
+// die flache Figur läuft umher, wenn nichts zu tun ist (die 3D-Figur macht das selbst)
+setInterval(() => {
+  if (figur.d3 || figurStand.gezeigt !== 'bereit' || Math.random() < 0.4) return;
+  flachGehen(20 + Math.random() * 60);
+}, 6000);
+
+async function figurLaden() {
+  try {
+    const m = await import('./figur3d.js');
+    figur.d3 = m.figurStarten($('figur3d'), {
+      ort: ortSetzen,
+      beiKlick: gruessen,
+      // erst mit dem ersten fertigen Bild einblenden – und Leif begrüßen
+      bereit: () => {
+        app.classList.add('mit3d');
+        if (figurStand.gezeigt === 'bereit' && $('einrichtung').hidden) setTimeout(gruessen, 400);
+      },
+    });
+    figur.d3.hell(document.documentElement.dataset.farbe === 'hell');
+    figur.d3.lage(app.classList.contains('lage-quer') ? 'quer' : 'hoch');
+    figur.d3.steuer(app.dataset.steuer === 'an');
+    if (figurStand.gezeigt) figur.d3.zustand(figurStand.gezeigt);
+    window.__edgarFigur = figur.d3; // Testhilfe
+  } catch (err) {
+    // kein WebGL (oder die Datei fehlt): die flache Figur übernimmt
+    figur.d3 = null;
+    figur.flach.hidden = false;
+    $('figur3d').hidden = true;
+    app.classList.add('ohne3d');
+    raum.style.setProperty('--bx', '50%');
+    raum.style.setProperty('--by', '26%');
+  }
+}
+
+// ---------------------------------------------------------------- Werkzeuge in Worten: [Symbol, Text]
 
 const WERKZEUG = {
-  dorf_heute: () => '📋 schaut in deinen Tag',
-  todos_lesen: () => '✅ liest die To-dos',
-  todo_anlegen: (e) => `➕ To-do: ${e.text || ''}`,
-  todo_erledigt: (e) => (e.erledigt === false ? '↩ öffnet ein To-do wieder' : '✔ hakt ein To-do ab'),
-  termine_lesen: () => '📅 schaut in den Kalender',
-  termin_anlegen: (e) => `📅 trägt ein: ${e.titel || ''} · ${e.datum || ''}${e.zeit ? ' ' + e.zeit : ''}`,
-  uhren_lesen: () => '⏱ schaut auf die Uhren',
-  uhr: (e) => `⏱ ${({ pomodoro: 'Pomodoro', timer: `Timer ${e.minuten || ''} min`, wecker: `Wecker ${e.zeit || ''}` })[e.aktion] || e.aktion}${e.titel ? ' – ' + e.titel : ''}`,
-  buergermeister_auftrag: () => '🏛 gibt dem Bürgermeister einen Auftrag',
-  buergermeister_stand: () => '🏛 fragt beim Bürgermeister nach',
-  notiz: () => '📝 notiert etwas',
-  fristen_lesen: () => '🎓 schaut auf die Fristen',
-  post_lesen: () => '✉ liest die Post',
-  freigaben_lesen: () => '🔐 schaut auf die Freigaben',
-  gewohnheiten_lesen: () => '🔁 schaut auf die Gewohnheiten',
-  merken: () => '🧠 merkt sich etwas',
-  pc_vorhaben: (e) => `🖐 fragt dich: ${e.was || ''}`,
-  pc_bildschirme: () => '🖥 schaut, welche Bildschirme da sind',
-  pc_fenster: () => '🪟 schaut, welche Fenster offen sind',
-  pc_programme: (e) => (e.suche ? `🎮 sucht „${e.suche}“` : '🎮 schaut, was installiert ist'),
+  dorf_heute: () => ['kalender', 'schaut in deinen Tag'],
+  todos_lesen: () => ['kreis-haken', 'liest die To-dos'],
+  todo_anlegen: (e) => ['plus', `To-do: ${e.text || ''}`],
+  todo_erledigt: (e) => (e.erledigt === false ? ['antwort', 'öffnet ein To-do wieder'] : ['haken', 'hakt ein To-do ab']),
+  termine_lesen: () => ['kalender', 'schaut in den Kalender'],
+  termin_anlegen: (e) => ['kalender', `trägt ein: ${e.titel || ''} · ${e.datum || ''}${e.zeit ? ' ' + e.zeit : ''}`],
+  uhren_lesen: () => ['timer', 'schaut auf die Uhren'],
+  uhr: (e) => ['timer', `${({ pomodoro: 'Pomodoro', timer: `Timer ${e.minuten || ''} min`, wecker: `Wecker ${e.zeit || ''}` })[e.aktion] || e.aktion}${e.titel ? ' – ' + e.titel : ''}`],
+  buergermeister_auftrag: () => ['saeulen', 'gibt dem Bürgermeister einen Auftrag'],
+  buergermeister_stand: () => ['saeulen', 'fragt beim Bürgermeister nach'],
+  notiz: () => ['stift', 'notiert etwas'],
+  fristen_lesen: () => ['hut', 'schaut auf die Fristen'],
+  post_lesen: () => ['brief', 'liest die Post'],
+  freigaben_lesen: () => ['schloss', 'schaut auf die Freigaben'],
+  gewohnheiten_lesen: () => ['wiederholen', 'schaut auf die Gewohnheiten'],
+  merken: () => ['funke', 'merkt sich etwas'],
+  pc_vorhaben: (e) => ['hand', `fragt dich: ${e.was || ''}`],
+  pc_bildschirme: () => ['bildschirm', 'schaut, welche Bildschirme da sind'],
+  pc_fenster: () => ['fenster', 'schaut, welche Fenster offen sind'],
+  pc_programme: (e) => ['lupe', e.suche ? `sucht „${e.suche}“` : 'schaut, was installiert ist'],
   pc_starten: (e) => {
     const id = String(e.id || '');
-    if (id.startsWith('steam:')) return '🚀 startet ein Steam-Spiel';
-    if (id.startsWith('epic:')) return `🚀 startet ${id.slice(5)} (Epic)`;
-    return `🚀 startet ${id.replace(/^[a-z]+\d*:/, '').replace(/^.*\//, '').replace(/\.(lnk|url|app|desktop)$/i, '')}`;
+    if (id.startsWith('steam:')) return ['start', 'startet ein Steam-Spiel'];
+    if (id.startsWith('epic:')) return ['start', `startet ${id.slice(5)} (Epic)`];
+    return ['start', `startet ${id.replace(/^[a-z]+\d*:/, '').replace(/^.*\//, '').replace(/\.(lnk|url|app|desktop)$/i, '')}`];
   },
-  pc_warten: (e) => `⏳ wartet ${e.sekunden || ''} s`,
-  pc_ansehen: () => '👀 schaut auf den Bildschirm',
-  pc_klicken: (e) => `👆 ${e.doppelt ? 'Doppelklick' : 'klickt'}${e.knopf && e.knopf !== 'links' ? ' (' + e.knopf + ')' : ''}`,
-  pc_tippen: (e) => `⌨ tippt: ${(e.text || '').slice(0, 50)}`,
-  pc_taste: (e) => `⌨ drückt ${e.tasten || ''}`,
-  pc_scrollen: (e) => `↕ scrollt ${e.richtung || ''}`,
-  WebSearch: (e) => `🔎 sucht: ${e.query || ''}`,
-  WebFetch: (e) => `🌐 liest ${(e.url || '').replace(/^https?:\/\//, '').slice(0, 60)}`,
+  pc_warten: (e) => ['sanduhr', `wartet ${e.sekunden || ''} s`],
+  pc_ansehen: () => ['auge', 'schaut auf den Bildschirm'],
+  pc_klicken: (e) => ['zeiger', `${e.doppelt ? 'Doppelklick' : 'klickt'}${e.knopf && e.knopf !== 'links' ? ' (' + e.knopf + ')' : ''}`],
+  pc_tippen: (e) => ['tastatur', `tippt: ${(e.text || '').slice(0, 50)}`],
+  pc_taste: (e) => ['tastatur', `drückt ${e.tasten || ''}`],
+  pc_scrollen: (e) => ['rollen', `scrollt ${e.richtung || ''}`],
+  WebSearch: (e) => ['lupe', `sucht: ${e.query || ''}`],
+  WebFetch: (e) => ['globus', `liest ${(e.url || '').replace(/^https?:\/\//, '').slice(0, 60)}`],
 };
-const werkzeugText = (name, e) => (WERKZEUG[name] ? WERKZEUG[name](e || {}) : `⚙ ${name}`);
+const werkzeugText = (name, e) => (WERKZEUG[name] ? WERKZEUG[name](e || {}) : ['zahnrad', name]);
+function tatZeile(symbol, text) {
+  const k = el('div', 'tat');
+  k.append(ikon(symbol), el('span', '', text));
+  return k;
+}
 
 // ---------------------------------------------------------------- Verlauf
 
 let seit = 0;
 let letzterStand = {};
+let kennung = null;
+let erstesMal = true;
+let arbeitSeitLeif = false;
 const verlauf = $('verlauf');
-let liveKnoten = null;
+const offen = []; // Leifs Nachrichten, die schon zu sehen, aber noch nicht bestätigt sind
+const live = { knoten: null, ziel: '', gezeigt: 0, rad: 0 };
+let tippt = null;
 
-function unten() {
-  return verlauf.scrollHeight - verlauf.scrollTop - verlauf.clientHeight < 60;
+const unten = () => verlauf.scrollHeight - verlauf.scrollTop - verlauf.clientHeight < 80;
+function nachUnten(weich) {
+  verlauf.scrollTo({ top: verlauf.scrollHeight, behavior: weich ? 'smooth' : 'auto' });
 }
 
 function leerZeigen() {
   if (verlauf.children.length) return;
   const l = el('div', 'leer-chat');
-  l.append(el('p', '', 'Hallo, ich bin Edgar. 👋'), el('p', '', 'Sag mir einfach, was ich tun soll – To-dos, Termine, Timer, oder ich geb dem Bürgermeister einen Auftrag fürs Dorf.'));
+  l.append(el('b', '', 'Hallo, ich bin Edgar.'), el('span', '', 'Sag mir einfach, was ich tun soll – To-dos, Termine, Timer, etwas am PC, oder ich geb dem Bürgermeister einen Auftrag fürs Dorf.'));
   verlauf.append(l);
 }
 
-function eintragZeigen(e) {
-  verlauf.querySelector('.leer-chat')?.remove();
+function eintragBauen(e) {
   let k;
   if (e.von === 'leif') k = el('div', 'nachricht leif', e.text);
   else if (e.von === 'edgar') { k = el('div', 'nachricht edgar'); k.append(markdown(e.text)); }
-  else if (e.von === 'werkzeug') k = el('div', 'tat', werkzeugText(e.text, e.karte));
+  else if (e.von === 'werkzeug') k = tatZeile(...werkzeugText(e.text, e.karte));
   else if (e.von === 'karte') {
-    k = el('div', 'tat', `🖼 zeigt: ${e.text || KARTEN_TITEL[e.karte?.art] || 'etwas'}`);
+    k = tatZeile('bild', `zeigt: ${e.text || KARTEN_TITEL[e.karte?.art] || 'etwas'}`);
     const b = el('button', '', 'nochmal');
     b.type = 'button';
-    b.addEventListener('click', () => aufruf('edgar_buehne', { karte: e.karte }).then(abfragen));
+    b.addEventListener('click', () => aufruf('edgar_buehne', { karte: e.karte }).then(() => abfragen()));
     k.append(b);
   } else if (e.von === 'fehler') k = el('div', 'nachricht fehler', e.text);
   else k = el('div', 'nachricht hinweis', e.text);
-  verlauf.append(k);
+  return k;
 }
 
-async function abfragen() {
-  let n;
-  try {
-    n = await aufruf('edgar_neues', { seit });
-  } catch (err) {
-    return;
-  }
-  const warUnten = unten();
-  if (n.neuBegonnen) { verlauf.textContent = ''; liveKnoten = null; }
-  for (const e of n.eintraege) {
-    if (liveKnoten && e.von === 'edgar') { liveKnoten.remove(); liveKnoten = null; }
-    eintragZeigen(e);
-    if (e.nr > seit && seit > 0) {
-      if (e.von === 'edgar') kurzerZustand('freut', 2200);
-      if (e.von === 'karte') kurzerZustand('zeigt', 3500);
-      if (e.von === 'fehler') kurzerZustand('fehler', 6000);
-      if (e.von === 'werkzeug') figurStand.blasenText = werkzeugText(e.text, e.karte).replace(/^\S+\s/, '');
+function eintragZeigen(e, neu) {
+  verlauf.querySelector('.leer-chat')?.remove();
+  // Leifs eigene Nachricht steht schon da → nur bestätigen
+  if (e.von === 'leif') {
+    const i = offen.findIndex((o) => o.text === e.text);
+    if (i >= 0) {
+      offen.splice(i, 1)[0].knoten.classList.remove('offen');
+      return;
     }
   }
-  seit = n.nr;
-  // entstehende Antwort
-  if (n.live) {
-    if (!liveKnoten) { liveKnoten = el('div', 'nachricht edgar live'); verlauf.append(liveKnoten); }
-    liveKnoten.textContent = '';
-    liveKnoten.append(markdown(n.live));
-  } else if (liveKnoten) { liveKnoten.remove(); liveKnoten = null; }
-  if (warUnten || n.eintraege.some((e) => e.von === 'leif')) verlauf.scrollTop = verlauf.scrollHeight;
-  leerZeigen();
+  // die fertige Antwort übernimmt die Blase der entstehenden (kein Springen)
+  if (e.von === 'edgar' && live.knoten) {
+    live.knoten.className = 'nachricht edgar';
+    live.knoten.replaceChildren(markdown(e.text));
+    liveLeeren(false);
+    return;
+  }
+  const k = eintragBauen(e);
+  if (neu) k.classList.add('neu');
+  if (tippt?.parentNode) verlauf.insertBefore(k, tippt);
+  else verlauf.append(k);
+}
+
+// entstehende Antwort: der Text fließt gleichmäßig nach, auch wenn er in Schüben ankommt
+function liveLeeren(entfernen) {
+  cancelAnimationFrame(live.rad);
+  if (entfernen) live.knoten?.remove();
+  live.knoten = null;
+  live.ziel = '';
+  live.gezeigt = 0;
+  live.rad = 0;
+}
+function liveSchritt() {
+  live.rad = 0;
+  if (!live.knoten) return;
+  const offenZeichen = live.ziel.length - live.gezeigt;
+  if (offenZeichen <= 0) return;
+  const warUnten = unten();
+  live.gezeigt += Math.max(1, Math.ceil(offenZeichen / 7));
+  const inhalt = markdown(live.ziel.slice(0, live.gezeigt));
+  (inhalt.lastElementChild || inhalt).append(el('span', 'cursor'));
+  live.knoten.replaceChildren(inhalt);
+  if (warUnten) nachUnten(false);
+  figur.d3?.spricht();
+  if (live.gezeigt < live.ziel.length) live.rad = requestAnimationFrame(liveSchritt);
+}
+function liveSetzen(text) {
+  if (!text) { if (live.knoten) liveLeeren(true); return; }
+  if (!live.knoten) {
+    live.knoten = el('div', 'nachricht edgar live neu');
+    verlauf.querySelector('.leer-chat')?.remove();
+    verlauf.append(live.knoten);
+  }
+  if (!text.startsWith(live.ziel.slice(0, live.gezeigt))) live.gezeigt = 0;
+  live.ziel = text;
+  if (!live.rad) live.rad = requestAnimationFrame(liveSchritt);
+}
+
+function tipptZeigen(an) {
+  if (!an) { tippt?.remove(); tippt = null; return; }
+  if (!tippt) {
+    tippt = el('div', 'nachricht edgar tippt neu');
+    const p = el('span', 'punkte');
+    p.append(el('span'), el('span'), el('span'));
+    tippt.append(p);
+  }
+  if (verlauf.lastElementChild !== tippt) verlauf.append(tippt);
+}
+
+let abfrageNr = 0;
+/** fragt nach Neuem; `warten` (ms): so lange darf das Programm warten, bis sich etwas ändert. Liefert, ob sich etwas getan hat. */
+async function abfragen(warten = 0) {
+  let n;
+  try {
+    n = await aufruf('edgar_neues', { seit, kennung: warten ? kennung : null, warten });
+  } catch (err) {
+    return false;
+  }
+  const merkmal = n.kennung ?? JSON.stringify([n.nr, n.zustand, (n.live || '').length, n.wartend, n.buehneNr, n.haende]);
+  const geaendert = merkmal !== abfragen.merkmal;
+  abfragen.merkmal = merkmal;
+  if (n.kennung !== undefined) kennung = n.kennung;
+  abfrageNr++;
+  const warUnten = unten();
+  if (n.neuBegonnen) { verlauf.textContent = ''; liveLeeren(false); tippt = null; offen.length = 0; seit = 0; }
+  let neues = 0;
+  for (const e of n.eintraege) {
+    if (e.nr <= seit) continue; // zwei Abfragen können dasselbe bringen
+    const neu = !erstesMal;
+    eintragZeigen(e, neu);
+    neues++;
+    if (neu) {
+      if (e.von === 'leif') arbeitSeitLeif = false;
+      if (e.von === 'werkzeug' || e.von === 'karte') arbeitSeitLeif = true;
+      if (e.von === 'edgar') {
+        if (arbeitSeitLeif) kurzerZustand('freut', 1700);
+        else figur.d3?.stupsen();
+      }
+      if (e.von === 'karte') kurzerZustand('zeigt', 3500);
+      if (e.von === 'fehler') kurzerZustand('fehler', 6000);
+      if (e.von === 'werkzeug') figurStand.blasenText = werkzeugText(e.text, e.karte)[1];
+    }
+  }
+  if (n.nr >= seit || n.neuBegonnen) seit = n.nr;
+  liveSetzen(n.live || '');
   const arbeitet = n.zustand !== 'bereit' || n.wartend > 0;
+  tipptZeigen(arbeitet && !n.live);
+  if (erstesMal) nachUnten(false);
+  else if (neues && (warUnten || n.eintraege.some((e) => e.von === 'leif'))) nachUnten(true);
+  else if (warUnten && tippt) nachUnten(false);
+  leerZeigen();
   $('stopp').hidden = !arbeitet;
   $('wartet').hidden = !n.wartend;
   $('wartet').textContent = n.wartend ? `Noch ${n.wartend} Nachricht${n.wartend > 1 ? 'en' : ''} in der Schlange` : '';
   handZeigen(n.haende || {});
   const steuer = !!n.haende?.erlaubnis;
-  $('app').dataset.steuer = steuer ? 'an' : 'aus';
+  if ((app.dataset.steuer === 'an') !== steuer) {
+    app.dataset.steuer = steuer ? 'an' : 'aus';
+    figur.d3?.steuer(steuer);
+  }
   // Bühne: Karte · Live-Bild, solange Edgar am Steuer ist · Protokoll (bleibt, bis Leif ✕ tippt)
   const bildNeu = n.haende?.letztes?.bild && n.haende.letztes.bild !== pcBildName;
   if (steuer && buehnenModus !== 'protokoll' && (buehnenModus !== 'pc' || bildNeu)) pcBildZeigen(n.haende.letztes, 'pc');
   else if (!steuer && buehnenModus === 'pc') { buehnenModus = 'karte'; pcBildName = ''; buehneZeigen(n.buehne); }
-  else if (buehnenModus === 'karte' && n.buehneNr !== letzterStand.buehneNr) buehneZeigen(n.buehne);
+  else if (buehnenModus === 'karte' && (erstesMal || n.buehneNr !== letzterStand.buehneNr)) buehneZeigen(n.buehne);
   letzterStand = n;
+  erstesMal = false;
   figurZeigen(n.zustand);
+  return geaendert || neues > 0;
 }
 
-(function schleife() {
-  abfragen().finally(() => setTimeout(schleife, letzterStand.zustand && letzterStand.zustand !== 'bereit' ? 300 : 1200));
-})();
+// Schleife: das Programm antwortet, sobald sich etwas ändert (E299). Antwortet es sofort (älteres Programm,
+// Nachbau im Test), macht die Seite selbst eine kurze Pause.
+async function schleife() {
+  const beschaeftigt = letzterStand.zustand && letzterStand.zustand !== 'bereit';
+  const warten = beschaeftigt ? 400 : 1500;
+  const start = performance.now();
+  const geaendert = await abfragen(warten);
+  const gewartet = performance.now() - start >= warten * 0.6;
+  setTimeout(schleife, geaendert ? 16 : gewartet ? 0 : beschaeftigt ? 250 : 1000);
+}
 
 // ---------------------------------------------------------------- Eingabe
 
@@ -319,29 +527,53 @@ const textfeld = $('text');
 function hoeheAnpassen() {
   textfeld.style.height = 'auto';
   textfeld.style.height = Math.min(textfeld.scrollHeight, 160) + 'px';
+  $('senden').disabled = !textfeld.value.trim();
 }
-textfeld.addEventListener('input', hoeheAnpassen);
+function blickAufsFeld() {
+  if (!figur.d3) return;
+  if (document.activeElement === textfeld && textfeld.value) {
+    const r = textfeld.getBoundingClientRect();
+    figur.d3.interesse(r.left + r.width / 2, r.top + r.height / 2);
+  } else figur.d3.interesse(null);
+}
+textfeld.addEventListener('input', () => { hoeheAnpassen(); figurStand.letzteTat = Date.now(); blickAufsFeld(); });
+textfeld.addEventListener('blur', blickAufsFeld);
 textfeld.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); senden(); }
 });
 $('eingabe').addEventListener('submit', (e) => { e.preventDefault(); senden(); });
-$('stopp').addEventListener('click', () => aufruf('edgar_stopp').then(abfragen));
+$('stopp').addEventListener('click', () => aufruf('edgar_stopp').then(() => abfragen()));
 $('schnell').addEventListener('click', (e) => {
   const t = e.target.closest('button')?.dataset.text;
   if (t) senden(t);
 });
+// die schwebende Eingabe verdeckt nichts: der Verlauf bekommt unten so viel Platz, wie sie hoch ist
+new ResizeObserver(() => $('chat').style.setProperty('--unten', $('unten').offsetHeight + 'px')).observe($('unten'));
 
 async function senden(vorgabe) {
   const text = (vorgabe ?? textfeld.value).trim();
   if (!text) return;
   const zeit = new Date().toLocaleString('de-AT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  // sofort zeigen – bestätigt wird, wenn das Programm die Nachricht hat
+  verlauf.querySelector('.leer-chat')?.remove();
+  const knoten = el('div', 'nachricht leif offen neu', text);
+  const eintrag = { text, knoten };
+  offen.push(eintrag);
+  if (tippt?.parentNode) verlauf.insertBefore(knoten, tippt);
+  else verlauf.append(knoten);
+  nachUnten(true);
+  if (vorgabe === undefined) { textfeld.value = ''; hoeheAnpassen(); blickAufsFeld(); }
+  figurStand.letzteTat = Date.now();
   try {
     await aufruf('edgar_senden', { text, zeit });
-    if (vorgabe === undefined) { textfeld.value = ''; hoeheAnpassen(); }
-    figurStand.letzteTat = Date.now();
     abfragen();
   } catch (err) {
-    eintragZeigen({ von: 'fehler', text: String(err) });
+    const i = offen.indexOf(eintrag);
+    if (i >= 0) offen.splice(i, 1);
+    knoten.remove();
+    if (vorgabe === undefined && !textfeld.value) { textfeld.value = text; hoeheAnpassen(); }
+    eintragZeigen({ von: 'fehler', text: String(err) }, true);
+    nachUnten(true);
   }
 }
 
@@ -352,51 +584,88 @@ const KARTEN_TITEL = {
   freigaben: 'Freigaben', gewohnheiten: 'Gewohnheiten', buergermeister: 'Bürgermeister', tafel: 'Tafel',
 };
 let buehneTakt = null;
+let buehneLauf = 0;
 
-function buehneZeigen(karte) {
+function buehneFrisch() {
+  const inhalt = $('buehne-inhalt');
+  inhalt.classList.remove('frisch');
+  void inhalt.offsetWidth;
+  inhalt.classList.add('frisch');
+  clearTimeout(buehneFrisch.t);
+  buehneFrisch.t = setTimeout(() => inhalt.classList.remove('frisch'), 700);
+  return inhalt;
+}
+function buehneAnhalten() {
   clearInterval(buehneTakt);
   buehneTakt = null;
-  const inhalt = $('buehne-inhalt');
+  buehneLauf++;
+}
+
+function buehneZeigen(karte) {
+  buehneAnhalten();
+  const lauf = buehneLauf;
+  const inhalt = buehneFrisch();
   inhalt.textContent = '';
   $('buehne-leeren').hidden = !karte;
   if (!karte) {
     $('buehne-titel').textContent = 'Bühne';
-    const leer = el('div', 'buehne-leer');
+    const leerK = el('div', 'buehne-leer');
     const innen = el('div');
     const gross = el('div', 'gross');
-    const tag = el('div');
-    const naechster = el('div', 'leise');
-    innen.append(gross, tag, naechster);
-    leer.append(innen);
-    inhalt.append(leer);
+    const tag = el('div', 'tag');
+    innen.append(gross, tag);
+    if (statusText.termin) {
+      const m = el('div', 'marke');
+      m.append(ikon('kalender'), el('span', '', statusText.termin));
+      innen.append(m);
+    }
+    leerK.append(innen);
+    inhalt.append(leerK);
+    let alt = '';
     const zeichnen = () => {
       const d = new Date();
-      gross.textContent = `${zweistellig(d.getHours())}:${zweistellig(d.getMinutes())}`;
+      const t = `${zweistellig(d.getHours())}:${zweistellig(d.getMinutes())}`;
+      if (t === alt) return;
+      alt = t;
+      gross.textContent = t;
       tag.textContent = d.toLocaleDateString('de-AT', { weekday: 'long', day: 'numeric', month: 'long' });
     };
     zeichnen();
-    naechster.textContent = statusText.termin || '';
     buehneTakt = setInterval(zeichnen, 1000);
     return;
   }
   $('buehne-titel').textContent = karte.titel || KARTEN_TITEL[karte.art] || 'Bühne';
   if (karte.art === 'tafel') { inhalt.append(markdown(karte.text)); return; }
+  let roh = null;
+  let knoten = null;
   const laden = async () => {
     try {
       const d = await aufruf('edgar_dorf', { art: karte.art === 'todos' && /heute/i.test(karte.titel || '') ? 'todos_heute' : karte.art, chatId: karte.chatId || null });
-      inhalt.textContent = '';
-      inhalt.append(KARTE[karte.art](d, laden));
+      if (lauf !== buehneLauf) return;
+      const neu = JSON.stringify(d);
+      if (neu === roh) return; // nichts geändert → nichts anfassen (kein Flackern, Rollstand bleibt)
+      roh = neu;
+      const oben = inhalt.scrollTop;
+      knoten = (KARTE[karte.art] || (() => leer('Das kann ich hier nicht zeigen.')))(d, laden);
+      inhalt.replaceChildren(knoten);
+      inhalt.scrollTop = oben;
     } catch (err) {
-      inhalt.textContent = '';
-      inhalt.append(el('p', 'karten-fehler', String(err)));
+      if (lauf !== buehneLauf) return;
+      roh = null;
+      inhalt.replaceChildren(el('p', 'karten-fehler', String(err)));
     }
   };
   laden();
-  buehneTakt = setInterval(laden, karte.art === 'uhren' ? 1000 : 20_000);
+  let n = 0;
+  buehneTakt = setInterval(() => {
+    n++;
+    knoten?.tick?.();
+    if (n % (karte.art === 'uhren' ? 12 : 80) === 0) laden();
+  }, 250);
 }
 $('buehne-leeren').addEventListener('click', () => {
   if (buehnenModus !== 'karte') { buehnenModus = 'karte'; pcBildName = ''; buehneZeigen(letzterStand.buehne); return; }
-  aufruf('edgar_buehne', { karte: null }).then(abfragen);
+  aufruf('edgar_buehne', { karte: null }).then(() => abfragen());
 });
 
 // ---------------------------------------------------------------- E298: Hände am PC
@@ -407,75 +676,93 @@ function handZeigen(h) {
   const box = $('hand');
   const schluessel = JSON.stringify([h.antrag?.nonce, h.erlaubnis?.bis, h.erlaubnis && Math.ceil((h.erlaubnis.bis - Date.now()) / 60_000)]);
   if (schluessel === handSchluessel) return;
+  const vorher = handSchluessel;
   handSchluessel = schluessel;
-  box.textContent = '';
-  box.className = 'hand';
+  const zeichen = el('span', 'zeichen');
+  zeichen.append(ikon('hand'));
+  const was = el('span', 'was');
+  const knoepfe = el('span', 'knoepfe');
   if (h.antrag) {
-    box.append(el('span', 'was', `🖐 Edgar möchte an deinen PC: „${h.antrag.was}“ (${h.antrag.minuten} min)`));
-    const ja = knopf('Erlauben', 'haupt', () => entscheiden(h.antrag.nonce, true));
-    const nein = knopf('Nein', 'nein', () => entscheiden(h.antrag.nonce, false));
-    box.append(ja, nein);
-    box.hidden = false;
-    kurzerZustand('zeigt', 4000);
+    was.append(el('b', '', 'Edgar möchte an deinen PC'), el('span', '', `„${h.antrag.was}“ · ${h.antrag.minuten} min`));
+    knoepfe.append(knopf('Nein', 'nein', () => entscheiden(h.antrag.nonce, false)), knopf('Erlauben', 'haupt', () => entscheiden(h.antrag.nonce, true)));
+    box.className = 'hand';
+    kurzerZustand('zeigt', 4000, 'Darf ich?');
   } else if (h.erlaubnis) {
-    box.classList.add('aktiv');
     const rest = Math.max(0, Math.ceil((h.erlaubnis.bis - Date.now()) / 60_000));
-    box.append(el('span', 'was', `🖐 Edgar hat die Hände am PC bis ${uhrzeitAus(h.erlaubnis.bis)} (noch ${rest} min) · ${h.erlaubnis.frei ? 'freie Hand' : h.erlaubnis.was}`));
-    box.append(knopf('■ Not-Aus', 'notaus', () => aufruf('edgar_notaus').then(abfragen)));
-    box.hidden = false;
-  } else box.hidden = true;
+    was.append(el('b', '', `Hände am PC bis ${uhrzeitAus(h.erlaubnis.bis)}`), el('span', '', `noch ${rest} min · ${h.erlaubnis.frei ? 'freie Hand' : h.erlaubnis.was}`));
+    const aus = knopf('Not-Aus', 'notaus', () => aufruf('edgar_notaus').then(() => abfragen()));
+    aus.prepend(ikon('stopp'));
+    knoepfe.append(aus);
+    // nur der Text hat sich geändert (Minute um) → nicht neu einblenden
+    box.className = 'hand aktiv';
+    if (vorher && JSON.parse(vorher)[1] === h.erlaubnis.bis) box.style.animation = 'none';
+    else box.style.animation = '';
+  } else {
+    box.hidden = true;
+    box.textContent = '';
+    return;
+  }
+  box.replaceChildren(zeichen, was, knoepfe);
+  box.hidden = false;
 }
 async function entscheiden(nonce, ja) {
   try {
     await aufruf('edgar_erlauben', { nonce, ja });
   } catch (err) {
-    eintragZeigen({ von: 'fehler', text: String(err) });
+    eintragZeigen({ von: 'fehler', text: String(err) }, true);
   }
   handSchluessel = '';
-  abfragen();
+  await abfragen();
 }
 
 let buehnenModus = 'karte';
 let pcBildName = '';
 async function pcBildZeigen(letztes, modus) {
-  clearInterval(buehneTakt);
-  buehneTakt = null;
+  const wechsel = buehnenModus !== modus || !pcBildName;
+  buehneAnhalten();
   buehnenModus = modus;
-  $('buehne-titel').textContent = modus === 'pc' ? '🖐 Am Steuer' : 'Protokoll';
+  $('buehne-titel').textContent = modus === 'pc' ? 'Am Steuer' : 'Protokoll';
   $('buehne-leeren').hidden = false;
-  const inhalt = $('buehne-inhalt');
+  const inhalt = wechsel ? buehneFrisch() : $('buehne-inhalt');
   if (!letztes?.bild) {
-    inhalt.textContent = '';
-    inhalt.append(leer('Edgar hat die Hände am PC – das erste Bild kommt gleich.'));
+    inhalt.replaceChildren(leer('Edgar hat die Hände am PC – das erste Bild kommt gleich.'));
     return;
   }
   pcBildName = letztes.bild;
   try {
     const url = await aufruf('edgar_pc_bild', { name: letztes.bild });
     if (pcBildName !== letztes.bild) return;
+    const unter = `${uhrzeitAus(letztes.zeit)} · ${letztes.text || TAT_TEXT[letztes.tat]?.[1] || letztes.tat}`;
+    // gleiches Gerüst → nur das Bild tauschen (kein Flackern beim Zusehen)
+    const da = inhalt.querySelector('.pc-bild');
+    if (da && !wechsel) {
+      da.querySelector('img').src = url;
+      da.querySelector('.leise').textContent = unter;
+      return;
+    }
     const w = el('div', 'pc-bild');
     const img = document.createElement('img');
     img.src = url;
     img.alt = 'Edgars letzter Blick auf den Bildschirm';
-    w.append(img, el('div', 'leise', `${uhrzeitAus(letztes.zeit)} · ${letztes.text || letztes.tat}`));
-    inhalt.textContent = '';
-    inhalt.append(w);
+    w.append(img, el('div', 'leise', unter));
+    inhalt.replaceChildren(w);
   } catch (err) {
-    inhalt.textContent = '';
-    inhalt.append(el('p', 'karten-fehler', String(err)));
+    inhalt.replaceChildren(el('p', 'karten-fehler', String(err)));
   }
 }
 
-const TAT_TEXT = { vorhaben: '🖐 Vorhaben', ansehen: '👀 angesehen', klicken: '👆', tippen: '⌨', taste: '⌨', scrollen: '↕ scrollt', starten: '🚀 gestartet', notaus: '■ Not-Aus' };
+const TAT_TEXT = {
+  vorhaben: ['hand', 'Vorhaben'], ansehen: ['auge', 'angesehen'], klicken: ['zeiger', ''], tippen: ['tastatur', ''], taste: ['tastatur', ''],
+  scrollen: ['rollen', 'scrollt'], starten: ['start', 'gestartet'], notaus: ['stopp', 'Not-Aus'],
+};
 async function protokollZeigen() {
   einrichtungZeigen(false);
-  clearInterval(buehneTakt);
-  buehneTakt = null;
+  buehneAnhalten();
   buehnenModus = 'protokoll';
   pcBildName = '';
   $('buehne-titel').textContent = 'Protokoll (7 Tage)';
   $('buehne-leeren').hidden = false;
-  const inhalt = $('buehne-inhalt');
+  const inhalt = buehneFrisch();
   inhalt.textContent = '';
   const p = await aufruf('edgar_protokoll');
   if (!p.length) { inhalt.append(leer('Edgar hat am PC noch nichts getan.')); return; }
@@ -483,7 +770,10 @@ async function protokollZeigen() {
   for (const e of p) {
     const z = el('div', 'eintrag');
     const d = new Date(e.zeit);
-    z.append(el('span', 'leise', `${d.toLocaleDateString('de-AT', { day: 'numeric', month: 'numeric' })} ${uhrzeitAus(e.zeit)}`), el('span', '', `${TAT_TEXT[e.tat] || e.tat} ${e.text || ''}`));
+    const [symbol, wort] = TAT_TEXT[e.tat] || ['zahnrad', e.tat];
+    const was = el('span', 'was');
+    was.append(ikon(symbol), el('span', '', [wort, e.text].filter(Boolean).join(' ')));
+    z.append(el('span', 'wann', `${d.toLocaleDateString('de-AT', { day: 'numeric', month: 'numeric' })} ${uhrzeitAus(e.zeit)}`), was);
     if (e.bild) z.append(knopf('Bild', '', () => pcBildZeigen(e, 'protokoll')));
     w.append(z);
   }
@@ -498,12 +788,29 @@ function knopf(text, klasse, bei) {
   b.type = 'button';
   b.addEventListener('click', async () => {
     b.disabled = true;
-    try { await bei(); } catch (err) { alert(String(err)); } finally { b.disabled = false; }
+    try { await bei(); } catch (err) { meldung('Das hat nicht geklappt', String(err)); } finally { b.disabled = false; }
   });
+  return b;
+}
+function symbolKnopf(symbol, name, klasse, bei) {
+  const b = knopf('', klasse, bei);
+  b.append(ikon(symbol));
+  b.title = name;
+  b.setAttribute('aria-label', name);
+  return b;
+}
+function hakenKnopf(an, bei) {
+  const b = symbolKnopf('haken', an ? 'Wieder öffnen' : 'Erledigt', 'haken' + (an ? ' an' : ''), bei);
+  b.setAttribute('aria-pressed', String(!!an));
   return b;
 }
 function leer(text) {
   return el('p', 'leise', text);
+}
+function neben(...teile) {
+  const n = el('div', 'neben');
+  n.append(...teile.filter(Boolean));
+  return n;
 }
 const restText = (ms) => {
   const s = Math.max(0, Math.round(ms / 1000));
@@ -516,25 +823,31 @@ const KARTE = {
     const l = liste(true);
     for (const t of d.todos || []) {
       const li = el('li', t.erledigt ? 'erledigt' : '');
-      li.append(knopf(t.erledigt ? '✓' : '', 'haken' + (t.erledigt ? ' an' : ''), async () => {
+      li.append(hakenKnopf(t.erledigt, async () => {
         await aufruf('edgar_aktion', { art: 'todo_erledigt', daten: { id: t.id, erledigt: !t.erledigt } });
         neu();
       }));
       const h = el('div', 'haupttext');
-      h.append(el('div', '', (t.wichtig ? '⭐ ' : '') + t.titel));
-      if (t.faellig || t.schritte?.length) h.append(el('div', 'neben', [t.faellig, t.schritte?.length ? `${t.schritte.filter((s) => s.erledigt).length}/${t.schritte.length} Schritte` : ''].filter(Boolean).join(' · ')));
+      const titel = el('div');
+      if (t.wichtig) { const s = el('span', 'stern'); s.append(ikon('stern')); titel.append(s); }
+      titel.append(t.titel);
+      h.append(titel);
+      const zusatz = [t.faellig, t.schritte?.length ? `${t.schritte.filter((s) => s.erledigt).length}/${t.schritte.length} Schritte` : ''].filter(Boolean).join(' · ');
+      if (zusatz) h.append(el('div', 'neben', zusatz));
       li.append(h);
       l.append(li);
     }
-    return l.children.length ? l : leer('Keine offenen To-dos. 🎉');
+    return l.children.length ? l : leer('Keine offenen To-dos.');
   },
   heute(d, neu) {
     const l = liste(true);
     for (const z of d.zeilen || []) {
       const li = el('li', z.erledigt ? 'erledigt' : '');
-      li.append(el('span', 'zeit', z.zeit || ({ todo: '☐', frist: '⏳', gewohnheit: '🔁', termin: '📅' })[z.art] || ''));
+      const zeit = el('span', 'zeit', z.zeit || '');
+      if (!z.zeit) zeit.append(ikon(({ todo: 'kreis-haken', frist: 'sanduhr', gewohnheit: 'wiederholen', termin: 'kalender' })[z.art] || 'kalender'));
+      li.append(zeit);
       li.append(el('div', 'haupttext', z.text));
-      if (z.art === 'todo' && z.id) li.append(knopf(z.erledigt ? '↩' : '✓', '', async () => { await aufruf('edgar_aktion', { art: 'todo_erledigt', daten: { id: z.id, erledigt: !z.erledigt } }); neu(); }));
+      if (z.art === 'todo' && z.id) li.append(symbolKnopf(z.erledigt ? 'antwort' : 'haken', z.erledigt ? 'Wieder öffnen' : 'Erledigt', 'klein-rund', async () => { await aufruf('edgar_aktion', { art: 'todo_erledigt', daten: { id: z.id, erledigt: !z.erledigt } }); neu(); }));
       l.append(li);
     }
     return l.children.length ? l : leer('Heute steht nichts an.');
@@ -545,10 +858,7 @@ const KARTE = {
     for (const t of d.termine || []) {
       if (t.datum !== tag) {
         tag = t.datum;
-        const kopf = el('li', 'neben', new Date(t.datum + 'T12:00').toLocaleDateString('de-AT', { weekday: 'long', day: 'numeric', month: 'long' }));
-        kopf.style.background = 'transparent';
-        kopf.style.border = 'none';
-        l.append(kopf);
+        l.append(el('li', 'kopf', new Date(t.datum + 'T12:00').toLocaleDateString('de-AT', { weekday: 'long', day: 'numeric', month: 'long' })));
       }
       const li = el('li');
       li.append(el('span', 'zeit', t.zeit || 'ganztags'));
@@ -563,29 +873,42 @@ const KARTE = {
   uhren(d, neu) {
     const w = el('div', 'uhren');
     const versatz = (d.jetztMs || Date.now()) - Date.now();
+    const ticks = [];
     for (const k of d.klingelt || []) {
       const u = el('div', 'uhr-karte klingelt');
-      u.append(el('div', 'rest', '🔔'), el('div', '', k.titel));
-      const kn = el('div', 'knoepfe');
+      const rest = el('div', 'rest');
+      rest.append(ikon('glocke'));
+      u.append(rest, el('div', 'titel', k.titel));
+      const kn = el('div', 'knoepfe-zeile');
+      kn.style.justifyContent = 'center';
       kn.append(knopf('Leise', '', async () => { await aufruf('edgar_aktion', { art: 'uhr', daten: { aktion: 'leise', id: k.id } }); neu(); }));
       u.append(kn);
       w.append(u);
     }
     for (const u of d.laufend || []) {
       const k = el('div', 'uhr-karte');
-      const rest = u.pausiert ? u.restMs : u.art === 'stoppuhr' ? Date.now() + versatz - (u.startMs || Date.now()) : (u.endeMs || 0) - (Date.now() + versatz);
-      k.append(el('div', 'neben', ({ pomodoro: '🍅 Pomodoro', timer: '⏱ Timer', wecker: '⏰ Wecker', stoppuhr: '⏱ Stoppuhr' })[u.art] + (u.phase && u.art === 'pomodoro' ? ' · ' + ({ fokus: 'Fokus', kurz: 'Pause', lang: 'lange Pause' })[u.phase] : '')));
-      k.append(el('div', 'rest', u.art === 'wecker' && u.endeMs ? new Date(u.endeMs).toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' }) : restText(rest)));
-      k.append(el('div', '', u.titel || ''));
+      const art = el('div', 'art');
+      art.append(ikon(u.art === 'wecker' ? 'glocke' : 'timer'), el('span', '', ({ pomodoro: 'Pomodoro', timer: 'Timer', wecker: 'Wecker', stoppuhr: 'Stoppuhr' })[u.art] + (u.phase && u.art === 'pomodoro' ? ' · ' + ({ fokus: 'Fokus', kurz: 'Pause', lang: 'lange Pause' })[u.phase] : '')));
+      const rest = el('div', 'rest');
+      const zeigen = () => {
+        const ms = u.pausiert ? u.restMs : u.art === 'stoppuhr' ? Date.now() + versatz - (u.startMs || Date.now()) : (u.endeMs || 0) - (Date.now() + versatz);
+        const t = u.art === 'wecker' && u.endeMs ? new Date(u.endeMs).toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' }) : restText(ms);
+        if (rest.textContent !== t) rest.textContent = t;
+      };
+      zeigen();
+      ticks.push(zeigen);
+      k.append(art, rest, el('div', 'titel', u.titel || ''));
       const kn = el('div', 'knoepfe');
       const tun = (aktion) => async () => { await aufruf('edgar_aktion', { art: 'uhr', daten: { aktion, id: u.id } }); neu(); };
-      if (u.art !== 'wecker') kn.append(u.pausiert ? knopf('▶', '', tun('weiter')) : knopf('⏸', '', tun('pause')));
-      if (u.art === 'pomodoro') kn.append(knopf('⏭', '', tun('naechste')));
-      kn.append(knopf('■', '', tun('stopp')));
+      if (u.art !== 'wecker') kn.append(u.pausiert ? symbolKnopf('start', 'Weiter', '', tun('weiter')) : symbolKnopf('pause', 'Pause', '', tun('pause')));
+      if (u.art === 'pomodoro') kn.append(symbolKnopf('naechste', 'Nächste Phase', '', tun('naechste')));
+      kn.append(symbolKnopf('stopp', 'Stopp', 'gefahr', tun('stopp')));
       k.append(kn);
       w.append(k);
     }
-    return w.children.length ? w : leer('Gerade läuft keine Uhr. Sag z. B. „Timer 10 Minuten Tee“.');
+    if (!w.children.length) return leer('Gerade läuft keine Uhr. Sag z. B. „Timer 10 Minuten Tee“.');
+    w.tick = () => ticks.forEach((t) => t());
+    return w;
   },
   fristen(d) {
     const l = liste(true);
@@ -604,7 +927,7 @@ const KARTE = {
     for (const m of d.mails || []) {
       const li = el('li');
       const h = el('div', 'haupttext');
-      h.append(el('div', '', (m.antwortNoetig ? '↩ ' : '') + m.betreff), el('div', 'neben', m.von), el('div', '', m.zusammenfassung || ''));
+      h.append(el('div', '', m.betreff), neben(m.antwortNoetig ? ikon('antwort') : null, el('span', '', m.von)), el('div', '', m.zusammenfassung || ''));
       li.append(h);
       l.append(li);
     }
@@ -619,8 +942,8 @@ const KARTE = {
       const kn = el('div', 'knoepfe-zeile');
       // Freigaben entscheidet nur Leif – hier per Klick, nie Edgar
       kn.append(
-        knopf('Ja', 'ja', async () => { if (confirm(`„${f.titel}“ freigeben?`)) { await aufruf('edgar_aktion', { art: 'freigabe', daten: { id: f.id, entscheidung: 'ja' } }); neu(); } }),
         knopf('Nein', 'nein', async () => { await aufruf('edgar_aktion', { art: 'freigabe', daten: { id: f.id, entscheidung: 'nein' } }); neu(); }),
+        knopf('Ja', 'ja', async () => { if (await frage('Freigeben?', `„${f.titel}“`, { ja: 'Freigeben' })) { await aufruf('edgar_aktion', { art: 'freigabe', daten: { id: f.id, entscheidung: 'ja' } }); neu(); } }),
       );
       h.append(kn);
       li.append(h);
@@ -632,29 +955,33 @@ const KARTE = {
     const l = liste(true);
     for (const g of d.gewohnheiten || []) {
       const li = el('li', g.erledigt ? 'erledigt' : '');
-      li.append(knopf(g.erledigt ? '✓' : '', 'haken' + (g.erledigt ? ' an' : ''), async () => { await aufruf('edgar_aktion', { art: 'gewohnheit', daten: { name: g.name, erledigt: !g.erledigt } }); neu(); }));
+      li.append(hakenKnopf(g.erledigt, async () => { await aufruf('edgar_aktion', { art: 'gewohnheit', daten: { name: g.name, erledigt: !g.erledigt } }); neu(); }));
       const h = el('div', 'haupttext');
-      h.append(el('div', '', g.name), el('div', 'neben', g.serie ? `🔥 ${g.serie} Tage` : ''));
+      h.append(el('div', '', g.name));
+      if (g.serie) h.append(neben(ikon('flamme'), el('span', '', `${g.serie} Tage`)));
       li.append(h);
       l.append(li);
     }
     return l.children.length ? l : leer('Keine Gewohnheiten.');
   },
   buergermeister(d) {
+    const STAND = { laeuft: 'arbeitet', fertig: 'fertig', fehler: 'Fehler', wartet: 'wartet auf dich' };
     if (d.chats) {
       const l = liste(false);
       for (const c of d.chats) {
         const li = el('li');
         li.append(el('span', 'zeit', c.zeit || ''));
         const h = el('div', 'haupttext');
-        h.append(el('div', '', c.titel), el('div', 'neben', ({ laeuft: '⚙ arbeitet', fertig: '✓ fertig', fehler: '⚠ Fehler', wartet: '⏳ wartet auf dich' })[c.status] || c.status));
+        h.append(el('div', '', c.titel), el('div', 'neben', STAND[c.status] || c.status));
         li.append(h);
         l.append(li);
       }
       return l.children.length ? l : leer('Noch keine Aufträge.');
     }
     const w = el('div', 'bm');
-    w.append(el('div', 'neben', ({ laeuft: '⚙ Der Bürgermeister arbeitet …', fertig: '✓ Fertig', fehler: '⚠ Fehler', wartet: '⏳ Wartet auf dich' })[d.status] || d.status));
+    const st = el('div', 'stand');
+    st.append(ikon('saeulen'), el('span', '', ({ laeuft: 'Der Bürgermeister arbeitet …', fertig: 'Fertig', fehler: 'Fehler', wartet: 'Wartet auf dich' })[d.status] || d.status));
+    w.append(st);
     for (const m of d.nachrichten || []) {
       const n = el('div', 'nachricht ' + (m.von === 'du' ? 'leif' : 'edgar'));
       if (m.von === 'du') n.textContent = m.text;
@@ -668,22 +995,38 @@ const KARTE = {
 // ---------------------------------------------------------------- Status (aus dem Dorf)
 
 const statusText = { termin: '' };
+function marke(symbol, text) {
+  const m = el('span', 'marke' + (symbol ? '' : ' nur-text'));
+  if (symbol) m.append(ikon(symbol));
+  m.append(el('span', '', text));
+  return m;
+}
+let statusRoh = '';
 async function statusLaden() {
   const s = $('status');
-  if (!stand.gekoppelt) { s.textContent = 'Nicht mit dem Dorf gekoppelt – ⚙'; return; }
-  try {
-    const d = await aufruf('edgar_dorf', { art: 'start', chatId: null });
-    statusText.termin = d.termin ? `Als Nächstes: ${d.termin.zeit} ${d.termin.titel}` : '';
-    const teile = [];
-    if (d.todosHeute) teile.push(`${d.todosHeute} To-do${d.todosHeute > 1 ? 's' : ''} heute`);
-    if (d.termin) teile.push(`📅 ${d.termin.zeit} ${d.termin.titel}`);
-    if (d.fokus) teile.push(`⏱ ${restText(d.fokus.restSek * 1000)}`);
-    if (d.freigaben) teile.push(`🔐 ${d.freigaben} Freigabe${d.freigaben > 1 ? 'n' : ''}`);
-    if (d.buergermeister?.laeuft) teile.push('🏛 Bürgermeister arbeitet');
-    s.textContent = teile.join(' · ') || 'Alles ruhig im Dorf.';
-  } catch (err) {
-    s.textContent = String(err);
+  let marken;
+  if (!stand.gekoppelt) marken = [[null, 'Nicht mit dem Dorf gekoppelt']];
+  else {
+    try {
+      const d = await aufruf('edgar_dorf', { art: 'start', chatId: null });
+      const vorher = statusText.termin;
+      statusText.termin = d.termin ? `Als Nächstes: ${d.termin.zeit} ${d.termin.titel}` : '';
+      marken = [];
+      if (d.todosHeute) marken.push(['kreis-haken', `${d.todosHeute} To-do${d.todosHeute > 1 ? 's' : ''} heute`]);
+      if (d.termin) marken.push(['kalender', `${d.termin.zeit} ${d.termin.titel}`]);
+      if (d.fokus) marken.push(['timer', restText(d.fokus.restSek * 1000)]);
+      if (d.freigaben) marken.push(['schloss', `${d.freigaben} Freigabe${d.freigaben > 1 ? 'n' : ''}`]);
+      if (d.buergermeister?.laeuft) marken.push(['saeulen', 'Bürgermeister arbeitet']);
+      if (!marken.length) marken.push([null, 'Alles ruhig im Dorf']);
+      if (vorher !== statusText.termin && buehnenModus === 'karte' && !letzterStand.buehne) buehneZeigen(null);
+    } catch (err) {
+      marken = [['warnung', String(err)]];
+    }
   }
+  const roh = JSON.stringify(marken);
+  if (roh === statusRoh) return;
+  statusRoh = roh;
+  s.replaceChildren(...marken.map(([symbol, text]) => marke(symbol, text)));
 }
 
 // ---------------------------------------------------------------- Einrichtung
@@ -691,11 +1034,11 @@ async function statusLaden() {
 let stand = {};
 async function standLaden() {
   stand = await aufruf('edgar_stand');
-  $('claude-haken').textContent = stand.claude ? '✓' : '○';
+  $('claude-haken').dataset.an = stand.claude ? 'ja' : 'nein';
   $('claude-text').textContent = stand.claude ? `Gefunden: ${stand.claude}. Angemeldet bist du, wenn \`claude\` im Terminal ohne Anmeldung startet.` : 'Die claude-Kommandozeile ist auf diesem PC nicht zu finden.';
   $('claude-anleitung').hidden = !!stand.claude;
   $('claude-befehl').textContent = stand.betriebssystem === 'windows' ? 'irm https://claude.ai/install.ps1 | iex\nclaude' : 'curl -fsSL https://claude.ai/install.sh | bash\nclaude';
-  $('dorf-haken').textContent = stand.gekoppelt ? '✓' : '○';
+  $('dorf-haken').dataset.an = stand.gekoppelt ? 'ja' : 'nein';
   if (stand.dorf && !$('k-adresse').value) $('k-adresse').value = stand.dorf.replace(/\/$/, '');
   $('entkoppeln').hidden = !stand.gekoppelt;
   $('k-los').textContent = stand.gekoppelt ? 'Neu koppeln' : 'Koppeln';
@@ -707,7 +1050,7 @@ async function standLaden() {
 function einrichtungZeigen(an) {
   $('einrichtung').hidden = !an;
   $('e-fehler').textContent = '';
-  if (an) { standLaden(); sperrlisteLaden(); }
+  if (an) { standLaden(); sperrlisteLaden(); aussehenZeigen(); }
 }
 async function sperrlisteLaden(text) {
   try {
@@ -719,11 +1062,46 @@ async function sperrlisteLaden(text) {
     $('e-fehler').textContent = String(err);
   }
 }
+
+// Darstellung (hell/dunkel) und Größe – je Gerät (start.js setzt sie vor dem ersten Bild)
+const merken = (name, wert) => { try { localStorage.setItem(name, wert); } catch (e) { /* ohne Speicher gilt es bis zum Schließen */ } };
+const gemerkt = (name, vorgabe) => { try { return localStorage.getItem(name) || vorgabe; } catch (e) { return vorgabe; } };
+const hellSystem = window.matchMedia('(prefers-color-scheme: light)');
+function farbeAnwenden() {
+  const wahl = gemerkt('edgar.farbe', 'auto');
+  const hell = wahl === 'hell' || (wahl === 'auto' && hellSystem.matches);
+  if (hell) document.documentElement.dataset.farbe = 'hell';
+  else delete document.documentElement.dataset.farbe;
+  figur.d3?.hell(hell);
+}
+hellSystem.addEventListener('change', farbeAnwenden);
+function aussehenZeigen() {
+  const farbe = gemerkt('edgar.farbe', 'auto');
+  const groesse = gemerkt('edgar.groesse', '100');
+  $('e-farbe').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.wert === farbe)));
+  $('e-groesse').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.wert === groesse)));
+}
+$('e-farbe').addEventListener('click', (e) => {
+  const w = e.target.closest('button')?.dataset.wert;
+  if (!w) return;
+  merken('edgar.farbe', w);
+  farbeAnwenden();
+  aussehenZeigen();
+});
+$('e-groesse').addEventListener('click', (e) => {
+  const w = e.target.closest('button')?.dataset.wert;
+  if (!w) return;
+  merken('edgar.groesse', w);
+  document.documentElement.style.fontSize = (15 * Number(w)) / 100 + 'px';
+  aussehenZeigen();
+});
+
 $('sperr-speichern').addEventListener('click', () => sperrlisteLaden($('sperr-eigene').value));
 $('protokoll-zeigen').addEventListener('click', protokollZeigen);
 document.querySelectorAll('button.frei').forEach((b) => b.addEventListener('click', async () => {
   const m = Number(b.dataset.min);
-  if (!confirm(`Edgar ${m} Minuten freie Hand am PC geben? Er darf dann ohne Nachfragen ansehen, klicken und tippen (Sperrliste gilt weiter).`)) return;
+  const ja = await frage(`${m} Minuten freie Hand?`, 'Edgar darf dann ohne Nachfragen ansehen, klicken und tippen. Die Sperrliste und der Not-Aus gelten weiter.', { ja: 'Erlauben' });
+  if (!ja) return;
   try {
     await aufruf('edgar_freie_hand', { minuten: m });
     einrichtungZeigen(false);
@@ -732,8 +1110,9 @@ document.querySelectorAll('button.frei').forEach((b) => b.addEventListener('clic
     $('e-fehler').textContent = String(err);
   }
 }));
-$('knopf-einstellungen').addEventListener('click', () => einrichtungZeigen(true));
+$('knopf-einstellungen').addEventListener('click', () => einrichtungZeigen($('einrichtung').hidden));
 $('e-schliessen').addEventListener('click', () => einrichtungZeigen(false));
+$('einrichtung').addEventListener('pointerdown', (e) => { if (e.target === $('einrichtung')) einrichtungZeigen(false); });
 $('knopf-dorf').addEventListener('click', () => aufruf('edgar_dorf_zeigen'));
 $('claude-pruefen').addEventListener('click', standLaden);
 $('koppeln').addEventListener('submit', async (e) => {
@@ -751,17 +1130,33 @@ $('koppeln').addEventListener('submit', async (e) => {
   }
 });
 $('entkoppeln').addEventListener('click', async () => {
-  if (!confirm('Edgar vom Dorf trennen?')) return;
+  if (!(await frage('Edgar vom Dorf trennen?', 'Er kann dann nichts mehr im Dorf tun, bis du ihn neu koppelst.', { ja: 'Trennen', gefahr: true }))) return;
   await aufruf('edgar_entkoppeln');
   standLaden();
 });
 $('neu-anfangen').addEventListener('click', async () => {
-  if (!confirm('Gespräch neu anfangen? Der Verlauf ist dann weg.')) return;
+  if (!(await frage('Gespräch neu anfangen?', 'Der Verlauf ist dann weg. Was Edgar sich gemerkt hat, bleibt.', { ja: 'Neu anfangen', gefahr: true }))) return;
   await aufruf('edgar_neu');
   seit = 0;
+  verlauf.textContent = '';
+  liveLeeren(false);
+  tippt = null;
+  offen.length = 0;
   abfragen();
 });
 
+// ---------------------------------------------------------------- Start
+
+window.addEventListener('resize', lageSetzen);
+lageSetzen();
+setInterval(uhrZeigen, 1000);
+uhrZeigen();
+hoeheAnpassen();
+schleife();
 standLaden().then((s) => { if (!s.gekoppelt || !s.claude) einrichtungZeigen(true); }).catch(() => {});
 setInterval(statusLaden, 60_000);
+// der Zustand hängt auch an der Uhr (kurze Zustände laufen ab, nach langer Ruhe schläft er)
+setInterval(() => figurZeigen(letzterStand.zustand || 'bereit'), 500);
 textfeld.focus();
+// die 3D-Figur kommt nach dem ersten Bild – Chat und Bühne sind sofort da
+requestAnimationFrame(() => setTimeout(figurLaden, 0));

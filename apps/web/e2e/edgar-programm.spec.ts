@@ -1,21 +1,37 @@
 import { expect, test, type Page } from '@playwright/test';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
+import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 
 /**
- * E297: Edgars lokales Fenster im Programm (apps/programm/einrichten/edgar/). Die Seite läuft hier ohne Tauri –
+ * E297/E299: Edgars lokales Fenster im Programm (apps/programm/einrichten/edgar/). Die Seite läuft hier ohne Tauri –
  * `__TAURI_INTERNALS__.invoke` ist nachgebaut und spielt Edgar (Kopf + Dorf) nach. Geprüft: Einrichtung, Anordnung
  * quer/hochkant, Chat mit Taten, Karte auf der Bühne, Leifs Klicks gehen als edgar_aktion raus, fremder Text wird
- * nie als HTML gesetzt. Mit E2E_BILDER=<ordner> legt der Test Fotos ab.
+ * nie als HTML gesetzt; E299: 3D-Figur (und der flache Rückfall ohne WebGL), sofortige Anzeige, fließende Antwort,
+ * Warten auf Neues, eigene Rückfragen. Mit E2E_BILDER=<ordner> legt der Test Fotos ab.
+ *
+ * Im Programm kommt die Seite von tauri://localhost. Module laden nicht von file:// – darum liefert der Test den
+ * Ordner unter einer erfundenen Adresse aus.
  */
-const SEITE = pathToFileURL(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../programm/einrichten/edgar/index.html')).href;
+const HIER = path.dirname(fileURLToPath(import.meta.url));
+const ORDNER = path.resolve(HIER, '../../programm/einrichten/edgar');
+const SEITE = 'http://edgar.lokal/index.html';
+const TYP: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.txt': 'text/plain' };
 
-async function oeffnen(page: Page, stand: { gekoppelt: boolean; claude: string | null }) {
+type Stand = { gekoppelt: boolean; claude: string | null; alt?: boolean; langsamSenden?: number };
+
+async function oeffnen(page: Page, stand: Stand) {
+  await page.route('http://edgar.lokal/**', (route) => {
+    const datei = path.join(ORDNER, new URL(route.request().url()).pathname);
+    if (!datei.startsWith(ORDNER) || !existsSync(datei)) return route.fulfill({ status: 404, body: '' });
+    return route.fulfill({ contentType: TYP[path.extname(datei)] ?? 'application/octet-stream', body: readFileSync(datei) });
+  });
   await page.addInitScript((st) => {
     const w = window as unknown as Record<string, unknown>;
     const aufrufe: { befehl: string; args: unknown }[] = [];
     let nr = 0;
     let zustand = 'bereit';
+    let live = '';
     let buehne: unknown = null;
     let buehneNr = 0;
     const eintraege: Record<string, unknown>[] = [];
@@ -27,6 +43,11 @@ async function oeffnen(page: Page, stand: { gekoppelt: boolean; claude: string |
     const haende: Record<string, unknown> = { antrag: null, erlaubnis: null, letztes: null };
     w.__haende = haende;
     w.__aufrufe = aufrufe;
+    // Testhilfe: Edgar „schreibt“ gerade (entstehende Antwort) bzw. ist fertig
+    w.__live = (text: string) => { live = text; zustand = text ? 'denkt' : zustand; };
+    w.__antwort = (text: string) => { live = ''; neu('edgar', text); zustand = 'bereit'; };
+    const kennung = () => JSON.stringify([nr, zustand, live, buehneNr, haende]);
+    const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
     w.__TAURI_INTERNALS__ = {
       invoke: async (befehl: string, args: Record<string, unknown> = {}) => {
         aufrufe.push({ befehl, args });
@@ -35,9 +56,26 @@ async function oeffnen(page: Page, stand: { gekoppelt: boolean; claude: string |
             return { ...st, dorf: 'https://dorf.example/', edge: false, version: '0.1.0', betriebssystem: 'windows' };
           case 'edgar_neues': {
             const seit = Number(args.seit);
-            return { eintraege: eintraege.filter((e) => (e.nr as number) > seit), neuBegonnen: false, nr, zustand, live: '', wartend: 0, buehne, buehneNr, haende };
+            // wie das Programm (E299): mit Kennung warten, bis sich etwas ändert; `alt` = Programm vor E299 (antwortet sofort)
+            if (!st.alt && args.kennung && args.warten) {
+              const ende = Date.now() + Math.min(Number(args.warten), 2000);
+              let gewartet = false;
+              w.__offen = ((w.__offen as number) ?? 0) + 1;
+              while (Date.now() < ende && kennung() === args.kennung && seit === nr) {
+                gewartet = true;
+                await pause(15);
+              }
+              w.__offen = (w.__offen as number) - 1;
+              // eine offene Abfrage, die eine Änderung beendet hat (nicht die Wartezeit)
+              if (gewartet && Date.now() < ende) w.__geweckt = ((w.__geweckt as number) ?? 0) + 1;
+            }
+            const antwort: Record<string, unknown> = { eintraege: eintraege.filter((e) => (e.nr as number) > seit), neuBegonnen: false, nr, zustand, live, wartend: 0, buehne, buehneNr, haende };
+            if (!st.alt) antwort.kennung = kennung();
+            return antwort;
           }
           case 'edgar_senden': {
+            if (st.langsamSenden) await pause(st.langsamSenden);
+            if (String(args.text).includes('[kaputt]')) throw 'Edgar hat schon zehn Sachen vor sich – kurz warten.';
             neu('leif', String(args.text));
             zustand = 'denkt';
             setTimeout(() => {
@@ -108,7 +146,7 @@ for (const lage of ['quer', 'hochkant'] as const) {
     await page.setViewportSize(lage === 'quer' ? { width: 1600, height: 450 } : { width: 450, height: 1600 });
     await oeffnen(page, { gekoppelt: true, claude: 'C:\\Users\\leif\\.local\\bin\\claude.exe' });
     await expect(page.locator('#einrichtung')).toBeHidden();
-    await expect(page.locator('#status')).toContainText('📅 14:00 Mathe VO');
+    await expect(page.locator('#status')).toContainText('14:00 Mathe VO');
     // Anordnung
     const [z, c, b] = [await box(page, '#zimmer'), await box(page, '#chat'), await box(page, '#buehne')];
     if (lage === 'quer') {
@@ -121,7 +159,8 @@ for (const lage of ['quer', 'hochkant'] as const) {
     await page.locator('#text').fill('Schreib Tee kaufen auf und zeig mir die To-dos');
     await page.locator('#text').press('Enter');
     await expect(page.locator('.nachricht.leif')).toHaveText('Schreib Tee kaufen auf und zeig mir die To-dos');
-    await expect(page.locator('.tat').first()).toHaveText('➕ To-do: Tee kaufen');
+    await expect(page.locator('.tat').first()).toHaveText('To-do: Tee kaufen');
+    await expect(page.locator('.tat svg.ikon').first()).toBeVisible();
     await expect(page.locator('.nachricht.edgar strong')).toHaveText('Tee kaufen');
     await expect(page.locator('.nachricht.edgar li')).toHaveCount(2);
     // fremder Text bleibt Text
@@ -147,8 +186,17 @@ test('E297: Freigaben nur per Klick von Leif', async ({ page }) => {
   await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
   await page.evaluate(() => (window as unknown as { __TAURI_INTERNALS__: { invoke: (b: string, a: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__.invoke('edgar_buehne', { karte: { art: 'freigaben', titel: '' } }));
   await expect(page.locator('#buehne-titel')).toHaveText('Freigaben');
-  await page.getByRole('button', { name: 'Nein' }).click();
+  // „Ja“ fragt erst nach (eigene Rückfrage, kein Browser-Dialog) – Abbrechen tut nichts
+  await page.locator('#buehne').getByRole('button', { name: 'Ja' }).click();
+  await expect(page.locator('#dialog')).toContainText('Freigeben?');
+  await page.locator('#dialog').getByRole('button', { name: 'Abbrechen' }).click();
+  await expect(page.locator('#dialog')).toBeHidden();
+  expect((await aufrufe(page)).some((a) => a.befehl === 'edgar_aktion')).toBe(false);
+  await page.locator('#buehne').getByRole('button', { name: 'Nein' }).click();
   await expect.poll(async () => (await aufrufe(page)).find((a) => a.befehl === 'edgar_aktion')?.args).toEqual({ art: 'freigabe', daten: { id: 'f1', entscheidung: 'nein' } });
+  await page.locator('#buehne').getByRole('button', { name: 'Ja' }).click();
+  await page.locator('#dialog').getByRole('button', { name: 'Freigeben' }).click();
+  await expect.poll(async () => (await aufrufe(page)).filter((a) => a.befehl === 'edgar_aktion').at(-1)?.args).toEqual({ art: 'freigabe', daten: { id: 'f1', entscheidung: 'ja' } });
 });
 
 test('E298: Edgar fragt, Leif erlaubt – Hände am PC mit Live-Bild und Not-Aus', async ({ page }) => {
@@ -170,12 +218,12 @@ test('E298: Edgar fragt, Leif erlaubt – Hände am PC mit Live-Bild und Not-Aus
     const h = (window as unknown as { __haende: Record<string, unknown> }).__haende;
     h.letztes = { zeit: Date.now(), tat: 'ansehen', text: '', bild: '5.jpg' };
   });
-  await expect(page.locator('#buehne-titel')).toHaveText('🖐 Am Steuer');
+  await expect(page.locator('#buehne-titel')).toHaveText('Am Steuer');
   await expect(page.locator('.pc-bild img')).toBeVisible();
   if (process.env.E2E_BILDER) await page.screenshot({ path: path.join(process.env.E2E_BILDER, 'edgar-steuer.png') });
-  await hand.getByRole('button', { name: '■ Not-Aus' }).click();
+  await hand.getByRole('button', { name: 'Not-Aus' }).click();
   await expect(hand).toBeHidden();
-  await expect(page.locator('#buehne-titel')).not.toHaveText('🖐 Am Steuer');
+  await expect(page.locator('#buehne-titel')).not.toHaveText('Am Steuer');
   expect((await aufrufe(page)).some((a) => a.befehl === 'edgar_notaus')).toBe(true);
 });
 
@@ -190,11 +238,14 @@ test('E298: Nein, freie Hand nur nach Rückfrage, Protokoll', async ({ page }) =
   expect((await aufrufe(page)).find((a) => a.befehl === 'edgar_erlauben')?.args).toEqual({ nonce: 'n2', ja: false });
   await page.locator('#knopf-einstellungen').click();
   await expect(page.locator('#notaus-kuerzel')).toHaveText('Strg+Alt+Leertaste');
-  page.once('dialog', (d) => d.dismiss());
   await page.getByRole('button', { name: '30 min' }).click();
+  await expect(page.locator('#dialog')).toContainText('30 Minuten freie Hand?');
+  await page.keyboard.press('Escape'); // Escape = nein
+  await expect(page.locator('#dialog')).toBeHidden();
+  await expect(page.locator('#einrichtung')).toBeVisible();
   expect((await aufrufe(page)).some((a) => a.befehl === 'edgar_freie_hand')).toBe(false);
-  page.once('dialog', (d) => d.accept());
   await page.getByRole('button', { name: '30 min' }).click();
+  await page.locator('#dialog').getByRole('button', { name: 'Erlauben' }).click();
   await expect.poll(async () => (await aufrufe(page)).find((a) => a.befehl === 'edgar_freie_hand')?.args).toEqual({ minuten: 30 });
   await page.locator('#knopf-einstellungen').click();
   await page.getByRole('button', { name: 'Protokoll' }).click();
@@ -202,4 +253,159 @@ test('E298: Nein, freie Hand nur nach Rückfrage, Protokoll', async ({ page }) =
   await expect(page.locator('.protokoll')).toContainText('Klick bei 10/20.');
   await page.waitForTimeout(1500); // bleibt stehen, auch wenn abgefragt wird
   await expect(page.locator('#buehne-titel')).toHaveText('Protokoll (7 Tage)');
+});
+
+test('E299: 3D-Figur läuft, begrüßt Leif und folgt dem Zustand; ohne WebGL übernimmt die flache Figur', async ({ page, browser }) => {
+  await page.setViewportSize({ width: 1600, height: 450 });
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
+  await expect(page.locator('#app')).toHaveClass(/mit3d/, { timeout: 20_000 });
+  await expect(page.locator('canvas#figur3d')).toBeVisible();
+  await expect(page.locator('#figur')).toBeHidden();
+  type Figur = { stand: () => { zustand: string; bilder: number; aktion: string | null } };
+  const figur = () => page.evaluate(() => (window as unknown as { __edgarFigur: Figur }).__edgarFigur.stand());
+  await expect.poll(async () => (await figur()).bilder).toBeGreaterThan(2);
+  await expect(page.locator('#blase')).toHaveText(/Hallo Leif!|Noch wach\?/);
+  // es ist wirklich etwas gezeichnet (nicht nur eine leere Leinwand)
+  const farbig = await page.evaluate(async () => {
+    const c = document.querySelector('canvas#figur3d') as HTMLCanvasElement;
+    // WebGL leert die Leinwand nach jedem Bild → frisch zeichnen und im selben Zug kopieren
+    (window as unknown as { __edgarFigur: { vor: (s: number) => void } }).__edgarFigur.vor(0.02);
+    const bild = await createImageBitmap(await new Promise<Blob>((r) => c.toBlob((b) => r(b!))));
+    const k = new OffscreenCanvas(bild.width, bild.height).getContext('2d')!;
+    k.drawImage(bild, 0, 0);
+    const d = k.getImageData(0, 0, bild.width, bild.height).data;
+    let n = 0;
+    for (let i = 3; i < d.length; i += 4) if (d[i]! > 200) n++;
+    return n / (d.length / 4);
+  });
+  expect(farbig).toBeGreaterThan(0.03);
+  // Zustand des Kopfs → Figur und Anzeige im Chat-Kopf
+  await page.locator('#text').fill('Hallo');
+  await page.locator('#text').press('Enter');
+  await expect.poll(async () => (await figur()).zustand).toBe('denkt');
+  await expect(page.locator('#zustand-text')).toHaveText('denkt nach …');
+  await expect(page.locator('.nachricht.edgar strong')).toHaveText('Tee kaufen');
+  await expect(page.locator('#app')).toHaveAttribute('data-kopf', 'bereit');
+  if (process.env.E2E_BILDER) await page.screenshot({ path: path.join(process.env.E2E_BILDER, 'edgar-3d.png') });
+
+  // ohne WebGL: flache Figur, alles andere geht
+  const seite = await browser.newPage({ viewport: { width: 1600, height: 450 } });
+  await seite.addInitScript(() => {
+    const echt = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, art: string, ...rest: unknown[]) {
+      return /webgl/.test(art) ? null : (echt as (...a: unknown[]) => unknown).call(this, art, ...rest);
+    } as typeof echt;
+  });
+  await oeffnen(seite, { gekoppelt: true, claude: '/usr/bin/claude' });
+  await expect(seite.locator('#app')).toHaveClass(/ohne3d/, { timeout: 20_000 });
+  await expect(seite.locator('#figur')).toBeVisible();
+  await expect(seite.locator('#status')).toContainText('14:00 Mathe VO');
+  await seite.close();
+});
+
+test('E299: Nachricht steht sofort da, Antwort fließt in derselben Blase, Fehler holt den Text zurück', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 450 });
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude', langsamSenden: 700 });
+  await expect(page.locator('#status')).toContainText('Mathe VO');
+  await expect(page.locator('#senden')).toBeDisabled();
+  await page.locator('#text').fill('Was steht an?');
+  await expect(page.locator('#senden')).toBeEnabled();
+  await page.locator('#text').press('Enter');
+  // noch bevor das Programm geantwortet hat
+  await expect(page.locator('.nachricht.leif.offen')).toHaveText('Was steht an?', { timeout: 400 });
+  await expect(page.locator('#text')).toHaveValue('');
+  await expect(page.locator('.nachricht.leif')).toHaveCount(1);
+  await expect(page.locator('.nachricht.leif.offen')).toHaveCount(0);
+  await expect(page.locator('.nachricht.edgar strong')).toHaveText('Tee kaufen');
+  await expect(page.locator('.nachricht.leif')).toHaveCount(1); // nicht doppelt
+  // entstehende Antwort: eine Blase, die wächst – und am Ende dieselbe bleibt
+  type Hilfen = { __live: (t: string) => void; __antwort: (t: string) => void };
+  await page.evaluate(() => (window as unknown as Hilfen).__live('Ich schaue'));
+  const liveBlase = page.locator('.nachricht.edgar.live');
+  await expect(liveBlase).toHaveText('Ich schaue');
+  await liveBlase.evaluate((k) => ((k as HTMLElement).dataset.marke = 'dieselbe'));
+  await page.evaluate(() => (window as unknown as Hilfen).__live('Ich schaue **gleich** nach <i>x</i>'));
+  await expect(liveBlase).toHaveText('Ich schaue gleich nach <i>x</i>');
+  await expect(liveBlase.locator('i')).toHaveCount(0); // fremder Text bleibt Text
+  await page.evaluate(() => (window as unknown as Hilfen).__antwort('Ich schaue **gleich** nach. Fertig!'));
+  await expect(page.locator('.nachricht.edgar[data-marke="dieselbe"]')).toHaveText('Ich schaue gleich nach. Fertig!');
+  await expect(page.locator('.nachricht.edgar.live')).toHaveCount(0);
+  await expect(page.locator('.nachricht.edgar')).toHaveCount(2);
+  // Senden scheitert → Nachricht verschwindet, Text ist wieder im Feld, Fehler steht da
+  await page.locator('#text').fill('Noch was [kaputt]');
+  await page.locator('#text').press('Enter');
+  await expect(page.locator('.nachricht.fehler')).toContainText('schon zehn Sachen');
+  await expect(page.locator('#text')).toHaveValue('Noch was [kaputt]');
+  await expect(page.locator('.nachricht.leif')).toHaveCount(1);
+});
+
+test('E299: Fenster wartet auf Neues statt im Takt zu fragen – auch mit einem älteren Programm ohne Kennung', async ({ page, browser }) => {
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
+  await expect(page.locator('#status')).toContainText('Mathe VO');
+  const fragen = async (p: Page) => (await aufrufe(p)).filter((a) => a.befehl === 'edgar_neues');
+  await page.waitForTimeout(600);
+  const vorher = (await fragen(page)).length;
+  await page.waitForTimeout(3000);
+  const ruhig = (await fragen(page)).length - vorher;
+  expect(ruhig, 'in Ruhe höchstens eine Abfrage je Wartezeit').toBeLessThanOrEqual(4);
+  const letzte = (await fragen(page)).at(-1)!.args as { kennung: string | null; warten: number };
+  expect(letzte.warten).toBe(1500);
+  expect(letzte.kennung).toBeTruthy();
+  // eine Änderung kommt trotzdem sofort an: Sie beendet die offene Abfrage (nicht erst der nächste Takt)
+  const geweckt = () => page.evaluate(() => ((window as unknown as { __geweckt?: number }).__geweckt ?? 0));
+  const davor = await geweckt();
+  await page.evaluate(async () => {
+    const w = window as unknown as { __haende: Record<string, unknown>; __offen?: number };
+    // genau dann, wenn eine Abfrage offen ist (zwischen zwei Abfragen liegen nur Millisekunden)
+    while (!w.__offen) await new Promise((r) => setTimeout(r, 5));
+    w.__haende.antrag = { nonce: 'n9', was: 'Rechner öffnen', minuten: 5, zeit: Date.now() };
+  });
+  await expect(page.locator('#hand')).toContainText('Rechner öffnen');
+  expect(await geweckt()).toBeGreaterThan(davor);
+
+  // älteres Programm: antwortet sofort und ohne Kennung → die Seite fragt in ruhigem Takt, nicht im Kreis
+  const alt = await browser.newPage();
+  await oeffnen(alt, { gekoppelt: true, claude: '/usr/bin/claude', alt: true });
+  await expect(alt.locator('#status')).toContainText('Mathe VO');
+  await alt.waitForTimeout(600);
+  const a = (await fragen(alt)).length;
+  await alt.waitForTimeout(3000);
+  expect((await fragen(alt)).length - a).toBeLessThanOrEqual(6);
+  await alt.locator('#text').fill('Hallo');
+  await alt.locator('#text').press('Enter');
+  await expect(alt.locator('.nachricht.edgar strong')).toHaveText('Tee kaufen');
+  await alt.close();
+});
+
+test('E299: Aussehen – hell/dunkel und Größe je Gerät, ohne Emoji in der Oberfläche', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
+  await expect(page.locator('#status')).toContainText('Mathe VO');
+  const grund = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const dunkel = await grund();
+  await page.locator('#knopf-einstellungen').click();
+  await page.locator('#e-farbe').getByRole('button', { name: 'Hell' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-farbe', 'hell');
+  expect(await grund()).not.toBe(dunkel);
+  await page.locator('#e-groesse button[data-wert="115"]').click();
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe('17.25px');
+  // bleibt nach dem Neuladen – und gilt schon vor dem ersten Bild (start.js)
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-farbe', 'hell');
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe('17.25px');
+  await page.locator('#knopf-einstellungen').click();
+  await expect(page.locator('#e-farbe button[aria-pressed="true"]')).toHaveText('Hell');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#einrichtung')).toBeHidden();
+  // Symbole sind Zeichnungen, keine Emoji
+  const text = await page.locator('#app').innerText();
+  expect(text).not.toMatch(/\p{Extended_Pictographic}/u);
+});
+
+test('E299: three.js liegt unverändert bei (Bytes wie im Paket)', () => {
+  const paket = path.resolve(HIER, '../node_modules/three');
+  for (const datei of ['three.module.min.js', 'three.core.min.js']) {
+    expect(readFileSync(path.join(ORDNER, 'vendor', datei)).equals(readFileSync(path.join(paket, 'build', datei))), datei).toBe(true);
+  }
+  expect(readFileSync(path.join(ORDNER, 'vendor', 'LICENSE-three.txt')).equals(readFileSync(path.join(paket, 'LICENSE')))).toBe(true);
 });

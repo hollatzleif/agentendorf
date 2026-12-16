@@ -289,6 +289,13 @@ apps/programm  Etappe 6 (E66): Tauri-v2-Hülle für Mac/Windows. src-tauri/src/l
                 Sperrliste/Protokoll im Edgar-Ordner; ohne Fensterliste nichts anfassen), edgar/programme.rs (Starten nur aus der selbst
                 gesuchten Liste: Steam, Epic, Startmenü, Mac-Apps, .desktop), roter Rahmen „edgar-rahmen“ (zählt nie als Fenster),
                 Not-Aus NOTAUS_KUERZEL. test/haende-test.sh: echte Hände unter Xvfb + openbox (CI).
+                E299 Edgars Fenster im Apple-Look: einrichten/edgar/ = index.html (SVG-Symbole als Sprite, keine Emoji), edgar.css,
+                start.js (hell/dunkel + Größe vor dem ersten Bild), edgar.js (ES-Modul: Chat, Bühne, Hände, eigene Rückfragen statt
+                confirm/alert), figur3d.js (3D-Figur aus Grundformen, Federn, Schonung bei teurem Zeichnen; flache Figur als Rückfall
+                ohne WebGL), vendor/ (three.js UNVERÄNDERT aus apps/web/node_modules – Test vergleicht die Bytes; bei three-Update neu
+                kopieren). edgar_neues(seit, kennung, warten) wartet auf Änderungen (stand_nr + Condvar in edgar/mod.rs, Hände-Dateien
+                alle 200 ms) – die Seite fragt nicht im Takt. Tests laden die Seite über eine nachgebaute Adresse (Module gehen nicht
+                von file://). Fremder Text weiter nie als HTML.
                 test/selbsttest.sh: Debug-Build unter Xvfb gegen den e2e-Server, prüft die Freigaben. Gebaut in der CI.
 apps/cardputer  E184/E193: Firmware für den M5Stack Cardputer Adv (aus HaloOS 0.3, Arduino-ESP32 2.0.17): Startmenü 1 Fernbedienung
                 (unverändert) · 2 Agentendorf (WLAN/HTTPS mit eingebetteten Root-CAs, Listen-App über /api/geraet/*, Offline-
@@ -407,6 +414,7 @@ Lokal: `COOKIE_SICHER=false` setzen, wenn ohne HTTPS getestet wird (Dev-Server �
 - [x] E213 (22.11.): Handschrift kann Mathe – Formeln ($…$ oder schlicht), Rechenwege am „=“ ausgerichtet, Brüche/Wurzeln/∑∫, Markdown-Tabellen mit Handgitter (handformel.py + Hershey); „=“ wird nicht mehr zu „-“
 - [x] E214 (22.11.): Handschrift realistischer – gerade Linien wie GoodNotes (Tabellen, Bruchstriche), ruhigere Formeln, gleichmäßiger Stift, Logik-Zeichen (∧ ∨ ¬ ↔ ⊢ ⊨ ⊤ ⊥ □), Wahrheitstafeln mittig
 - [x] E215 (22.11.): Handschrift `stil: einheitlich` (Standard) – EINE Hand für Text, Formeln und Tabellen (Schreiber-Profil je Dokument, jedes Zeichen einmalig verformt, Wortgrundlinien, Unterschneiden); `stil: ki` = KI-Modell für freien Fließtext
+- [x] E299 (17.12.): Edgars Fenster im Apple-Look – 3D-Figur (three.js, weiche Bewegungen, winkt, denkt, arbeitet am Tablet, freut sich, schläft), hell/dunkel und Schriftgröße, eigene Symbole statt Emoji, eigene Rückfragen; Nachrichten stehen sofort da, Antworten fließen, das Fenster wartet auf Neues statt im Takt zu fragen – Programm-Update nötig, Abnahme am echten Edge steht aus. Rechenraum-Dockerfile lässt sich derzeit nicht neu bauen (Parakeet-Archiv, siehe ENTSCHEIDUNGEN „Nachtrag Deploy“: vor dem nächsten Umbau `git show e650daf -- apps/rechenraum/Dockerfile | git apply`, Server braucht dann ~8 GB frei)
 - [x] E298 (16.12.): Edgars Hände am PC (Etappe 2 von 4) – Programme/Spiele aus der eigenen Liste starten (Steam, Epic, Startmenü), Bildschirm ansehen, klicken, tippen, Tasten nur nach „Erlauben“ auf dem Edge (je Vorhaben ≤ 30 min, freie Hand ≤ 60 min nur über ⚙), Not-Aus Strg+Alt+Leertaste/Maus-Ecke/■, Sperrliste mit Schwärzen, roter Rahmen, Protokoll mit Fotos (7 Tage) – Programm-Update nötig, echte Läufe an Leifs Windows-PC stehen aus
 - [x] E297 (16.12.): Edgar als eigenes Programmteil – lebt als Figur im lokalen Fenster auf dem Edge, denkt über Leifs Abo (`claude` am PC), bedient das Dorf über die Geräte-API (koppeln wie der Cardputer), zeigt Karten auf seiner Bühne; Etappe 1 von 4 (PC-Hände, Weg-Modus, mehr Leben folgen) – echte Läufe mit dem Abo und Abnahme am Edge stehen aus
 - [x] E296 (16.12.): Edge-Fenster mit Edgar – Knopf (nur PC) öffnet ein zweites Fenster für den Xeneon Edge (Programm: randlos auf dem Edge), darin EIN Chat mit Edgar, der Kurzes selbst erledigt, Dinge groß auf der Bühne zeigt (Dateien, Uhren, To-dos, Termine, Diagramme, Tafel …) und Größeres ans Rathaus gibt (meldet sich, wenn fertig); quer Status · Chat · Bühne, hochkant untereinander; ersetzt E293 – Programm-Update und Abnahme am echten Edge stehen aus

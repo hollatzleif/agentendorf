@@ -20,7 +20,7 @@ use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use dorf::{kennung_ok, Dorf, Netz};
 use konfig::{Konto, Ordner, Sitzung};
@@ -28,6 +28,18 @@ use konfig::{Konto, Ordner, Sitzung};
 const MAX_VERLAUF: usize = 300;
 const MAX_NACHRICHT: usize = 8000;
 const MAX_SCHLANGE: usize = 10;
+/// so lange hält `neues` eine Abfrage des Fensters höchstens offen
+const MAX_WARTEN_MS: u64 = 2000;
+/// beim Warten: so oft nach den Händen (Dateien des MCP-Prozesses) sehen
+const HAENDE_TAKT_MS: u64 = 200;
+
+/// Merkmal des ganzen Stands: Zähler + Hände (deren Dateien ein anderer Prozess schreibt)
+fn kennung_aus(stand_nr: u64, haende: &Value) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    haende.to_string().hash(&mut h);
+    format!("{stand_nr}-{:x}", h.finish())
+}
 
 #[derive(Debug, Clone, Serialize, serde::Deserialize, PartialEq)]
 pub struct Eintrag {
@@ -52,12 +64,16 @@ struct Innen {
     buehne: Option<Value>,
     /// Version der Bühne (steigt bei jeder Änderung)
     buehne_nr: u64,
+    /// steigt bei JEDER Änderung, die das Fenster sehen soll (E299: `neues` wartet darauf)
+    stand_nr: u64,
 }
 
 pub struct Edgar {
     pub ordner: Ordner,
     innen: Mutex<Innen>,
     wecker: Condvar,
+    /// weckt wartende Abfragen des Fensters (E299)
+    fenster: Condvar,
     griff: kopf::Griff,
     programm: PathBuf,
 }
@@ -74,9 +90,16 @@ impl Edgar {
             ordner,
             innen: Mutex::new(Innen { verlauf, nr, zustand: "bereit".into(), ..Default::default() }),
             wecker: Condvar::new(),
+            fenster: Condvar::new(),
             griff: Arc::default(),
             programm,
         })
+    }
+
+    /// Das Fenster soll es sehen: Zähler hoch, wartende Abfragen wecken (E299)
+    fn gemeldet(&self, i: &mut Innen) {
+        i.stand_nr += 1;
+        self.fenster.notify_all();
     }
 
     fn eintragen(&self, von: &str, text: impl Into<String>, karte: Option<Value>) {
@@ -86,11 +109,16 @@ impl Edgar {
         i.verlauf.push(e);
         let zuviel = i.verlauf.len().saturating_sub(MAX_VERLAUF);
         i.verlauf.drain(..zuviel);
+        self.gemeldet(&mut i);
         let _ = konfig::schreiben(&self.ordner.verlauf(), &i.verlauf);
     }
 
     fn zustand(&self, z: &str) {
-        self.innen.lock().unwrap().zustand = z.into();
+        let mut i = self.innen.lock().unwrap();
+        if i.zustand != z {
+            i.zustand = z.into();
+            self.gemeldet(&mut i);
+        }
     }
 
     pub fn konto(&self) -> Konto {
@@ -118,7 +146,11 @@ impl Edgar {
         }
         self.eintragen("leif", text, None);
         let zeit: String = zeit.chars().take(80).collect();
-        self.innen.lock().unwrap().schlange.push_back((text.into(), zeit));
+        {
+            let mut i = self.innen.lock().unwrap();
+            i.schlange.push_back((text.into(), zeit));
+            self.gemeldet(&mut i);
+        }
         self.wecker.notify_all();
         Ok(())
     }
@@ -130,6 +162,7 @@ impl Edgar {
             let mut i = self.innen.lock().unwrap();
             let n = i.schlange.len();
             i.schlange.clear();
+            self.gemeldet(&mut i);
             n
         };
         kopf::abbrechen(&self.griff);
@@ -139,11 +172,12 @@ impl Edgar {
     /// Leifs Klick auf „Erlauben“/„Nein“; war Edgars Zug schon vorbei, bekommt er eine Nachricht und macht weiter
     pub fn entscheiden(&self, nonce: &str, ja: bool) -> Result<(), String> {
         let anstoss = haende::entscheiden(&self.ordner, nonce, ja, jetzt())?;
-        self.eintragen("hinweis", if ja { "🖐 Erlaubt." } else { "🖐 Nein." }, None);
+        self.eintragen("hinweis", if ja { "Erlaubt." } else { "Nein." }, None);
         if let Some(t) = anstoss {
             let mut i = self.innen.lock().unwrap();
             if i.schlange.len() < MAX_SCHLANGE {
                 i.schlange.push_back((t, String::new()));
+                self.gemeldet(&mut i);
                 self.wecker.notify_all();
             }
         }
@@ -153,7 +187,7 @@ impl Edgar {
     /// „Freie Hand für X Minuten“ (nur Leifs Klick)
     pub fn freie_hand(&self, minuten: u64) -> Result<(), String> {
         haende::freie_hand(&self.ordner, minuten, jetzt())?;
-        self.eintragen("hinweis", format!("🖐 Freie Hand für {minuten} Minuten."), None);
+        self.eintragen("hinweis", format!("Freie Hand für {minuten} Minuten."), None);
         Ok(())
     }
 
@@ -165,6 +199,7 @@ impl Edgar {
         i.verlauf.clear();
         i.buehne = None;
         i.buehne_nr += 1;
+        self.gemeldet(&mut i);
         let _ = konfig::schreiben(&self.ordner.verlauf(), &i.verlauf);
     }
 
@@ -172,24 +207,41 @@ impl Edgar {
         let mut i = self.innen.lock().unwrap();
         i.buehne = karte;
         i.buehne_nr += 1;
+        self.gemeldet(&mut i);
     }
 
-    pub fn neues(&self, seit: u64) -> Value {
-        let i = self.innen.lock().unwrap();
-        // Verlauf neu angefangen (nr kleiner als seit) → alles schicken
-        let neu_begonnen = seit > i.nr;
-        let eintraege: Vec<&Eintrag> = i.verlauf.iter().filter(|e| neu_begonnen || e.nr > seit).collect();
-        json!({
-            "eintraege": eintraege,
-            "neuBegonnen": neu_begonnen,
-            "nr": i.nr,
-            "zustand": i.zustand,
-            "live": i.live,
-            "wartend": i.schlange.len(),
-            "buehne": i.buehne,
-            "buehneNr": i.buehne_nr,
-            "haende": haende::stand(&self.ordner, jetzt()),
-        })
+    /// Stand fürs Fenster. E299: Mit `kennung` (aus der letzten Antwort) und `warten_ms` antwortet der Aufruf erst, wenn
+    /// sich etwas geändert hat – oder nach der Wartezeit (höchstens MAX_WARTEN_MS). So sieht das Fenster Neues sofort,
+    /// ohne im Takt zu fragen. Edgars Verlauf weckt über den Zähler; die Hände am PC ändert ein anderer Prozess (der
+    /// MCP-Server) in Dateien – die werden beim Warten alle HAENDE_TAKT_MS nachgesehen.
+    pub fn neues(&self, seit: u64, kennung: Option<&str>, warten_ms: u64) -> Value {
+        let bis = Instant::now() + Duration::from_millis(warten_ms.min(MAX_WARTEN_MS));
+        loop {
+            let haende = haende::stand(&self.ordner, jetzt());
+            let i = self.innen.lock().unwrap();
+            let k = kennung_aus(i.stand_nr, &haende);
+            let rest = bis.saturating_duration_since(Instant::now());
+            if kennung != Some(k.as_str()) || seit != i.nr || rest.is_zero() {
+                // Verlauf neu angefangen (nr kleiner als seit) → alles schicken
+                let neu_begonnen = seit > i.nr;
+                let eintraege: Vec<&Eintrag> = i.verlauf.iter().filter(|e| neu_begonnen || e.nr > seit).collect();
+                return json!({
+                    "eintraege": eintraege,
+                    "neuBegonnen": neu_begonnen,
+                    "nr": i.nr,
+                    "zustand": i.zustand,
+                    "live": i.live,
+                    "wartend": i.schlange.len(),
+                    "buehne": i.buehne,
+                    "buehneNr": i.buehne_nr,
+                    "haende": haende,
+                    "kennung": k,
+                });
+            }
+            let nr = i.stand_nr;
+            let scheibe = rest.min(Duration::from_millis(HAENDE_TAKT_MS));
+            drop(self.fenster.wait_timeout_while(i, scheibe, |i| i.stand_nr == nr).unwrap());
+        }
     }
 
     fn system_schreiben(&self, zeit: &str) -> Result<(), String> {
@@ -214,7 +266,13 @@ impl Edgar {
         for versuch in 0..2 {
             let mut geschrieben = false;
             let r = kopf::lauf(claude, &self.ordner, sitzung.as_deref(), text, &self.griff, |e| self.ereignis(e, &mut geschrieben));
-            self.innen.lock().unwrap().live.clear();
+            {
+                let mut i = self.innen.lock().unwrap();
+                if !i.live.is_empty() {
+                    i.live.clear();
+                    self.gemeldet(&mut i);
+                }
+            }
             match r {
                 Ok(kopf::Ereignis::Ende { text: t, fehler, sitzung: s }) => {
                     if let Some(s) = s {
@@ -248,6 +306,7 @@ impl Edgar {
                 let mut i = self.innen.lock().unwrap();
                 i.zustand = "denkt".into();
                 i.live.push_str(&t);
+                self.gemeldet(&mut i);
             }
             E::Block(t) => {
                 self.innen.lock().unwrap().live.clear();
@@ -277,15 +336,19 @@ impl Edgar {
             let (text, zeit) = {
                 let mut i = self.innen.lock().unwrap();
                 while i.schlange.is_empty() {
-                    i.zustand = "bereit".into();
+                    if i.zustand != "bereit" {
+                        i.zustand = "bereit".into();
+                        self.gemeldet(&mut i);
+                    }
                     i = self.wecker.wait(i).unwrap();
                 }
                 i.zustand = "denkt".into();
+                self.gemeldet(&mut i);
                 i.schlange.pop_front().unwrap()
             };
             match kopf::claude_finden() {
                 Some(c) => self.zug(&c, &text, &zeit),
-                None => self.eintragen("fehler", "Ich finde die claude-Kommandozeile nicht. Einmal installieren und mit dem Abo anmelden (Anleitung im ⚙).", None),
+                None => self.eintragen("fehler", "Ich finde die claude-Kommandozeile nicht. Einmal installieren und mit dem Abo anmelden (Anleitung in den Einstellungen).", None),
             }
         }
     }
@@ -387,18 +450,72 @@ mod tests {
         e.senden("Hallo", "Mi 16.12. 10:00").unwrap();
         assert!(e.senden("   ", "").is_err());
         assert!(e.senden(&"x".repeat(MAX_NACHRICHT + 1), "").is_err());
-        let n = e.neues(0);
+        let n = e.neues(0, None, 0);
         assert_eq!(n["eintraege"][0]["von"], "leif");
         assert_eq!(n["wartend"], 1);
-        assert!(e.neues(n["nr"].as_u64().unwrap())["eintraege"].as_array().unwrap().is_empty());
+        assert!(e.neues(n["nr"].as_u64().unwrap(), None, 0)["eintraege"].as_array().unwrap().is_empty());
         e.stopp();
-        assert_eq!(e.neues(0)["wartend"], 0);
+        assert_eq!(e.neues(0, None, 0)["wartend"], 0);
         // Verlauf überlebt einen Neustart
         let e2 = Edgar::neu(e.ordner.clone(), PathBuf::new());
-        assert_eq!(e2.neues(0)["eintraege"].as_array().unwrap().len(), 2);
+        assert_eq!(e2.neues(0, None, 0)["eintraege"].as_array().unwrap().len(), 2);
         e2.neu_anfangen();
-        let n = e2.neues(5);
+        let n = e2.neues(5, None, 0);
         assert_eq!(n["neuBegonnen"], true);
+        let _ = std::fs::remove_dir_all(&e.ordner.0);
+    }
+
+    /// E299: Mit Kennung wartet die Abfrage, bis sich etwas ändert – und kommt dann sofort zurück
+    #[test]
+    fn neues_wartet_auf_aenderungen() {
+        let e = edgar();
+        let a = e.neues(0, None, 0);
+        let k = a["kennung"].as_str().unwrap().to_string();
+        // ohne Kennung oder ohne Wartezeit: sofort
+        let t = Instant::now();
+        e.neues(0, None, 1500);
+        e.neues(0, Some(&k), 0);
+        assert!(t.elapsed() < Duration::from_millis(150), "sofort, wenn nicht gewartet werden soll");
+        // nichts ändert sich → Antwort erst nach der Wartezeit, mit derselben Kennung
+        let t = Instant::now();
+        let b = e.neues(0, Some(&k), 300);
+        assert!(t.elapsed() >= Duration::from_millis(280), "wartet die volle Zeit: {:?}", t.elapsed());
+        assert_eq!(b["kennung"], k.as_str());
+        // die Wartezeit ist gedeckelt
+        let t = Instant::now();
+        e.neues(0, Some(&k), 600_000);
+        assert!(t.elapsed() < Duration::from_millis(MAX_WARTEN_MS + 500));
+        // eine Änderung weckt die wartende Abfrage sofort
+        let e2 = e.clone();
+        let faden = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            e2.buehne(Some(json!({ "art": "uhren" })));
+        });
+        let t = Instant::now();
+        let c = e.neues(0, Some(&k), 1500);
+        assert!(t.elapsed() < Duration::from_millis(600), "geweckt statt abgewartet: {:?}", t.elapsed());
+        assert_eq!(c["buehne"]["art"], "uhren");
+        assert_ne!(c["kennung"], k.as_str());
+        faden.join().unwrap();
+        // neue Einträge (seit ≠ nr) kommen sofort, auch mit passender Kennung
+        e.senden("Hallo", "").unwrap();
+        let k2 = e.neues(0, None, 0)["kennung"].as_str().unwrap().to_string();
+        let t = Instant::now();
+        let d = e.neues(0, Some(&k2), 1500);
+        assert!(t.elapsed() < Duration::from_millis(150));
+        assert_eq!(d["eintraege"].as_array().unwrap().len(), 1);
+        // die Hände ändert ein anderer Prozess in Dateien – auch das weckt (beim Nachsehen im Takt)
+        let nr = d["nr"].as_u64().unwrap();
+        let o = e.ordner.clone();
+        let faden = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            haende::freie_hand(&o, 15, jetzt()).unwrap();
+        });
+        let t = Instant::now();
+        let h = e.neues(nr, Some(&k2), 1500);
+        assert!(t.elapsed() < Duration::from_millis(900), "Hände bemerkt: {:?}", t.elapsed());
+        assert_eq!(h["haende"]["erlaubnis"]["frei"], true);
+        faden.join().unwrap();
         let _ = std::fs::remove_dir_all(&e.ordner.0);
     }
 
@@ -407,13 +524,13 @@ mod tests {
         let e = edgar();
         let mut g = false;
         e.ereignis(kopf::Ereignis::Text("Mo".into()), &mut g);
-        assert_eq!(e.neues(0)["live"], "Mo");
+        assert_eq!(e.neues(0, None, 0)["live"], "Mo");
         e.ereignis(kopf::Ereignis::Werkzeug { name: "mcp__edgar__todo_anlegen".into(), eingabe: json!({"text": "Tee"}) }, &mut g);
         e.ereignis(kopf::Ereignis::Werkzeug { name: "mcp__edgar__zeigen".into(), eingabe: json!({"art": "todos", "titel": "Heute"}) }, &mut g);
         e.ereignis(kopf::Ereignis::Werkzeug { name: "mcp__edgar__zeigen".into(), eingabe: json!({"art": "datei"}) }, &mut g);
         e.ereignis(kopf::Ereignis::Block("Erledigt.".into()), &mut g);
         assert!(g);
-        let n = e.neues(0);
+        let n = e.neues(0, None, 0);
         let von: Vec<&str> = n["eintraege"].as_array().unwrap().iter().map(|x| x["von"].as_str().unwrap()).collect();
         assert_eq!(von, ["werkzeug", "karte", "edgar"]);
         assert_eq!(n["buehne"]["art"], "todos");
@@ -452,7 +569,7 @@ mod tests {
         std::fs::set_permissions(&skript, std::fs::Permissions::from_mode(0o755)).unwrap();
         konfig::schreiben(&e.ordner.sitzung(), &Sitzung { id: Some("aaaaaaaa-1111-4222-8333-944455556666".into()) }).unwrap();
         e.zug(&skript, "Hi", "jetzt");
-        let n = e.neues(0);
+        let n = e.neues(0, None, 0);
         let texte: Vec<&str> = n["eintraege"].as_array().unwrap().iter().map(|x| x["text"].as_str().unwrap()).collect();
         assert_eq!(texte, ["Hallo Leif!"], "einmal, ohne Fehler");
         assert_eq!(konfig::lesen::<Sitzung>(&e.ordner.sitzung()).id.as_deref(), Some("0b7e0a4e-1111-4222-8333-944455556666"));

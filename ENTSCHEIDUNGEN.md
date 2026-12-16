@@ -3568,3 +3568,39 @@ Leif hat den Plan für Etappe 2 freigegeben, und zwar mit meinen Vorschlägen: k
   - Der Runner hatte eine kaputte Docker-Hub-Anmeldung (401, dann 429), obwohl sich der Workflow nirgends anmeldet. Deshalb läuft vor dem Image-Bau `docker logout`.
   - sherpa-onnx hat das Parakeet-Archiv am 14.12. neu gepackt, mit einem anderen `encoder.int8.onnx`. Die Prüfsumme schlug zu Recht an.
   - Wir übernehmen die neue Fassung nicht ungeprüft. Der Rechenraum lädt dieselben Bytes wie seit E273 jetzt einzeln von Hugging Face, mit fester Revision `ed5d7456` (ändert sich nie). Jede Datei hat ihre Prüfsumme, auch README und Probe-WAV.
+  - **17.12., zurückgenommen bis zum nächsten Rechenraum-Umbau:** Die Korrektur änderte die Kennung des Images (Hash über den Dockerfile). Der Server hat das alte Image (`c92d2b9f…`, dieselben Bytes), hätte aber das neue 6-GB-Image laden müssen und hatte dafür zu wenig Platz (5,7 GB frei, gebraucht etwa 7,9 GB). Der Deploy brach richtigerweise ab, bevor etwas angefasst war. Der Dockerfile steht deshalb wieder auf der Fassung, die der Server hat – dann wird nichts gebaut und nichts geschickt.
+  - **Folge:** Mit diesem Dockerfile lässt sich der Rechenraum gerade NICHT neu bauen (Prüfsumme des neu gepackten Archivs). Beim nächsten Umbau des Rechenraums zuerst die Korrektur wieder anwenden: `git show e650daf -- apps/rechenraum/Dockerfile | git apply`. Dafür braucht der Server dann etwa 8 GB freien Platz.
+  - Auslöser war eine einzelne unbeantwortete SSH-Frage („hat der Server das Image?“), die als „nein“ galt. Die CI fragt jetzt bis zu fünfmal und bricht bei stummem Server ab, statt Images auf Verdacht neu zu bauen.
+
+## E299 (17.12.): Edgars Fenster im Apple-Look, 3D-Figur, sofortige Anzeige
+
+Leifs Auftrag über Nacht: „ganz im Apple Look … mega clean … die Figur perfekte Animationen und Aussehen … 3D … 100 mal so clean, smooth und schnell“. Betroffen ist nur das lokale Fenster im Programm (`apps/programm/einrichten/edgar/`), nicht die Dorf-Seite `/edge`.
+
+- **Aussehen**
+  - Farben, Schrift und Abstände wie iOS/macOS, dunkel als Vorgabe, hell über Einstellungen → Aussehen (Automatisch · Hell · Dunkel) und vier Schriftgrößen. Gemerkt je Gerät (`localStorage`), gesetzt vor dem ersten Bild (`start.js`), das Fenster selbst startet schwarz statt weiß.
+  - Glas (Unschärfe) nur an Bedienelementen: Eingabe, Kopfzeile, Blätter. Inhalte stehen auf ruhigen Flächen.
+  - **Keine Emoji mehr** in der Oberfläche. Eigene Strichsymbole als SVG-Sprite in `index.html` (`<use href="#i-…">`). Der Test prüft das.
+  - Eigene Rückfragen (`frage()`/`meldung()`) statt `confirm`/`alert`: freie Hand, Freigabe „Ja“, Entkoppeln, Neu anfangen. Escape = nein.
+  - Einstellungen als Blatt mit Gruppen (Kopf und Dorf · Am PC · Aussehen · Gespräch). Escape oder Klick daneben schließt.
+  - Wenige Nachrichten stehen unten bei der Eingabe, nicht oben.
+- **Figur in 3D** (`figur3d.js`, three.js 0.181.2)
+  - three.js liegt **unverändert** im Ordner `vendor/` (zwei Dateien + Lizenz), weil die lokalen Seiten keinen Build-Schritt haben. Ein Test vergleicht die Bytes mit dem Paket in `apps/web/node_modules`. Bei einem three-Update dort müssen die Dateien neu kopiert werden – der Test erinnert daran.
+  - Gebaut aus Grundformen, keine fremden Modelle. Bewegung über gedämpfte Federn je Gelenk und eine Zwei-Knochen-Rechnung für die Arme; feste Zeitschritte.
+  - Zustände wie bisher: bereit (läuft umher, sieht sich um, streckt sich), denkt (Hand am Kinn), arbeitet (Tablet, bei Händen am PC rot), zeigt, freut (Sprung mit Drehung), Fehler, schläft (sitzt). Dazu: winkt beim Start und auf Klick, folgt mit dem Blick dem Zeiger und dem Textfeld, bewegt den Mund, solange die Antwort fließt.
+  - **Schonung:** In Ruhe etwa 30 Bilder/s, im Schlaf 15, bei verstecktem Fenster keins. Ist ein Bild teuer (gemessen an der Zeit bis zum nächsten Bild des Browsers, nicht am Aufruf – der kehrt sofort zurück), wird in vier Stufen einfacher gezeichnet (weniger Bildpunkte, kein weicher Schatten) und zwischen zwei Bildern bleibt doppelt so viel Zeit frei. Nach langer leichter Phase versucht sie eine Stufe schöner, mit wachsender Geduld. Gefunden im Test: Unter Software-Grafik blockierte das Zeichnen sonst den Chat.
+  - Ohne WebGL übernimmt die flache Figur von E297 (bleibt im HTML). Der Programm-Selbsttest unter Xvfb läuft so.
+  - Die Figur wird nach dem ersten Bild der Seite nachgeladen und blendet mit ihrem ersten fertigen Bild ein. Chat und Bühne sind sofort da.
+- **Tempo**
+  - **Warten auf Neues statt Abfragen im Takt:** `edgar_neues(seit, kennung, warten)` antwortet erst, wenn sich gegenüber der `kennung` der letzten Antwort etwas geändert hat, spätestens nach `warten` ms (Deckel 2 s). Im Programm ein Zähler `stand_nr` + Condvar; der Befehl läuft auf einem eigenen Faden (`spawn_blocking`). Vorher fragte die Seite alle 400 ms bzw. 1,5 s – und las bei jeder Frage drei Dateien.
+  - Die Hände am PC ändert ein **anderer Prozess** (der MCP-Server) in Dateien. Die kann kein Condvar wecken, also sieht die wartende Abfrage alle 200 ms nach. Die Kennung enthält den Stand der Hände.
+  - Antwortet das Programm sofort und ohne Kennung (etwa ein Nachbau im Test), macht die Seite selbst Pause. Sie fragt nie im Kreis.
+  - Leifs Nachricht steht **sofort** da (leicht blass, bis das Programm sie hat). Scheitert das Senden, verschwindet sie und der Text steht wieder im Feld.
+  - Die entstehende Antwort fließt Bild für Bild nach und wird am Ende **dieselbe** Blase – kein Neuaufbau, kein Springen.
+  - Die Bühne baut nur neu, wenn sich die Daten geändert haben (kein Flackern, Rollstand bleibt). Uhren zählen lokal, nachgeladen wird alle 3 s (Uhren) bzw. 20 s.
+- **Unverändert:** alle Regeln von E297/E298. Fremder Text (Dorf, Modell) wird nie als HTML gesetzt, CSP `script-src 'self'`, Freigaben nur per Klick von Leif, Not-Aus, Sperrliste. Die Seite darf weiter nur Edgars Befehle.
+- **Nebenbei:** Hinweise im Verlauf ohne Emoji („Erlaubt.“, „Freie Hand für 30 Minuten.“).
+- **Offen:** Abnahme am echten Edge (Schärfe, Bildrate und Stromverbrauch der 3D-Figur an Leifs Grafikkarte, Glas-Effekt im Windows-Webview). Etappe 3 (Weg-Modus) und 4 (mehr Leben) von E297 folgen.
+- **Tests**
+  - cargo: `neues_wartet_auf_aenderungen` (sofort ohne Kennung, wartet die volle Zeit, Deckel, geweckt durch Bühne/Nachricht/Hände).
+  - e2e (`edgar-programm.spec.ts`, Seite jetzt über eine nachgebaute Adresse statt `file://`, weil Module dort nicht laden): 3D-Figur zeichnet wirklich und folgt dem Zustand, Rückfall ohne WebGL, sofortige Anzeige, fließende Antwort in derselben Blase, Fehler beim Senden, Warten auf Neues (auch gegen ein Programm ohne Kennung), hell/dunkel/Größe, keine Emoji, three.js byte-gleich.
+  - Programm-Selbsttest: Die Seite läuft im echten Webview bis in ihre Warteschleife (`SELBSTTEST edgar_neues wartet`).

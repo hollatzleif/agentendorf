@@ -4,27 +4,65 @@
     <meta charset="utf-8" />
     <title>Edgar</title>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark light" />
     <link rel="stylesheet" href="edgar.css" />
+    <script src="start.js"></script>
+    <link rel="modulepreload" href="edgar.js" />
   </head>
   <body>
-    <div id="app" class="lage-quer">
+    <!-- E299: eigene Symbole (Linien, 24er-Raster) – nur feste Zeichnungen, nie fremder Inhalt -->
+    <svg class="symbole" aria-hidden="true">
+      <defs>
+        <symbol id="i-haus" viewBox="0 0 24 24"><path d="M4 11.5 12 4l8 7.5M6.5 10v9.5h11V10M10 19.5v-5h4v5" /></symbol>
+        <symbol id="i-regler" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="12" r="2" /><circle cx="17" cy="17" r="2" /></symbol>
+        <symbol id="i-pfeil-hoch" viewBox="0 0 24 24"><path d="M12 19V5.5M6 11l6-6 6 6" /></symbol>
+        <symbol id="i-stopp" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2.5" class="voll" /></symbol>
+        <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" /></symbol>
+        <symbol id="i-haken" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" /></symbol>
+        <symbol id="i-hand" viewBox="0 0 24 24"><path d="M8 13V6.5a1.5 1.5 0 0 1 3 0V11m0 0V5a1.5 1.5 0 0 1 3 0v6m0 0V6.5a1.5 1.5 0 0 1 3 0V14c0 4-2.5 6.5-6 6.5-2.6 0-4-1.2-5.2-3.2L4 14.2a1.4 1.4 0 0 1 2.3-1.5L8 14.5" /></symbol>
+        <symbol id="i-kalender" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14" rx="3.5" /><path d="M4 10h16M8 3.5v4M16 3.5v4" /></symbol>
+        <symbol id="i-kreis-haken" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" /><path d="M8.3 12.3l2.5 2.5 4.9-5.3" /></symbol>
+        <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></symbol>
+        <symbol id="i-uhr" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></symbol>
+        <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7" /><path d="M12 9.5v4M10 3.5h4M12 6.5v-3" /></symbol>
+        <symbol id="i-saeulen" viewBox="0 0 24 24"><path d="M4 9.5 12 4l8 5.5M5 9.5h14M7 12.5v5M12 12.5v5M17 12.5v5M4.5 20h15" /></symbol>
+        <symbol id="i-stift" viewBox="0 0 24 24"><path d="M5 19l1-4L16 5a2.1 2.1 0 0 1 3 3L9 18l-4 1z" /></symbol>
+        <symbol id="i-hut" viewBox="0 0 24 24"><path d="M3 9.5 12 5l9 4.5-9 4.5-9-4.5zM7 12v4c1.5 1.3 3.2 2 5 2s3.5-.7 5-2v-4" /></symbol>
+        <symbol id="i-brief" viewBox="0 0 24 24"><rect x="3.5" y="6" width="17" height="12.5" rx="3" /><path d="M4.5 8.5l7.5 5 7.5-5" /></symbol>
+        <symbol id="i-schloss" viewBox="0 0 24 24"><rect x="5.5" y="10.5" width="13" height="9.5" rx="3" /><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" /></symbol>
+        <symbol id="i-wiederholen" viewBox="0 0 24 24"><path d="M5 11a7 7 0 0 1 12.6-3.4L19 9M19 5v4h-4M19 13a7 7 0 0 1-12.6 3.4L5 15M5 19v-4h4" /></symbol>
+        <symbol id="i-funke" viewBox="0 0 24 24"><path d="M11 4.5l1.9 4.9 4.9 1.9-4.9 1.9L11 18.1l-1.9-4.9-4.9-1.9 4.9-1.9zM18.5 15.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z" /></symbol>
+        <symbol id="i-bildschirm" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="11.5" rx="3" /><path d="M9 20h6M12 16.5V20" /></symbol>
+        <symbol id="i-fenster" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="3.5" /><path d="M4 9.5h16" /></symbol>
+        <symbol id="i-lupe" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6" /><path d="M15.5 15.5 20 20" /></symbol>
+        <symbol id="i-start" viewBox="0 0 24 24"><path d="M8.5 6v12l10-6z" /></symbol>
+        <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12" /></symbol>
+        <symbol id="i-naechste" viewBox="0 0 24 24"><path d="M6.5 6v12l9-6zM18 6v12" /></symbol>
+        <symbol id="i-sanduhr" viewBox="0 0 24 24"><path d="M7 4h10M7 20h10M8 4c0 4 4 5 4 8s-4 4-4 8M16 4c0 4-4 5-4 8s4 4 4 8" /></symbol>
+        <symbol id="i-auge" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="3" /></symbol>
+        <symbol id="i-zeiger" viewBox="0 0 24 24"><path d="M6 4.5l12.5 7-5.4 1.5L11.2 19z" /></symbol>
+        <symbol id="i-tastatur" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="11" rx="3" /><path d="M7 11h.01M10.4 11h.01M13.7 11h.01M17 11h.01M8 14.5h8" /></symbol>
+        <symbol id="i-rollen" viewBox="0 0 24 24"><path d="M12 4v16M8 8l4-4 4 4M8 16l4 4 4-4" /></symbol>
+        <symbol id="i-globus" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" /><path d="M3.5 12h17M12 3.5c3.2 3 3.2 14 0 17M12 3.5c-3.2 3-3.2 14 0 17" /></symbol>
+        <symbol id="i-bild" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="3.5" /><path d="M4.5 16.5 9 12l3.5 3.5 2.5-2.5 4.5 4.5" /><circle cx="15.5" cy="9.5" r="1.3" /></symbol>
+        <symbol id="i-stern" viewBox="0 0 24 24"><path class="voll" d="M12 4l2.4 5.1 5.6.8-4 3.9.9 5.6L12 16.8l-4.9 2.6.9-5.6-4-3.9 5.6-.8z" /></symbol>
+        <symbol id="i-flamme" viewBox="0 0 24 24"><path d="M12 3.5c.5 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2 1-3.2 2-4 .2 1.5 1 2.3 1.8 2.5-.5-3 .2-6.5 1.2-8.5z" /></symbol>
+        <symbol id="i-glocke" viewBox="0 0 24 24"><path d="M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 2h-14zM10 20.5a2 2 0 0 0 4 0" /></symbol>
+        <symbol id="i-antwort" viewBox="0 0 24 24"><path d="M10 8 5 12.5l5 4.5M5 12.5h9a5 5 0 0 1 5 5v1" /></symbol>
+        <symbol id="i-warnung" viewBox="0 0 24 24"><path d="M12 4.5 21 19.5H3zM12 10v4.5M12 17h.01" /></symbol>
+        <symbol id="i-zahnrad" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4 18 18M18 6l-1.6 1.6M7.6 16.4 6 18" /></symbol>
+        <symbol id="i-winkel" viewBox="0 0 24 24"><path d="M9 5.5l6.5 6.5L9 18.5" /></symbol>
+        <symbol id="i-mond" viewBox="0 0 24 24"><path d="M19.5 14.5A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10z" /></symbol>
+      </defs>
+    </svg>
+
+    <div id="app" class="lage-quer" data-zustand="bereit" data-steuer="aus">
       <!-- Edgars Zimmer: hier lebt er -->
       <section id="zimmer" aria-label="Edgar">
-        <div class="kopfzeile">
-          <span id="uhr" class="uhr">--:--</span>
-          <span id="lage-text" class="leise"></span>
-          <span class="platz"></span>
-          <button id="knopf-dorf" class="klein" type="button" title="Dorf-Fenster zeigen">🏘</button>
-          <button id="knopf-einstellungen" class="klein" type="button" title="Einstellungen">⚙</button>
-        </div>
         <div id="raum">
-          <div class="fenster-bild" aria-hidden="true"><span class="stern s1"></span><span class="stern s2"></span><span class="mond"></span></div>
-          <div class="regal" aria-hidden="true"><i></i><i></i><i></i><i class="schraeg"></i></div>
-          <div class="pflanze" aria-hidden="true"><b></b><b></b><b></b></div>
-          <div class="tisch" aria-hidden="true"><div class="laptop"><div class="schirm"></div></div><div class="tasse"></div></div>
-          <div class="boden" aria-hidden="true"></div>
-          <div id="figur" class="figur zustand-bereit" style="--x: 40%">
-            <div id="blase" class="blase" hidden></div>
+          <canvas id="figur3d" aria-hidden="true"></canvas>
+          <!-- flache Figur: nur, wenn der PC kein WebGL kann -->
+          <div id="figur" class="figur zustand-bereit" style="--x: 50%" hidden>
             <svg viewBox="0 0 100 140" aria-hidden="true">
               <g class="koerper-ganz">
                 <ellipse class="schatten" cx="50" cy="136" rx="24" ry="4" />
@@ -32,41 +70,53 @@
                 <g class="bein rechts"><rect x="53" y="98" width="9" height="30" rx="4.5" /><ellipse cx="59" cy="129" rx="8" ry="4.5" class="schuh" /></g>
                 <g class="arm links"><rect x="20" y="64" width="9" height="30" rx="4.5" /><circle cx="24.5" cy="95" r="5" class="haut" /></g>
                 <path class="rumpf" d="M28 62 Q50 52 72 62 L70 104 Q50 110 30 104 Z" />
-                <path class="weste" d="M44 60 L50 78 L56 60" />
                 <g class="arm rechts"><rect x="71" y="64" width="9" height="30" rx="4.5" /><circle cx="75.5" cy="95" r="5" class="haut" /></g>
                 <g class="kopf">
                   <circle cx="50" cy="36" r="22" class="haut" />
                   <path class="haare" d="M28 34 Q30 12 52 13 Q72 14 73 32 Q64 22 50 24 Q38 24 28 34 Z" />
                   <g class="augen"><ellipse cx="42" cy="37" rx="2.8" ry="3.4" /><ellipse cx="58" cy="37" rx="2.8" ry="3.4" /></g>
                   <path class="mund" d="M44 47 Q50 51 56 47" />
-                  <circle class="wange" cx="36" cy="44" r="3" /><circle class="wange" cx="64" cy="44" r="3" />
                   <g class="brille"><circle cx="42" cy="37" r="6" /><circle cx="58" cy="37" r="6" /><path d="M48 37 L52 37" /></g>
                 </g>
               </g>
             </svg>
-            <div class="zz" aria-hidden="true"><span>z</span><span>z</span><span>Z</span></div>
           </div>
+          <div id="blase" class="blase" hidden></div>
+          <div id="zz" class="zz" aria-hidden="true" hidden><span>z</span><span>z</span><span>Z</span></div>
         </div>
-        <div id="status" class="status leise"></div>
+        <div class="kopfzeile">
+          <div class="zeit"><span id="uhr" class="uhr">--:--</span><span id="lage-text" class="datum"></span></div>
+          <span class="platz"></span>
+          <button id="knopf-dorf" class="rund" type="button" title="Dorf-Fenster zeigen" aria-label="Dorf-Fenster zeigen"><svg class="ikon"><use href="#i-haus" /></svg></button>
+          <button id="knopf-einstellungen" class="rund" type="button" title="Einstellungen" aria-label="Einstellungen"><svg class="ikon"><use href="#i-regler" /></svg></button>
+        </div>
+        <div id="status" class="status"></div>
       </section>
 
       <!-- Chat -->
       <section id="chat" aria-label="Chat mit Edgar">
+        <div class="chat-kopf">
+          <span class="punkt" aria-hidden="true"></span>
+          <b>Edgar</b>
+          <span id="zustand-text" class="leise">bereit</span>
+        </div>
         <!-- E298: Edgars Vorhaben am PC (Erlauben/Nein) bzw. „Hände am PC“ mit Not-Aus -->
         <div id="hand" class="hand" hidden></div>
         <div id="verlauf" class="verlauf" role="log" aria-live="polite"></div>
-        <div id="wartet" class="wartet leise" hidden></div>
-        <div class="schnell" id="schnell">
-          <button type="button" data-text="Was steht heute an?">Heute</button>
-          <button type="button" data-text="Zeig mir meine offenen To-dos.">To-dos</button>
-          <button type="button" data-text="Starte einen Pomodoro.">🍅 Pomodoro</button>
-          <button type="button" data-text="Was macht der Bürgermeister gerade?">Bürgermeister</button>
+        <div class="unten" id="unten">
+          <div id="wartet" class="wartet" hidden></div>
+          <div class="schnell" id="schnell">
+            <button type="button" data-text="Was steht heute an?">Heute</button>
+            <button type="button" data-text="Zeig mir meine offenen To-dos.">To-dos</button>
+            <button type="button" data-text="Starte einen Pomodoro.">Pomodoro</button>
+            <button type="button" data-text="Was macht der Bürgermeister gerade?">Bürgermeister</button>
+          </div>
+          <form id="eingabe" class="eingabe">
+            <textarea id="text" rows="1" placeholder="Nachricht an Edgar" spellcheck="true" aria-label="Nachricht an Edgar"></textarea>
+            <button id="stopp" class="stopp" type="button" title="Stopp (Not-Aus)" aria-label="Stopp" hidden><svg class="ikon"><use href="#i-stopp" /></svg></button>
+            <button id="senden" class="senden" type="submit" title="Senden (Enter)" aria-label="Senden" disabled><svg class="ikon"><use href="#i-pfeil-hoch" /></svg></button>
+          </form>
         </div>
-        <form id="eingabe" class="eingabe">
-          <textarea id="text" rows="1" placeholder="Sag Edgar, was er tun soll …" spellcheck="true"></textarea>
-          <button id="stopp" class="stopp" type="button" title="Stopp (Not-Aus)" hidden>■</button>
-          <button id="senden" class="senden" type="submit" title="Senden (Enter)">➤</button>
-        </form>
       </section>
 
       <!-- Bühne -->
@@ -74,7 +124,7 @@
         <div class="buehne-kopf">
           <h2 id="buehne-titel">Bühne</h2>
           <span class="platz"></span>
-          <button id="buehne-leeren" class="klein" type="button" title="Bühne leeren" hidden>✕</button>
+          <button id="buehne-leeren" class="rund" type="button" title="Bühne leeren" aria-label="Bühne leeren" hidden><svg class="ikon"><use href="#i-x" /></svg></button>
         </div>
         <div id="buehne-inhalt" class="buehne-inhalt"></div>
       </section>
@@ -82,58 +132,107 @@
 
     <!-- Einrichtung / Einstellungen -->
     <div id="einrichtung" class="decke" hidden>
-      <div class="karte-fenster">
-        <h2>Edgar einrichten</h2>
-        <div class="schritt">
-          <h3><span id="claude-haken">○</span> 1 · Edgars Kopf: Claude Code mit deinem Abo</h3>
-          <p id="claude-text" class="leise"></p>
-          <div id="claude-anleitung" hidden>
-            <p class="leise">Einmal im Terminal installieren (offizielles Installationsprogramm), dann <code>claude</code> starten und mit deinem Claude-Abo anmelden:</p>
-            <pre id="claude-befehl"></pre>
-            <div class="zeile"><button id="claude-pruefen" type="button">Nochmal prüfen</button></div>
-          </div>
+      <div class="blatt" role="dialog" aria-modal="true" aria-labelledby="e-titel">
+        <div class="blatt-kopf">
+          <h2 id="e-titel">Edgar einrichten</h2>
+          <button class="text-knopf" type="button" id="e-schliessen">Fertig</button>
         </div>
-        <div class="schritt">
-          <h3><span id="dorf-haken">○</span> 2 · Mit dem Dorf koppeln</h3>
-          <p class="leise">Im Dorf: Einstellungen → Cardputer &amp; Geräte → „Cardputer koppeln“ (gilt auch für Edgar). Den 6-stelligen Code hier eintragen.</p>
-          <form id="koppeln">
-            <label>Dorf-Adresse <input id="k-adresse" autocomplete="url" spellcheck="false" placeholder="https://…" required /></label>
-            <label>Code <input id="k-code" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" placeholder="123456" required /></label>
-            <div class="zeile">
-              <button class="haupt" type="submit" id="k-los">Koppeln</button>
-              <button type="button" id="entkoppeln" hidden>Entkoppeln</button>
+        <div class="blatt-inhalt">
+          <h3 class="gruppen-titel">Kopf und Dorf</h3>
+          <div class="gruppe">
+            <div class="schritt">
+              <div class="schritt-kopf"><span id="claude-haken" class="haken-zeichen" data-an="nein"></span><b>Claude Code mit deinem Abo</b></div>
+              <p id="claude-text" class="leise"></p>
+              <div id="claude-anleitung" hidden>
+                <p class="leise">Einmal im Terminal installieren (offizielles Installationsprogramm), dann <code>claude</code> starten und mit deinem Claude-Abo anmelden:</p>
+                <pre id="claude-befehl"></pre>
+                <div class="zeile"><button id="claude-pruefen" type="button">Nochmal prüfen</button></div>
+              </div>
             </div>
-          </form>
-        </div>
-        <div class="schritt">
-          <h3>🖐 PC</h3>
-          <p class="leise">Programme und Spiele startet Edgar direkt. Ansehen, Klicken und Tippen nur, wenn du sein Vorhaben erlaubst. Not-Aus: <b id="notaus-kuerzel">Strg+Alt+Leertaste</b>, Maus in die Ecke oben links oder ■.</p>
-          <div class="zeile">
-            <span>Freie Hand:</span>
-            <button type="button" class="frei" data-min="15">15 min</button>
-            <button type="button" class="frei" data-min="30">30 min</button>
-            <button type="button" class="frei" data-min="60">60 min</button>
-            <button type="button" id="protokoll-zeigen">Protokoll</button>
+            <div class="schritt">
+              <div class="schritt-kopf"><span id="dorf-haken" class="haken-zeichen" data-an="nein"></span><b>Mit dem Dorf koppeln</b></div>
+              <p class="leise">Im Dorf: Einstellungen → Cardputer &amp; Geräte → „Cardputer koppeln“ (gilt auch für Edgar). Den 6-stelligen Code hier eintragen.</p>
+              <form id="koppeln">
+                <label>Dorf-Adresse <input id="k-adresse" autocomplete="url" spellcheck="false" placeholder="https://…" required /></label>
+                <label>Code <input id="k-code" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" placeholder="123456" required /></label>
+                <div class="zeile">
+                  <button class="haupt" type="submit" id="k-los">Koppeln</button>
+                  <button type="button" id="entkoppeln" class="gefahr" hidden>Entkoppeln</button>
+                </div>
+              </form>
+            </div>
           </div>
-          <details>
-            <summary>Sperrliste – hier fasst Edgar nie etwas an</summary>
-            <p class="leise" id="sperr-eingebaut"></p>
-            <label>Eigene Einträge (je Zeile ein Wort aus Fenstertitel oder Programmname)<textarea id="sperr-eigene" rows="4" spellcheck="false"></textarea></label>
-            <div class="zeile"><button type="button" id="sperr-speichern">Sperrliste speichern</button></div>
-          </details>
-        </div>
-        <div class="schritt">
-          <h3>Gespräch</h3>
-          <div class="zeile">
-            <button type="button" id="neu-anfangen">Neu anfangen</button>
-            <span class="leise">Verlauf und Sitzung weg – was Edgar sich gemerkt hat, bleibt.</span>
+
+          <h3 class="gruppen-titel">Am PC</h3>
+          <div class="gruppe">
+            <div class="schritt">
+              <p class="leise">Programme und Spiele startet Edgar direkt. Ansehen, Klicken und Tippen nur, wenn du sein Vorhaben erlaubst. Not-Aus: <b id="notaus-kuerzel">Strg+Alt+Leertaste</b>, Maus in die Ecke oben links oder Stopp.</p>
+            </div>
+            <div class="reihe">
+              <span>Freie Hand</span>
+              <span class="segment">
+                <button type="button" class="frei" data-min="15">15 min</button>
+                <button type="button" class="frei" data-min="30">30 min</button>
+                <button type="button" class="frei" data-min="60">60 min</button>
+              </span>
+            </div>
+            <div class="reihe">
+              <span>Was Edgar am PC getan hat</span>
+              <button type="button" id="protokoll-zeigen">Protokoll</button>
+            </div>
+            <details class="schritt">
+              <summary>Sperrliste – hier fasst Edgar nie etwas an</summary>
+              <p class="leise" id="sperr-eingebaut"></p>
+              <label>Eigene Einträge (je Zeile ein Wort aus Fenstertitel oder Programmname)<textarea id="sperr-eigene" rows="4" spellcheck="false"></textarea></label>
+              <div class="zeile"><button type="button" id="sperr-speichern">Sperrliste speichern</button></div>
+            </details>
           </div>
+
+          <h3 class="gruppen-titel">Aussehen</h3>
+          <div class="gruppe">
+            <div class="reihe">
+              <span>Darstellung</span>
+              <span class="segment" id="e-farbe">
+                <button type="button" data-wert="auto">Automatisch</button>
+                <button type="button" data-wert="hell">Hell</button>
+                <button type="button" data-wert="dunkel">Dunkel</button>
+              </span>
+            </div>
+            <div class="reihe">
+              <span>Größe</span>
+              <span class="segment" id="e-groesse">
+                <button type="button" data-wert="90">Klein</button>
+                <button type="button" data-wert="100">Normal</button>
+                <button type="button" data-wert="115">Groß</button>
+                <button type="button" data-wert="130">Riesig</button>
+              </span>
+            </div>
+          </div>
+
+          <h3 class="gruppen-titel">Gespräch</h3>
+          <div class="gruppe">
+            <div class="reihe">
+              <span>Verlauf und Sitzung löschen<small class="leise">Was Edgar sich gemerkt hat, bleibt.</small></span>
+              <button type="button" id="neu-anfangen" class="gefahr">Neu anfangen</button>
+            </div>
+          </div>
+          <p class="fehler" id="e-fehler" role="alert"></p>
+          <p class="leise klein-text" id="e-version"></p>
         </div>
-        <p class="fehler" id="e-fehler" role="alert"></p>
-        <div class="zeile ende"><button class="haupt" type="button" id="e-schliessen">Fertig</button></div>
-        <p class="leise klein-text" id="e-version"></p>
       </div>
     </div>
-    <script src="edgar.js"></script>
+
+    <!-- eigene Rückfrage statt Browser-Dialog -->
+    <div id="dialog" class="decke oben" hidden>
+      <div class="frage" role="alertdialog" aria-modal="true" aria-labelledby="d-titel">
+        <h3 id="d-titel"></h3>
+        <p id="d-text"></p>
+        <div class="frage-knoepfe">
+          <button type="button" id="d-nein">Abbrechen</button>
+          <button type="button" id="d-ja" class="stark">OK</button>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="edgar.js"></script>
   </body>
 </html>
