@@ -122,7 +122,7 @@ export const BUERGERMEISTER_WERKZEUGE: DorfWerkzeug[] = [
 /**
  * E296: nur Edgar (rolle: assistent, Leifs Ansprechpartner im Edge-Fenster). zeigen legt eine Karte in seinen Chat (nur ein
  * Verweis, die App zeichnet live), rathaus_auftrag gibt Größeres als Schreibtisch-Aufgabe an den Bürgermeister, edgar_merken
- * pflegt sein eigenes Gedächtnis (Rathaus/edgar/gedaechtnis.md). Die WerkzeugKiste lehnt sie ohne Edgar-Kontext ab.
+ * pflegt sein eigenes Gedächtnis (Rathaus/edgar/memory.md). Die WerkzeugKiste lehnt sie ohne Edgar-Kontext ab.
  */
 export const EDGAR_WERKZEUGE: DorfWerkzeug[] = ['zeigen', 'rathaus_auftrag', 'edgar_merken'];
 /**

@@ -1,8 +1,10 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import QRCode from 'qrcode';
 import type { Anschluss, GeraetInfo, GeraetKopplung, Ich, Konflikt, ProgrammeInfo, SitzungInfo } from '@dorf/shared';
 import { istProgramm } from '../programm/desktop';
+import { amPc } from '../edge/fenster';
+import { ausfuehren } from '../befehle/befehle';
 import { api, ApiFehler } from '../api';
 import { bibliothekUrl, linkKlick, navigieren, useOrt } from '../router';
 import { updateInstallieren, updateSuchen } from '../aktualisierung';
@@ -122,7 +124,7 @@ function AppleEinstellungen() {
     ],
     [
       { id: 'sitzungen', titel: 'Angemeldete Geräte', symbol: 'personen', farbe: 'indigo', inhalt: () => <Sitzungen /> },
-      { id: 'geraete', titel: 'Cardputer & Geräte', symbol: 'handy', farbe: 'tuerkis', inhalt: () => <Geraete /> },
+      { id: 'geraete', titel: 'Edgar & Geräte', symbol: 'handy', farbe: 'tuerkis', inhalt: () => <Geraete /> },
       { id: 'zweitfaktor', titel: 'Zweiter Faktor', symbol: 'schild', farbe: 'gruen', inhalt: () => <Zweitfaktor aktiv={!!ich.data?.totpAktiv} />, wert: ich.data ? (ich.data.totpAktiv ? 'Aktiv' : 'Aus') : undefined },
       { id: 'passwort', titel: 'Passwort', symbol: 'schloss', farbe: 'grau', inhalt: () => <PasswortAendern /> },
     ],
@@ -438,6 +440,39 @@ function Sitzungen() {
   );
 }
 
+/** E308: Edgar einrichten – Schritte an EINER Stelle (vorher nur in der Anleitung und in seinem eigenen Fenster) */
+function EdgarEinrichten({ codeHolen, code }: { codeHolen: () => void; code: ReactNode }) {
+  const [pc] = useState(amPc);
+  return (
+    <div className="karte" id="edgar">
+      <h2>Edgar</h2>
+      <p className="leise">
+        Edgar ist dein Assistent auf dem Xeneon Edge. Er lebt im Windows-Programm des Dorfs, denkt mit deinem Claude-Abo und bedient das Dorf mit einem eigenen Schlüssel. Sein Gedächtnis steht in <code>Rathaus/edgar/memory.md</code>, wie er sein soll, schreibst du in <code>Rathaus/edgar/personality.md</code>.
+      </p>
+      <ol className="edgar-schritte">
+        <li>
+          <b>Programm installieren:</b> unter <a href="/einstellungen?bereich=programme" onClick={linkKlick}>Programme für Mac und Windows</a> herunterladen und starten (Windows warnt, weil es nicht signiert ist: „Weitere Informationen“ → „Trotzdem ausführen“).
+        </li>
+        <li>
+          <b>Claude Code mit deinem Abo:</b> in PowerShell <code>irm https://claude.ai/install.ps1 | iex</code>, dann einmal <code>claude</code> starten und anmelden.
+        </li>
+        <li>
+          <b>Koppeln:</b> <button type="button" onClick={codeHolen}>Code holen</button> – dann rechts unten in der Taskleiste auf das Dorf-Symbol → „Edgar öffnen“ und dort Code und Dorf-Adresse <code>{window.location.host}</code> eintragen.
+        </li>
+        <li>
+          <b>Auf den Edge:</b> Läuft der Edge als erweiterter Bildschirm, legt das Programm Edgar beim Start randlos darauf. „Beim Anmelden starten“ im selben Menü anhaken.
+        </li>
+      </ol>
+      {code}
+      {pc && (
+        <button type="button" onClick={() => ausfuehren('edge.fenster')}>
+          Edgar öffnen
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** E182: Cardputer koppeln (Code 6 Ziffern, 5 min, einmalig) und gekoppelte Geräte sperren */
 function Geraete() {
   const qc = useQueryClient();
@@ -456,11 +491,20 @@ function Geraete() {
     return () => clearInterval(t);
   }, [kopplung, gekoppelt]);
   const neu = () => qc.invalidateQueries({ queryKey: ['geraete'] });
-  return (
-    <div className="karte" id="geraete">
-      <h2>Geräte</h2>
-      <p className="leise">Kleine Geräte wie der Cardputer melden sich mit einem eigenen Schlüssel an und sehen nur ihre Geräte-Schnittstelle.</p>
-      {fehler && <p className="fehler">{fehler}</p>}
+  // E308: Wo der Code geholt wurde (Edgar-Kasten oder Geräte), dort steht er auch
+  const [vonEdgar, setVonEdgar] = useState(false);
+  const codeHolen = (edgar: boolean) =>
+    api<GeraetKopplung>('/api/geraete/kopplung', { body: {} })
+      .then((k) => {
+        setFehler('');
+        setAnzahlBeiCode(anzahl);
+        setJetzt(Date.now());
+        setVonEdgar(edgar);
+        setKopplung(k);
+      })
+      .catch((e) => setFehler(fehlertext(e)));
+  const codeAnzeige = (
+    <>
       {kopplung && !gekoppelt && rest > 0 && (
         <div className="kopplung" role="status">
           <div className="kopplung-code" aria-label="Kopplungscode">
@@ -470,7 +514,7 @@ function Geraete() {
             noch {Math.floor(rest / 60)}:{String(rest % 60).padStart(2, '0')} gültig, nur einmal
           </div>
           <p>
-            Am Cardputer: <b>Agentendorf → Einstellungen → Koppeln</b>, als Dorf-Adresse <code>{window.location.host}</code> und dann diesen Code eintippen. Für Edgar im Programm: ⚙ in seinem Fenster, dort den Code eintragen.
+            Am Cardputer: <b>Agentendorf → Einstellungen → Koppeln</b>, als Dorf-Adresse <code>{window.location.host}</code> und dann diesen Code eintippen. Für Edgar: im Programm „Edgar öffnen“, dort Code und Adresse eintragen.
           </p>
         </div>
       )}
@@ -479,58 +523,56 @@ function Geraete() {
         <p>
           <span className="abzeichen gut">
             <IkonText text="Gekoppelt ✓" />
-          </span> Der Cardputer ist jetzt mit dem Dorf verbunden.
+          </span> Das Gerät ist jetzt mit dem Dorf verbunden.
         </p>
       )}
-      {g.data && g.data.length > 0 && (
-        <table className="tabelle">
-          <thead>
-            <tr>
-              <th>Gerät</th>
-              <th>Zuletzt gesehen</th>
-              <th>IP</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {g.data.map((x) => (
-              <tr key={x.id}>
-                <td>{x.name}</td>
-                <td>{zeit(x.zuletzt)}</td>
-                <td>{x.ip}</td>
-                <td>
-                  <button
-                    className="gefahr"
-                    onClick={() => {
-                      if (!confirm(`„${x.name}“ sperren? Das Gerät muss danach neu gekoppelt werden.`)) return;
-                      api(`/api/geraete/${encodeURIComponent(x.id)}`, { methode: 'DELETE' })
-                        .then(neu)
-                        .catch((e) => setFehler(fehlertext(e)));
-                    }}
-                  >
-                    Sperren
-                  </button>
-                </td>
+    </>
+  );
+  return (
+    <>
+      <EdgarEinrichten codeHolen={() => void codeHolen(true)} code={vonEdgar ? codeAnzeige : null} />
+      <div className="karte" id="geraete">
+        <h2 className="immer">Geräte</h2>
+        <p className="leise">Kleine Geräte wie der Cardputer melden sich mit einem eigenen Schlüssel an und sehen nur ihre Geräte-Schnittstelle.</p>
+        {fehler && <p className="fehler">{fehler}</p>}
+        {!vonEdgar && codeAnzeige}
+        {g.data && g.data.length > 0 && (
+          <table className="tabelle">
+            <thead>
+              <tr>
+                <th>Gerät</th>
+                <th>Zuletzt gesehen</th>
+                <th>IP</th>
+                <th />
               </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      <button
-        onClick={() =>
-          api<GeraetKopplung>('/api/geraete/kopplung', { body: {} })
-            .then((k) => {
-              setFehler('');
-              setAnzahlBeiCode(anzahl);
-              setJetzt(Date.now());
-              setKopplung(k);
-            })
-            .catch((e) => setFehler(fehlertext(e)))
-        }
-      >
-        Cardputer koppeln
-      </button>
-    </div>
+            </thead>
+            <tbody>
+              {g.data.map((x) => (
+                <tr key={x.id}>
+                  <td>{x.name}</td>
+                  <td>{zeit(x.zuletzt)}</td>
+                  <td>{x.ip}</td>
+                  <td>
+                    <button
+                      className="gefahr"
+                      onClick={() => {
+                        if (!confirm(`„${x.name}“ sperren? Das Gerät muss danach neu gekoppelt werden.`)) return;
+                        api(`/api/geraete/${encodeURIComponent(x.id)}`, { methode: 'DELETE' })
+                          .then(neu)
+                          .catch((e) => setFehler(fehlertext(e)));
+                      }}
+                    >
+                      Sperren
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        <button onClick={() => void codeHolen(false)}>Cardputer koppeln</button>
+      </div>
+    </>
   );
 }
 

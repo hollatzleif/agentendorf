@@ -10,10 +10,14 @@ import type { WerkzeugAufrufErgebnis, WerkzeugDefinition } from './werkzeuge.js'
  *   Filter) – die App zeichnet sie live aus dem, was das Dorf ohnehin hat (Timer ticken, To-dos lassen sich abhaken).
  * - rathaus_auftrag: Größeres geht als Schreibtisch-Aufgabe an den Bürgermeister (eigener Chat im Rathaus, dort Helfer/Pläne).
  *   Ist sie fertig, meldet das Dorf es in Edgars Chat (genau einmal).
- * - edgar_merken: sein eigenes Gedächtnis (Rathaus/edgar/gedaechtnis.md), ganze neue Fassung, alte ins Archiv.
+ * - edgar_merken: sein eigenes Gedächtnis (Rathaus/edgar/memory.md), ganze neue Fassung, alte ins Archiv.
  */
 export type EdgarWerkzeug = 'zeigen' | 'rathaus_auftrag' | 'edgar_merken';
-export const EDGAR_GEDAECHTNIS = 'Rathaus/edgar/gedaechtnis.md';
+/** E308: ein Gedächtnis für beide Edgars (Edge-Fenster im Dorf und Programm am PC) – früher gedaechtnis.md */
+export const EDGAR_GEDAECHTNIS = 'Rathaus/edgar/memory.md';
+/** E308: Persönlichkeit – nur Leif schreibt sie; die Sicherheitsregeln setzt der Code danach */
+export const EDGAR_PERSOENLICHKEIT = 'Rathaus/edgar/personality.md';
+export const EDGAR_GEDAECHTNIS_ALT = 'Rathaus/edgar/gedaechtnis.md';
 export const MAX_EDGAR_GEDAECHTNIS = 12_000;
 
 export interface EdgarHandler {

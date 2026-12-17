@@ -2049,10 +2049,12 @@ test('Einstellungen: Cardputer koppeln – Code, Gerät erscheint, Sperren → S
   await anmelden(page);
   await page.goto('/einstellungen');
   await page.getByRole('button', { name: 'Cardputer koppeln' }).click();
-  const code = ((await page.getByLabel('Kopplungscode').textContent()) ?? '').trim();
+  // E308: die Adresse steht auch im Edgar-Kasten darüber – hier zählt der Geräte-Kasten
+  const geraete = page.locator('#geraete');
+  const code = ((await geraete.getByLabel('Kopplungscode').textContent()) ?? '').trim();
   expect(code).toMatch(/^\d{6}$/);
-  await expect(page.getByText('Agentendorf → Einstellungen → Koppeln')).toBeVisible();
-  await expect(page.getByText(new URL(ORIGIN).host, { exact: true })).toBeVisible();
+  await expect(geraete.getByText('Agentendorf → Einstellungen → Koppeln')).toBeVisible();
+  await expect(geraete.getByText(new URL(ORIGIN).host, { exact: true })).toBeVisible();
   await expect(page.getByText(/noch [45]:\d\d gültig/)).toBeVisible();
   // der Cardputer koppelt sich (eigene Anfrage, ohne Cookie und ohne Origin)
   const name = `Cardputer ${info.project.name}`;

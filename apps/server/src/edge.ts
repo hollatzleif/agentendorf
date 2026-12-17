@@ -12,7 +12,7 @@ import type { Buergermeister } from './agenten/buergermeister.js';
 import { aktionLaden } from './agenten/aktionen.js';
 import { ersetzen } from './agenten/gedaechtnis.js';
 import { fremdinhaltHuelle } from './agenten/leine.js';
-import { EDGAR_GEDAECHTNIS, type EdgarHandler } from './agenten/werkzeuge-edgar.js';
+import { EDGAR_GEDAECHTNIS, EDGAR_PERSOENLICHKEIT, type EdgarHandler } from './agenten/werkzeuge-edgar.js';
 import { DorfFehler } from './fehler.js';
 
 /**
@@ -242,6 +242,8 @@ export class EdgeDienst implements EdgarHandler {
 
   async kontext(chatId: string): Promise<string> {
     const g = (await this.a.vault.lesen(EDGAR_GEDAECHTNIS).catch(() => null))?.inhalt.trim() ?? '';
+    // E308: Leifs Beschreibung, wie Edgar sein soll – vor den Regeln der Aktion, die danach gelten
+    const p = (await this.a.vault.lesen(EDGAR_PERSOENLICHKEIT).catch(() => null))?.inhalt.trim() ?? '';
     const b = this.standLesen(STAND_BUEHNE);
     const z = b ? this.kartenZeile(b) : undefined;
     const buehne = z && z.chat_id === chatId ? `„${z.titel}“ – ${karteBeschreiben(this.karte(z))}` : 'nichts (leer)';
@@ -251,12 +253,13 @@ export class EdgeDienst implements EdgarHandler {
         .all(chatId) as { titel: string; status: string; chat_id: string | null }[]
     ).map((x) => `- ${x.titel} (${x.status}${x.chat_id ? `, Chat ${x.chat_id}` : ''})`);
     const a = await aktionLaden(this.a.vault, EDGAR_AKTION).catch(() => null);
-    return `<edgar>
+    return `${p ? `<edgar_persoenlichkeit pfad="${EDGAR_PERSOENLICHKEIT}">\n${p}\n</edgar_persoenlichkeit>\n\n` : ''}<edgar>
 ${a?.prompt ?? 'Du bist Edgar, Leifs Assistent im Edge-Fenster.'}
 </edgar>
 
 <edge_fenster>
 Du sprichst mit Leif im Edge-Fenster (Touch-Bildschirm neben seinem Monitor). Gerade groß auf der Bühne: ${buehne}.
+Du läufst auf dem Dorf-Server und kommst NICHT an Leifs PC. Will er etwas am PC (Programm oder Spiel starten, klicken, tippen, auf den Bildschirm schauen), sag ihm in einem Satz, dass das der Edgar im Windows-Programm kann, und wo er ihn einrichtet: Einstellungen → Edgar & Geräte. Danach öffnet der Edgar-Knopf im Dorf den Programm-Edgar.
 Bezieht er sich auf „das“, „hier“, „die Seite“, meint er meist das. Zeig, worüber ihr redet, mit zeigen.
 ${offen.length ? `Aufgaben, die du ans Rathaus gegeben hast und die noch laufen:\n${offen.join('\n')}` : 'Keine offenen Rathaus-Aufgaben.'}
 </edge_fenster>

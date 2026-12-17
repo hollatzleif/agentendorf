@@ -879,3 +879,7 @@ html[data-design='apple'] .eingabe-dialog {
 html[data-design='apple'] .eingabe-dialog :is(textarea, input) {
   border: 0; border-radius: var(--a-r-m); background: var(--a-fuellung); color: var(--a-text); padding: 0.55rem 0.7rem; font: var(--a-body);
 }
+/* E308: Edgar-Knopf als Glas-Pille mit Aufschrift */
+html[data-design='apple'] .a-glasknopf.edge-knopf-apple { display: inline-flex; gap: 0.35rem; width: auto; padding: 0 0.85rem 0 0.7rem; border-radius: 99px; font: var(--a-subhead); font-weight: 600; }
+/* E308: zweite Karte im selben Bereich (Edgar & Geräte) behält ihre Überschrift */
+html[data-design='apple'] .a-einstellungen-bereich .karte > h2.immer:first-child { display: block; font: var(--a-title3); margin: 0.2rem 0 0.4rem; }

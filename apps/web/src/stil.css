@@ -2412,3 +2412,6 @@ a.ablage-titel:hover { text-decoration: underline; }
 @keyframes diktat-puls { 50% { opacity: 0.3; } }
 @media (prefers-reduced-motion: reduce) { .diktat-punkt { animation: none; } }
 .schnell-fuss > .leise { flex: 1; }
+/* E308: Edgar-Knopf mit Aufschrift (das Symbol allein war nicht zu finden) */
+.kopf .dunkel-schalter.edge-knopf { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.9rem; font-weight: 600; }
+.kopf .dunkel-schalter.edge-knopf svg { font-size: 1.1rem; }

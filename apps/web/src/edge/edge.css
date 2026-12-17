@@ -129,6 +129,21 @@ html[data-edge-fenster] #root {
 .edge-chip b {
   font-variant-numeric: tabular-nums;
 }
+/* E308: langer Text (Termin, Aufgabe) endet mit „…“, statt die Spalte zu verbreitern */
+.edge-chip {
+  justify-content: flex-start;
+  max-width: 100%;
+  flex-shrink: 0;
+}
+.edge-chip-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.edge-fenster[data-lage='quer'] .edge-status {
+  overflow-x: hidden;
+}
 .edge-chip.pause {
   opacity: 0.7;
 }
@@ -164,8 +179,8 @@ html[data-edge-fenster] #root {
   background: rgb(255 255 255 / 0.14);
 }
 .edge-menue {
-  position: absolute;
-  z-index: 5;
+  position: fixed;
+  z-index: 50;
   display: flex;
   flex-direction: column;
   min-width: 13rem;
@@ -175,14 +190,6 @@ html[data-edge-fenster] #root {
   border: var(--e-rand-dick);
   border-radius: 12px;
   box-shadow: 0 10px 30px rgb(0 0 0 / 0.25);
-}
-.edge-fenster[data-lage='quer'] .edge-menue {
-  bottom: 110%;
-  left: 0;
-}
-.edge-fenster[data-lage='hochkant'] .edge-menue {
-  top: 110%;
-  right: 0;
 }
 .edge-menue button {
   padding: 8px 10px;
@@ -669,4 +676,8 @@ html[data-design='apple'] .edge-klingelt {
 }
 html[data-design='apple'] .edge-karte-klein {
   border-left-width: 1px;
+}
+html[data-design='apple'] .edge-menue button {
+  justify-content: flex-start;
+  text-align: left;
 }

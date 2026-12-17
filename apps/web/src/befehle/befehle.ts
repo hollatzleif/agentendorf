@@ -82,7 +82,7 @@ export const FESTE: Fest[] = [
     ['todo.neu', 'Neues To-do', ['N'], neuesTodo],
     ['eingang', 'Eingang: To-do, Termin, Notiz oder Auftrag', ['E'], () => window.dispatchEvent(new Event('dorf:eingang'))],
     ['dunkel', 'Hell/Dunkel umschalten', undefined, () => schnellDunkelUmschalten()],
-    ['edge.fenster', 'Edge-Fenster öffnen (Edgar auf dem Xeneon Edge)', undefined, () => void edgeFensterMitHinweis()],
+    ['edge.fenster', 'Edgar öffnen (Edge-Fenster auf dem Xeneon Edge)', undefined, () => void edgeFensterMitHinweis()],
     ['zurueck', 'Zurück (Verlauf)', undefined, () => history.back()],
     ['vor', 'Vor (Verlauf)', undefined, () => history.forward()],
     ['nach-oben', 'Nach oben scrollen', undefined, () => window.scrollTo({ top: 0, behavior: 'smooth' })],

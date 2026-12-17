@@ -28,6 +28,7 @@ import { Hafen, kryptoBewertenBauen, kryptoInternRouten } from './krypto-dorf.js
 import type { KryptoUebersicht } from '@dorf/shared';
 import { Schreibtisch } from './schreibtisch.js';
 import { EdgeDienst } from './edge.js';
+import { EDGAR_GEDAECHTNIS, EDGAR_GEDAECHTNIS_ALT } from './agenten/werkzeuge-edgar.js';
 import { Buergermeister } from './agenten/buergermeister.js';
 import fs from 'node:fs';
 import { TelegramBot } from './telegram/bot.js';
@@ -74,6 +75,8 @@ import { Boerse, eodhdKlient, ezbKurs, type BoerseKlient, type Fremdwaehrung } f
 const PFLICHT_DATEIEN = [
   'Rathaus/aktionen/buergermeister.md',
   'Rathaus/aktionen/edgar.md', // E296
+  'Rathaus/edgar/memory.md', // E308
+  'Rathaus/edgar/personality.md', // E308
   '00_Stadtordnung/telegram.md',
   '00_Stadtordnung/aufwachen.md',
   '00_Stadtordnung/rundgang.md',
@@ -241,6 +244,12 @@ export async function dorfStarten(
   const db = dbOeffnen(path.join(konfig.datenDir, 'dorf.db'));
   const vault = new VaultDienst(konfig.vaultDir, uhr);
   const angelegt = await vault.ausVorlage(konfig.vorlageDir);
+  // E308: Edgars Gedächtnis heißt jetzt memory.md (neben personality.md) – das alte einmal umbenennen
+  try {
+    if ((await vault.existiert(EDGAR_GEDAECHTNIS_ALT)) && !(await vault.existiert(EDGAR_GEDAECHTNIS))) await vault.verschieben(EDGAR_GEDAECHTNIS_ALT, EDGAR_GEDAECHTNIS);
+  } catch (e) {
+    console.warn(`E308: Edgars Gedächtnis nicht umbenannt: ${(e as Error).message}`);
+  }
   // E195: Ein Problem an EINER Vorlagendatei (z. B. ein Symlink dort – dem folgt das Dorf nicht mehr) darf den Start nie verhindern
   for (const p of PFLICHT_DATEIEN) {
     const quelle = path.join(konfig.vorlageDir, p);

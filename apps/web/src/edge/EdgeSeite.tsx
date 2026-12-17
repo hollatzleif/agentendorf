@@ -2,6 +2,7 @@
 // quer (2560 × 720): Status links · Chat · Bühne rechts groß. hochkant (720 × 2560): Status oben · Bühne · Chat · Eingabe unten.
 // Die Lage folgt der Fensterform (?lage=quer|hochkant nur für Tests).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { EDGE_DORF_NACHRICHT, WETTER_TEXT, type ChatDetail, type DorfStatus, type EdgeKarte, type EdgeStand, type KalenderAntwort, type WartetAuf } from '@dorf/shared';
 import { api, ApiFehler } from '../api';
@@ -123,6 +124,35 @@ function EdgeStatus({ stand, lage, buehneSetzen, zeigen }: { stand: EdgeStand; l
     .filter((t) => !t.ganztags && Date.parse(t.ende) > jetzt && ort(t.start).tag === heute)
     .sort((a, b) => a.start.localeCompare(b.start))[0];
   const [menue, setMenue] = useState(false);
+  // E308: Das Menü hängt am <body> und sitzt fest am Knopf – in der schmalen Status-Spalte (overflow, Glas-Filter)
+  // wurde es sonst abgeschnitten (Leifs Edge bei wenig Höhe)
+  const menueKnopf = useRef<HTMLButtonElement>(null);
+  const [menueOrt, setMenueOrt] = useState<React.CSSProperties>({});
+  const menueUmschalten = () => {
+    const r = menueKnopf.current?.getBoundingClientRect();
+    if (r)
+      setMenueOrt(
+        lage === 'quer'
+          ? { left: Math.max(6, Math.min(r.left, window.innerWidth - 230)), bottom: Math.max(6, window.innerHeight - r.top + 6) }
+          : { right: Math.max(6, window.innerWidth - r.right), top: r.bottom + 6 },
+      );
+    setMenue((m) => !m);
+  };
+  useEffect(() => {
+    if (!menue) return;
+    const zu = (e: PointerEvent) => {
+      const z = e.target as Element | null;
+      if (!z?.closest('.edge-menue') && !menueKnopf.current?.contains(z)) setMenue(false);
+    };
+    const taste = (e: KeyboardEvent) => e.key === 'Escape' && setMenue(false);
+    window.addEventListener('pointerdown', zu);
+    window.addEventListener('keydown', taste);
+    window.addEventListener('resize', () => setMenue(false), { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', zu);
+      window.removeEventListener('keydown', taste);
+    };
+  }, [menue]);
   const z = k.data;
   const timerLaeuft = !!z && (z.timer.some((t) => t.status === 'laeuft') || z.pomodoro.status === 'laeuft');
   useEffect(() => {
@@ -161,7 +191,7 @@ function EdgeStatus({ stand, lage, buehneSetzen, zeigen }: { stand: EdgeStand; l
       )}
       {naechster && (
         <button type="button" className="edge-chip" onClick={() => zeigen({ art: 'termine', bereich: 'heute' })} title="Nächster Termin heute" data-testid="edge-status-termin">
-          📅 {Date.parse(naechster.start) <= jetzt ? 'jetzt' : ort(naechster.start).zeit} {naechster.titel.slice(0, 32)}
+          📅 <span className="edge-chip-text">{Date.parse(naechster.start) <= jetzt ? 'jetzt' : ort(naechster.start).zeit} {naechster.titel}</span>
         </button>
       )}
       {klingelt && (
@@ -171,7 +201,7 @@ function EdgeStatus({ stand, lage, buehneSetzen, zeigen }: { stand: EdgeStand; l
       )}
       {uhren.map((u) => (
         <button key={u.id} type="button" className={`edge-chip${u.pause ? ' pause' : ''}`} onClick={() => zeigen({ art: 'kirchturm' })} data-testid="edge-status-uhr">
-          ⏱️ <b>{dauerText(u.rest)}</b> {u.name}
+          ⏱️ <span className="edge-chip-text"><b>{dauerText(u.rest)}</b> {u.name}</span>
         </button>
       ))}
       {(wartet.data?.gesamt ?? 0) > 0 && (
@@ -181,24 +211,26 @@ function EdgeStatus({ stand, lage, buehneSetzen, zeigen }: { stand: EdgeStand; l
       )}
       {aufgaben.map(({ k: karte, a }) => (
         <button key={karte.id} type="button" className="edge-chip edge-rathaus" onClick={() => buehneSetzen(karte.id)} title="Aufgabe im Rathaus">
-          🏛️ {a!.titel.slice(0, 40)}
+          🏛️ <span className="edge-chip-text">{a!.titel}</span>
         </button>
       ))}
       <span className="edge-status-luecke" />
       <div className="edge-menue-box">
-        <button type="button" className="edge-klein-knopf" aria-haspopup="menu" aria-expanded={menue} onClick={() => setMenue((m) => !m)} aria-label="Menü">
+        <button ref={menueKnopf} type="button" className="edge-klein-knopf" aria-haspopup="menu" aria-expanded={menue} onClick={menueUmschalten} aria-label="Menü">
           ⋯
         </button>
-        {menue && (
-          <div className="edge-menue" role="menu">
+        {menue &&
+          createPortal(
+          <div className="edge-menue" role="menu" style={menueOrt} data-lage={lage}>
             <button type="button" role="menuitem" onClick={neu}>
               Neu anfangen
             </button>
             <button type="button" role="menuitem" onClick={() => (setMenue(false), imHauptfensterOeffnen(`/chats/${encodeURIComponent(stand.chatId)}`))}>
               Chat im Hauptfenster
             </button>
-          </div>
-        )}
+          </div>,
+          document.querySelector('.edge-fenster') ?? document.body,
+          )}
       </div>
     </header>
   );

@@ -157,7 +157,8 @@ apps/server     Node + Fastify + SQLite (better-sqlite3). Einstieg: src/start.ts
   src/edge.ts          E296 Edgar (Leifs Assistent im Edge-Fenster): Aktion Rathaus/aktionen/edgar.md mit rolle: assistent, EIN Dauer-Chat
                        (dorf_stand edge_chat), Karten edge_karten + Bühne (edge_buehne), Aufträge ans Rathaus (edge_auftraege, Rückmeldung genau
                        einmal über Schreibtisch.beiStatus, ≤ 10/h), Kontext <edge_fenster>, /api/edge*; Werkzeuge zeigen/rathaus_auftrag/
-                       edgar_merken in agenten/werkzeuge-edgar.ts (nur rolle assistent)
+                       edgar_merken in agenten/werkzeuge-edgar.ts (nur rolle assistent); E308: Rathaus/edgar/memory.md (Edgar pflegt) +
+                       personality.md (nur Leif, im Kontext vor der Aktion) – EIN Gedächtnis für Dorf- und Programm-Edgar
   src/kirchturm.ts     E74: Wecker/Timer/Pomodoro/Stoppuhr auf dem Server (Takt 1 s), Klingeln = Live-Ereignis; Glocke nur im Programm
   src/saxo.ts          E73: Saxo OpenAPI nur lesen (Code-Flow, Refresh-Token-Rotation in dorf_stand, nur 4 GET-Pfade); E222 Tagesstände + bewegung(tag), depot_* für Agenten
   src/uni/todo-bruecke.ts E71: Uni-Fristen → To-dos, Abhaken in beide Richtungen (uni_todos); Teilschritte aus Vorlage (E130)
@@ -435,6 +436,7 @@ Lokal: `COOKIE_SICHER=false` setzen, wenn ohne HTTPS getestet wird (Dev-Server �
 - [x] E213 (22.11.): Handschrift kann Mathe – Formeln ($…$ oder schlicht), Rechenwege am „=“ ausgerichtet, Brüche/Wurzeln/∑∫, Markdown-Tabellen mit Handgitter (handformel.py + Hershey); „=“ wird nicht mehr zu „-“
 - [x] E214 (22.11.): Handschrift realistischer – gerade Linien wie GoodNotes (Tabellen, Bruchstriche), ruhigere Formeln, gleichmäßiger Stift, Logik-Zeichen (∧ ∨ ¬ ↔ ⊢ ⊨ ⊤ ⊥ □), Wahrheitstafeln mittig
 - [x] E215 (22.11.): Handschrift `stil: einheitlich` (Standard) – EINE Hand für Text, Formeln und Tabellen (Schreiber-Profil je Dokument, jedes Zeichen einmalig verformt, Wortgrundlinien, Unterschneiden); `stil: ki` = KI-Modell für freien Fließtext
+- [x] E308 (17.12.): Edgar zu finden – Knopf „Edgar“ mit Aufschrift, Einstellungen „Edgar & Geräte“ mit Schritten und Code, `Rathaus/edgar/memory.md` + `personality.md` (Umbenennung von gedaechtnis.md), Dorf-Edgar verweist bei PC-Wünschen auf den Programm-Edgar, Status-Spalte bei wenig Höhe repariert; als Nächstes E309 Edgar als eigenes Programm, dann E310 Weg-Modus
 - [x] E307 (17.12.): Zwei Tests fester (nur Tests): Rust-Test zum Not-Aus wackelte (Not-Aus und Erlaubnis in derselben Millisekunde), E303-Test ohne `page.clock` (stellt nur das Datum vor) – die CI zu E304 und E305/E306 war an Tests rot, E301–E306 gehen erst mit einem grünen Lauf auf den Server
 - [x] E306 (17.12.): Edgars Fenster, achte Runde – Wecker zeigt „in 8 Std. 5 Min.“, Browser-Menü nur auf dem markierten Text selbst, Haken-Fläche bleibt in ihrer Zeile, Schnellknöpfe rollen nicht senkrecht; Funde einer unabhängigen Prüfung zu E305 – Programm-Update nötig
 - [x] E305 (17.12.): Edgars Fenster, siebte Runde – Finger-Bedienung (der Edge ist ein Touchscreen): Trefferflächen ab 44 px ohne das Bild zu ändern, kein hängendes „Maus drüber“ nach einem Tipp, kein Zoomen mit zwei Fingern, kein Browser-Menü (außer im Textfeld und auf markiertem Text) – Programm-Update nötig, Abnahme am echten Edge steht aus

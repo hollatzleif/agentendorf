@@ -26,6 +26,87 @@ test('E296: Knopf „Edge-Fenster“ nur am PC', async ({ page }, info) => {
   else await expect(page.getByTestId('edge-knopf').first()).toBeVisible();
 });
 
+// E308: Leif fand Edgar nicht – der Knopf trägt jetzt die Aufschrift „Edgar“ (beide Looks), die Einstellungen haben einen
+// eigenen Kasten mit den Schritten, und der Code steht dort, wo er geholt wurde.
+for (const design of ['dorf', 'apple'] as const) {
+  test(`E308 ${design}: Edgar ist zu finden – Knopf mit Aufschrift, Einstellungen „Edgar & Geräte“`, async ({ page }, info) => {
+    if (design === 'apple') await appleAn(page);
+    await anmelden(page);
+    if (info.project.name !== 'handy') {
+      const knopf = page.getByRole('button', { name: 'Edgar öffnen' }).first();
+      await expect(knopf).toBeVisible();
+      await expect(knopf).toContainText('Edgar');
+      // die Aufschrift liegt im Knopf und wird nicht abgeschnitten
+      const k = (await knopf.boundingBox())!;
+      const t = (await knopf.locator('.edge-knopf-text').boundingBox())!;
+      expect(t.x).toBeGreaterThanOrEqual(k.x - 0.5);
+      expect(t.x + t.width).toBeLessThanOrEqual(k.x + k.width + 0.5);
+    }
+    await page.goto('/einstellungen?bereich=geraete');
+    const kasten = page.locator('#edgar');
+    // im Apple-Look ersetzt der Bereichstitel die erste Überschrift; „Geräte“ darunter bleibt sichtbar
+    if (design === 'dorf') await expect(kasten.getByRole('heading', { name: 'Edgar' })).toBeVisible();
+    else await expect(page.getByRole('heading', { name: 'Edgar & Geräte' })).toBeVisible();
+    await expect(page.locator('#geraete').getByRole('heading', { name: 'Geräte' })).toBeVisible();
+    await expect(kasten).toContainText('Rathaus/edgar/personality.md');
+    await expect(kasten).toContainText('irm https://claude.ai/install.ps1 | iex');
+    await kasten.getByRole('button', { name: 'Code holen' }).click();
+    await expect(kasten.getByLabel('Kopplungscode')).toHaveText(/^\s*\d{6}\s*$/);
+    await expect(page.locator('#geraete').getByLabel('Kopplungscode')).toHaveCount(0);
+    await expect(kasten.getByRole('button', { name: 'Edgar öffnen' })).toHaveCount(info.project.name === 'handy' ? 0 : 1);
+    // der Link führt zu den Programmen
+    await kasten.getByRole('link', { name: 'Programme für Mac und Windows' }).click();
+    await expect(page).toHaveURL(/bereich=programme/);
+  });
+}
+
+// E308: Leifs Edge bei wenig Höhe (~1300×300): ein langer Termin verbreiterte die Status-Spalte (Text links abgeschnitten,
+// Rollbalken) und das ⋯-Menü wurde von der Spalte abgeschnitten.
+for (const design of ['dorf', 'apple'] as const) {
+  test(`E308 ${design}: Status-Spalte bei wenig Höhe – langer Termin mit „…“, Menü ganz sichtbar`, async ({ page }, info) => {
+    test.skip(info.project.name === 'handy', 'Das Edge-Fenster gibt es nur am PC');
+    if (design === 'apple') await appleAn(page);
+    const start = new Date(Date.now() + 3600_000).toISOString();
+    const ende = new Date(Date.now() + 2 * 3600_000).toISOString();
+    await page.route(/\/api\/kalender\?/, (r) =>
+      r.fulfill({ json: { modus: 'google', kalender: [], termine: [{ id: 't1', kalenderId: 'k', titel: 'Prüfung: AI UE – Quiz Topic 04 (Einheit 8/11, DL-Gruppe 344.108)', start, ende, ganztags: false }] } }),
+    );
+    await page.setViewportSize({ width: 1301, height: 296 });
+    await anmelden(page);
+    await page.goto('/edge');
+    const status = page.getByTestId('edge-status');
+    const chip = page.getByTestId('edge-status-termin');
+    await expect(chip).toBeVisible();
+    // die Spalte rollt nicht seitwärts, der Termin passt hinein und beginnt am linken Rand
+    expect(await status.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
+    const s = (await status.boundingBox())!;
+    const c = (await chip.boundingBox())!;
+    expect(c.x).toBeGreaterThanOrEqual(s.x);
+    expect(c.x + c.width).toBeLessThanOrEqual(s.x + s.width + 0.5);
+    const text = chip.locator('.edge-chip-text');
+    expect(await text.evaluate((e) => getComputedStyle(e).textOverflow)).toBe('ellipsis');
+    expect(await text.evaluate((e) => e.getBoundingClientRect().left - (e.parentElement as HTMLElement).getBoundingClientRect().left)).toBeGreaterThan(0);
+    // das Menü steht ganz im Fenster und lässt sich bedienen
+    await status.getByRole('button', { name: 'Menü' }).click();
+    const menue = page.getByRole('menu');
+    await expect(menue.getByRole('menuitem', { name: 'Chat im Hauptfenster' })).toBeVisible();
+    const m = (await menue.boundingBox())!;
+    expect(m.x).toBeGreaterThanOrEqual(0);
+    expect(m.y).toBeGreaterThanOrEqual(0);
+    expect(m.x + m.width).toBeLessThanOrEqual(1301);
+    expect(m.y + m.height).toBeLessThanOrEqual(296);
+    // Klick auf den Menüpunkt landet wirklich dort (nichts liegt darüber)
+    const mitte = await menue.getByRole('menuitem', { name: 'Neu anfangen' }).evaluate((e) => {
+      const r = e.getBoundingClientRect();
+      return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.textContent?.trim();
+    });
+    expect(mitte).toBe('Neu anfangen');
+    await foto(page, `e308-edge-klein-${design}`);
+    await page.keyboard.press('Escape');
+    await expect(menue).toHaveCount(0);
+  });
+}
+
 for (const design of ['dorf', 'apple'] as const) {
   for (const lage of ['quer', 'hochkant'] as const) {
     test(`E296 ${design} ${lage}: Edgar zeigt eine Tafel auf der Bühne`, async ({ page }, info) => {
