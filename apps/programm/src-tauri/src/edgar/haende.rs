@@ -854,7 +854,7 @@ impl Haende<'_> {
         if let Some(r) = entschieden(self.o) {
             return r;
         }
-        Ok(text("Leif hat noch nicht entschieden. Sag ihm in einem Satz, dass du auf sein OK auf dem Edge wartest, und beende deinen Zug. Sobald er entscheidet, bekommst du Bescheid."))
+        Ok(text("Leif hat noch nicht entschieden. Sag ihm in einem Satz, dass du auf sein OK wartest (am Edge oder, wenn er weg ist, in Telegram), und beende deinen Zug. Sobald er entscheidet, bekommst du Bescheid."))
     }
 
     pub fn aufrufen(&mut self, name: &str, a: &Value) -> Result<Inhalt, String> {

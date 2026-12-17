@@ -286,10 +286,14 @@ apps/programm  Etappe 6 (E66): Tauri-v2-Hülle für Mac/Windows. src-tauri/src/l
                 nur aus der Kennung, programm.txt je Programm, das andere starten (ohne Argumente), Umzug der Edgar-Daten beim ersten
                 Start. Edgar-Kern, Not-Aus, Hände nur im Modus Edgar; edge_fenster im Dorf startet nur Edgar.exe. Updates je Programm
                 (update_adresse: programme/latest.json bzw. programme/edgar/latest.json).
+                E310 Weg-Modus: edgar/weg.rs (Abgleich memory.md ↔ lokales Gedächtnis – bei Konflikt gilt der Vault, Edgars Fassung in
+                gedaechtnis.konflikt.md; personality.md nur lesen; Leerlauf GetLastInputInfo bzw. EDGAR_LEERLAUF_MS; Post lesen),
+                Edgar::weg_schleife (Faden: Post alle 5 s weg / 30 s da, Abgleich alle 10 min), Befehl edgar_weg (Knopf „Ich gehe“).
+                Telegram schickt nur das Dorf – das Programm kennt kein Bot-Token.
                 E297 Edgar im Programm: edgar/kopf.rs (unveränderte claude-CLI mit Leifs Abo, Argumente ohne Bash/Edit/Write, stream-json,
                 --resume), edgar/mcp.rs (das Programm selbst als MCP-Server `--edgar-mcp`, abgefangen in main.rs), edgar/dorf.rs (NUR Geräte-API,
                 gekoppelt wie der Cardputer), edgar/mod.rs (Warteschlange, Arbeiter, Verlauf/Gedächtnis in <Konfig>/edgar/), edgar_fenster.rs
-                (lokales Fenster „edgar“ + 17 Befehle, NUR capabilities/edgar.json); Oberfläche einrichten/edgar/ (Figur, Chat, Bühne, reines JS).
+                (lokales Fenster „edgar“ + 18 Befehle, NUR capabilities/edgar.json); Oberfläche einrichten/edgar/ (Figur, Chat, Bühne, reines JS).
                 E298 Hände am PC: edgar/haende.rs (pc_* – xcap/enigo; Erlaubnis NUR von der App in erlaubnis.json, Antrag/Not-Aus/
                 Sperrliste/Protokoll im Edgar-Ordner; ohne Fensterliste nichts anfassen), edgar/programme.rs (Starten nur aus der selbst
                 gesuchten Liste: Steam, Epic, Startmenü, Mac-Apps, .desktop), roter Rahmen „edgar-rahmen“ (zählt nie als Fenster),
@@ -439,6 +443,7 @@ Lokal: `COOKIE_SICHER=false` setzen, wenn ohne HTTPS getestet wird (Dev-Server �
 - [x] E213 (22.11.): Handschrift kann Mathe – Formeln ($…$ oder schlicht), Rechenwege am „=“ ausgerichtet, Brüche/Wurzeln/∑∫, Markdown-Tabellen mit Handgitter (handformel.py + Hershey); „=“ wird nicht mehr zu „-“
 - [x] E214 (22.11.): Handschrift realistischer – gerade Linien wie GoodNotes (Tabellen, Bruchstriche), ruhigere Formeln, gleichmäßiger Stift, Logik-Zeichen (∧ ∨ ¬ ↔ ⊢ ⊨ ⊤ ⊥ □), Wahrheitstafeln mittig
 - [x] E215 (22.11.): Handschrift `stil: einheitlich` (Standard) – EINE Hand für Text, Formeln und Tabellen (Schreiber-Profil je Dokument, jedes Zeichen einmalig verformt, Wortgrundlinien, Unterschneiden); `stil: ki` = KI-Modell für freien Fließtext
+- [x] E310 (17.12.): Edgars Weg-Modus – „Ich gehe“ oder 10 min Leerlauf → Edgar meldet sich per Telegram, Aufträge per `/edgar` oder Antwort, PC-Erlaubnis per signiertem Knopf (10 min, genau einmal), memory.md/personality.md aus `Rathaus/edgar/` abgeglichen – Programm-Update nötig, Leerlauf und echter Bot am PC abzunehmen
 - [x] E309 (17.12.): Edgar ist ein eigenes Programm (Edgar.exe, eigener Installer, läuft neben dem Agentendorf, übernimmt Kopplung und Verlauf), Browser-Edgar entfernt, Gedächtnis/Persönlichkeit über die Geräte-API – Installer kommt mit der CI, Abnahme an Leifs PC steht aus
 - [x] E308 (17.12.): Edgar zu finden – Knopf „Edgar“ mit Aufschrift, Einstellungen „Edgar & Geräte“ mit Schritten und Code, `Rathaus/edgar/memory.md` + `personality.md` (Umbenennung von gedaechtnis.md), Dorf-Edgar verweist bei PC-Wünschen auf den Programm-Edgar, Status-Spalte bei wenig Höhe repariert; als Nächstes E309 Edgar als eigenes Programm, dann E310 Weg-Modus
 - [x] E307 (17.12.): Zwei Tests fester (nur Tests): Rust-Test zum Not-Aus wackelte (Not-Aus und Erlaubnis in derselben Millisekunde), E303-Test ohne `page.clock` (stellt nur das Datum vor) – die CI zu E304 und E305/E306 war an Tests rot, E301–E306 gehen erst mit einem grünen Lauf auf den Server

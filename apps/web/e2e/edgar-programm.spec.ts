@@ -54,6 +54,11 @@ async function oeffnen(page: Page, stand: Stand) {
     ];
     const haende: Record<string, unknown> = { antrag: null, erlaubnis: null, letztes: null };
     w.__haende = haende;
+    // E310: Weg-Modus wie im Programm (knopf = Leif hat „Ich gehe“ gedrückt, sonst lange keine Eingabe)
+    let weg: Record<string, unknown> = { weg: false, knopf: false, grund: '', seit: null };
+    w.__weg = (an: boolean, grund = 'seit 10 Min. keine Eingabe') => { weg = { weg: an, knopf: false, grund: an ? grund : '', seit: an ? Date.now() : null }; };
+    // E310: ein Auftrag, der per Telegram kam
+    w.__telegram = (text: string) => eintraege.push({ nr: ++nr, von: 'leif', text, zeit: Date.now(), quelle: 'telegram' });
     w.__aufrufe = aufrufe;
     // Testhilfe: Edgar „schreibt“ gerade (entstehende Antwort) bzw. ist fertig
     w.__live = (text: string) => { live = text; zustand = text ? 'denkt' : zustand; };
@@ -64,7 +69,7 @@ async function oeffnen(page: Page, stand: Stand) {
     let standNr = 0;
     let letztesBild = '';
     const kennung = () => {
-      const bild = JSON.stringify([nr, zustand, live, buehneNr, haende]);
+      const bild = JSON.stringify([nr, zustand, live, buehneNr, haende, weg]);
       if (bild !== letztesBild) { letztesBild = bild; standNr++; }
       return `${standNr}-${bild.length}`;
     };
@@ -92,7 +97,7 @@ async function oeffnen(page: Page, stand: Stand) {
               // eine offene Abfrage, die eine Änderung beendet hat (nicht die Wartezeit)
               if (gewartet && Date.now() < ende) w.__geweckt = ((w.__geweckt as number) ?? 0) + 1;
             }
-            const antwort: Record<string, unknown> = { eintraege: eintraege.filter((e) => (e.nr as number) > seit), neuBegonnen: false, nr, zustand, live, wartend: 0, buehne, buehneNr, haende };
+            const antwort: Record<string, unknown> = { eintraege: eintraege.filter((e) => (e.nr as number) > seit), neuBegonnen: false, nr, zustand, live, wartend: 0, buehne, buehneNr, haende, weg };
             if (!st.alt) antwort.kennung = kennung();
             // Testhilfe: diese (dann schon veraltete) Antwort kommt erst später an
             if (w.__halten) {
@@ -201,6 +206,10 @@ async function oeffnen(page: Page, stand: Stand) {
           case 'edgar_stopp':
             if (st.stoppKaputt) throw 'Der Kopf antwortet nicht.';
             zustand = 'bereit';
+            return null;
+          case 'edgar_weg':
+            if (w.__wegKaputt) throw 'Das Dorf antwortet nicht.';
+            weg = args.weg ? { weg: true, knopf: true, grund: 'du hast „Ich gehe“ gedrückt', seit: Date.now() } : { weg: false, knopf: false, grund: '', seit: null };
             return null;
           case 'edgar_notaus':
             haende.erlaubnis = null;
@@ -1191,6 +1200,40 @@ test('E305: mit dem Finger – Trefferflächen ab 44 px, kein hängendes „Maus
   })).toBeLessThanOrEqual(0.01);
   expect(seitenFehler).toEqual([]);
   await kontext.close();
+});
+
+test('E310: „Ich gehe“ / „Bin da“ – Band, Knopf, Aufträge per Telegram sind markiert; ein Fehler springt zurück', async ({ page }) => {
+  await oeffnen(page, { gekoppelt: true, claude: '2.1.0' });
+  const knopf = page.locator('#knopf-weg');
+  const band = page.locator('#weg');
+  await expect(knopf).toHaveAttribute('aria-pressed', 'false');
+  await expect(band).toBeHidden();
+  await knopf.click();
+  await expect(knopf).toHaveAttribute('aria-pressed', 'true');
+  await expect(band).toBeVisible();
+  await expect(page.locator('#weg-text')).toContainText('Telegram');
+  expect((await aufrufe(page)).filter((a) => a.befehl === 'edgar_weg').map((a) => a.args)).toEqual([{ weg: true }]);
+  // ein Auftrag kommt per Telegram – an Leifs Nachricht steht, woher sie kam (als Text, nie als HTML)
+  await page.evaluate(() => (window as unknown as { __telegram: (t: string) => void }).__telegram('Was steht heute an? <b>x</b>'));
+  const nachricht = page.locator('#verlauf .nachricht.leif').last();
+  await expect(nachricht).toContainText('Was steht heute an? <b>x</b>');
+  await expect(nachricht.locator('.quelle')).toContainText('per Telegram');
+  await expect(nachricht.locator('b')).toHaveCount(0);
+  // „Bin da“ im Band holt Edgar zurück
+  await page.locator('#weg-zurueck').click();
+  await expect(band).toBeHidden();
+  await expect(knopf).toHaveAttribute('aria-pressed', 'false');
+  // Weg von selbst (lange keine Eingabe): Das Band zeigt den Grund
+  await page.evaluate(() => (window as unknown as { __weg: (a: boolean) => void }).__weg(true));
+  await expect(band).toBeVisible();
+  await expect(page.locator('#weg-text')).toContainText('keine Eingabe');
+  await page.evaluate(() => (window as unknown as { __weg: (a: boolean) => void }).__weg(false));
+  await expect(band).toBeHidden();
+  // das Programm lehnt ab: Der Knopf springt zurück, und Leif erfährt es
+  await page.evaluate(() => { (window as unknown as { __wegKaputt: boolean }).__wegKaputt = true; });
+  await knopf.click();
+  await expect(knopf).toHaveAttribute('aria-pressed', 'false');
+  await expect(band).toBeHidden();
 });
 
 test('E299: three.js liegt unverändert bei (Bytes wie im Paket)', () => {

@@ -54,6 +54,8 @@
         <symbol id="i-warnung" viewBox="0 0 24 24"><path d="M12 4.5 21 19.5H3zM12 10v4.5M12 17h.01" /></symbol>
         <symbol id="i-zahnrad" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4 18 18M18 6l-1.6 1.6M7.6 16.4 6 18" /></symbol>
         <symbol id="i-winkel" viewBox="0 0 24 24"><path d="M9 5.5l6.5 6.5L9 18.5" /></symbol>
+        <symbol id="i-tuer" viewBox="0 0 24 24"><path d="M6 20.5V5a1.5 1.5 0 0 1 1.5-1.5h9A1.5 1.5 0 0 1 18 5v15.5M4 20.5h16M14.5 12.5h.01" /></symbol>
+        <symbol id="i-flieger" viewBox="0 0 24 24"><path d="M20.5 4 3.5 11l6 2.5 2.5 6.5zM9.5 13.5 20.5 4" /></symbol>
         <symbol id="i-mond" viewBox="0 0 24 24"><path d="M19.5 14.5A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10z" /></symbol>
       </defs>
     </svg>
@@ -89,6 +91,7 @@
         <div class="kopfzeile">
           <div class="zeit"><span id="uhr" class="uhr">--:--</span><span id="lage-text" class="datum"></span></div>
           <span class="platz"></span>
+          <button id="knopf-weg" class="rund" type="button" title="Ich gehe – Edgar antwortet dir per Telegram" aria-label="Ich gehe" aria-pressed="false"><svg class="ikon"><use href="#i-tuer" /></svg></button>
           <button id="knopf-dorf" class="rund" type="button" title="Dorf-Fenster zeigen" aria-label="Dorf-Fenster zeigen"><svg class="ikon"><use href="#i-haus" /></svg></button>
           <button id="knopf-einstellungen" class="rund" type="button" title="Einstellungen" aria-label="Einstellungen"><svg class="ikon"><use href="#i-regler" /></svg></button>
         </div>
@@ -102,6 +105,8 @@
           <b>Edgar</b>
           <span id="zustand-text" class="leise">bereit</span>
         </div>
+        <!-- E310: Leif ist weg – Edgar antwortet per Telegram -->
+        <div id="weg" class="weg-band" role="status" hidden><svg class="ikon"><use href="#i-flieger" /></svg><span id="weg-text"></span><button id="weg-zurueck" type="button">Bin da</button></div>
         <!-- E298: Edgars Vorhaben am PC (Erlauben/Nein) bzw. „Hände am PC“ mit Not-Aus -->
         <div id="hand" class="hand" hidden></div>
         <div id="verlauf" class="verlauf" role="log" aria-live="polite" aria-busy="true"></div>

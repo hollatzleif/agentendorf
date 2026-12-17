@@ -251,6 +251,17 @@ section { position: relative; background: var(--flaeche); border-radius: var(--r
   transition: opacity 0.22s, transform 0.3s var(--feder-spring), background-color 0.18s; }
 .runter.da { opacity: 1; transform: none; pointer-events: auto !important; }
 .runter.neues::after { content: ''; position: absolute; right: -1px; top: -1px; width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--blau); box-shadow: 0 0 0 2px var(--flaeche); }
+/* E310: Weg-Modus */
+.weg-band { display: flex; align-items: center; gap: 0.5rem; margin: 0 0.6rem 0.4rem; padding: 0.4rem 0.45rem 0.4rem 0.75rem; border-radius: 0.9rem; font-size: 0.82rem;
+  background: color-mix(in srgb, var(--blau) 14%, var(--flaeche)); color: var(--text); }
+.weg-band[hidden] { display: none; }
+.weg-band > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.weg-band .ikon { flex: none; width: 1.1em; height: 1.1em; color: var(--blau); }
+.weg-band button { flex: none; font-size: 0.78rem; padding: 0.2rem 0.75rem; }
+#knopf-weg[aria-pressed="true"] { background: var(--blau); color: #fff; }
+.quelle { display: flex; align-items: center; gap: 0.25em; font-size: 0.7rem; opacity: 0.82; margin-top: 0.15rem; white-space: nowrap; }
+.quelle .ikon { width: 1em; height: 1em; }
+.nachricht.hinweis.telegram { color: color-mix(in srgb, var(--blau) 70%, var(--text2)); }
 .wartet { font-size: 0.78rem; color: var(--text2); padding: 0 0.5rem 0.3rem; }
 .schnell { display: flex; gap: 0.35rem; padding: 0 0 0.45rem; overflow-x: auto; scrollbar-width: none; }
 .schnell::-webkit-scrollbar { display: none; }

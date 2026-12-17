@@ -22,6 +22,7 @@
     "allow-edgar-notaus",
     "allow-edgar-protokoll",
     "allow-edgar-pc-bild",
-    "allow-edgar-sperrliste"
+    "allow-edgar-sperrliste",
+    "allow-edgar-weg"
   ]
 }

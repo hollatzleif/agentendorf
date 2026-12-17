@@ -47,4 +47,34 @@ JETZT=$(($(date +%s) * 1000))
 printf '{"nonce":"frei-selbsttest","was":"Freie Hand","erteilt":%s,"bis":%s,"frei":true,"abgelehnt":false}\n' "$JETZT" "$((JETZT + 600000))" > "$KONF/app.agentendorf.edgar/edgar/erlaubnis.json"
 AUS=$(lauf Edgar)
 echo "$AUS" | grep -q 'SELBSTTEST rahmen an' || { echo "FEHLER: der rote Rahmen kam nicht"; echo "$AUS" | tail -30; exit 1; }
+# E310: echt gekoppelt – Weg-Modus (Leerlauf nachgestellt) und Gedächtnis-Abgleich mit dem Vault gegen den Testserver
+TOKEN=$(python3 - "$DORF" "${DORF_PASSWORT:-e2e-Passwort-sehr-lang-1}" <<'PY'
+import json, sys, urllib.request
+from http.cookiejar import CookieJar
+basis, pw = sys.argv[1], sys.argv[2]
+o = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
+def post(pfad, body, kopf=None):
+    r = urllib.request.Request(basis + pfad, json.dumps(body).encode(), {"Content-Type": "application/json", "Origin": basis, **(kopf or {})})
+    return json.load(o.open(r))
+post("/api/anmeldung", {"passwort": pw})
+code = post("/api/geraete/kopplung", {})["code"]
+print(post("/api/geraet/koppeln", {"code": code, "name": "Edgar (Selbsttest)"})["token"])
+PY
+)
+[ ${#TOKEN} -ge 32 ] || { echo "FEHLER: Kopplung mit dem Testserver ging nicht"; exit 1; }
+printf '{"dorf":"%s/","token":"%s"}\n' "$DORF" "$TOKEN" > "$KONF/app.agentendorf.edgar/edgar/konto.json"
+MARKE="selbsttest-$(date +%s)"
+printf '# Gedächtnis\n\n- %s: Leif mag Tee und kurze Antworten; Spiele startet er abends über Steam.\n' "$MARKE" > "$KONF/app.agentendorf.edgar/edgar/gedaechtnis.md"
+AUS=$(EDGAR_LEERLAUF_MS=700000 lauf Edgar)
+echo "$AUS" | grep -E 'SELBSTTEST (weg|abgleich)' || true
+echo "$AUS" | grep -q 'SELBSTTEST abgleich Ok(Hochgeladen)' || { echo "FEHLER: Edgars Gedächtnis kam nicht in den Vault"; echo "$AUS" | tail -30; exit 1; }
+echo "$AUS" | grep -q 'SELBSTTEST weg gemeldet true' || { echo "FEHLER: der Weg-Modus wurde dem Dorf nicht gemeldet"; echo "$AUS" | tail -30; exit 1; }
+geraet() { curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' "$@"; }
+geraet "$DORF/api/geraet/edgar/dateien" | grep -q "$MARKE" || { echo "FEHLER: memory.md im Vault hat Edgars Fassung nicht"; exit 1; }
+geraet -X POST -d '{}' "$DORF/api/geraet/edgar/post" | grep -q '"weg":true' || { echo "FEHLER: das Dorf hält Leif nicht für weg"; exit 1; }
+[ -s "$KONF/app.agentendorf.edgar/edgar/persoenlichkeit.md" ] || { echo "FEHLER: personality.md kam nicht auf den PC"; exit 1; }
+# zurück am PC (keine Leerlauf-Angabe) → das Dorf erfährt es
+AUS=$(lauf Edgar)
+echo "$AUS" | grep -q 'SELBSTTEST weg gemeldet false' || { echo "FEHLER: die Rückkehr wurde dem Dorf nicht gemeldet"; echo "$AUS" | tail -30; exit 1; }
+geraet -X POST -d '{}' "$DORF/api/geraet/edgar/post" | grep -q '"weg":false' || { echo "FEHLER: das Dorf hält Leif noch für weg"; exit 1; }
 echo "Selbsttest bestanden: erlaubt nur, was freigegeben ist."

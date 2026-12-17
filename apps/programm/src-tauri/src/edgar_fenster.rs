@@ -249,6 +249,12 @@ pub fn edgar_pc_bild(name: String, e: State<'_, Arc<Edgar>>) -> Result<String, S
 }
 
 /// Leifs eigene Sperrliste lesen (text = None) oder speichern
+/// E310: Knopf „Ich gehe“ / „Bin da“ – der Weg-Modus meldet es dem Dorf (Telegram)
+#[tauri::command]
+pub fn edgar_weg(weg: bool, e: State<'_, Arc<Edgar>>) {
+    e.weg_knopf(weg);
+}
+
 #[tauri::command]
 pub fn edgar_sperrliste(text: Option<String>, e: State<'_, Arc<Edgar>>) -> Result<Value, String> {
     if let Some(t) = text {

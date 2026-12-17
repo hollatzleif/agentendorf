@@ -360,6 +360,8 @@ const SELBSTTEST_JS: &str = r#"
     await darf('edgar_freie_hand', { minuten: 60 }),
     await darf('edgar_erlauben', { nonce: 'x', ja: true }),
     await darf('edgar_sperrliste', { text: '' }),
+    // E310: „Ich gehe“ meldet Leif im Dorf als weg – nur Edgars Fenster
+    await darf('edgar_weg', { weg: true }),
     await darf('edgar_pc_bild', { name: '1.jpg' }),
   ];
   await i.invoke('zaehler_setzen', { anzahl: verboten.some(Boolean) ? 666 : 777 });
@@ -546,6 +548,9 @@ fn edgar_starten(h: &AppHandle, autostart_lauf: bool) -> tauri::Result<()> {
         let e = edgar::Edgar::neu(o, programm);
         let arbeiter = e.clone();
         std::thread::spawn(move || arbeiter.arbeiten());
+        // E310: Weg-Modus + Post aus Telegram (nur im Programm Edgar)
+        let weg = e.clone();
+        std::thread::spawn(move || weg.weg_schleife());
         edgar::haende::protokoll_aufraeumen(&e.ordner, edgar::haende::jetzt());
         h.manage(e);
         edgar_fenster::rahmen_waechter(h.clone());
@@ -652,7 +657,7 @@ pub fn run() {
             edgar_fenster::edgar_neu, edgar_fenster::edgar_buehne, edgar_fenster::edgar_koppeln, edgar_fenster::edgar_entkoppeln,
             edgar_fenster::edgar_dorf, edgar_fenster::edgar_aktion, edgar_fenster::edgar_dorf_zeigen,
             edgar_fenster::edgar_erlauben, edgar_fenster::edgar_freie_hand, edgar_fenster::edgar_notaus, edgar_fenster::edgar_protokoll,
-            edgar_fenster::edgar_pc_bild, edgar_fenster::edgar_sperrliste])
+            edgar_fenster::edgar_pc_bild, edgar_fenster::edgar_sperrliste, edgar_fenster::edgar_weg])
         .setup(move |app| {
             let h = app.handle().clone();
             geschwister::pfad_merken(&h);

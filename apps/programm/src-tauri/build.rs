@@ -30,6 +30,8 @@ fn main() {
         "edgar_protokoll",
         "edgar_pc_bild",
         "edgar_sperrliste",
+        // E310: Weg-Modus („Ich gehe“ / „Bin da“)
+        "edgar_weg",
     ])))
     .expect("tauri-build");
 }

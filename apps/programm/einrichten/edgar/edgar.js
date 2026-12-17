@@ -685,7 +685,11 @@ function kuerzen() {
 
 function eintragBauen(e) {
   let k;
-  if (e.von === 'leif') k = el('div', 'nachricht leif', e.text);
+  if (e.von === 'leif') {
+    k = el('div', 'nachricht leif', e.text);
+    // E310: kam per Telegram (Leif war weg)
+    if (e.quelle === 'telegram') { const q = el('div', 'quelle'); q.append(ikon('flieger'), el('span', '', 'per Telegram')); k.append(q); }
+  }
   else if (e.von === 'edgar') { k = el('div', 'nachricht edgar'); k.append(markdown(e.text)); }
   else if (e.von === 'werkzeug') k = tatZeile(...werkzeugText(e.text, e.karte));
   else if (e.von === 'karte') {
@@ -699,7 +703,7 @@ function eintragBauen(e) {
     }));
     k.append(b);
   } else if (e.von === 'fehler') k = el('div', 'nachricht fehler', e.text);
-  else k = el('div', 'nachricht hinweis', e.text);
+  else k = el('div', e.quelle === 'telegram' ? 'nachricht hinweis telegram' : 'nachricht hinweis', e.text);
   return k;
 }
 
@@ -848,6 +852,7 @@ async function abfragen(warten = 0) {
   $('stopp').hidden = !arbeitet;
   $('wartet').hidden = !n.wartend;
   $('wartet').textContent = n.wartend ? `Noch ${n.wartend} Nachricht${n.wartend > 1 ? 'en' : ''} in der Schlange` : '';
+  wegZeigen(n.weg);
   handZeigen(n.haende || {});
   const steuer = !!n.haende?.erlaubnis;
   if ((app.dataset.steuer === 'an') !== steuer) {
@@ -877,6 +882,34 @@ async function abfragen(warten = 0) {
   erstesMal = false;
   figurZeigen(n.zustand);
   return geaendert || neues > 0;
+}
+
+// E310: Weg-Modus – Knopf „Ich gehe“ / „Bin da“ und das Band darüber. Der Knopf springt sofort um (wie die Haken).
+let wegAnzeige = null;
+function wegZeigen(w) {
+  if (!w) return;
+  const schluessel = `${w.weg}|${w.knopf}|${w.grund}`;
+  if (schluessel === wegAnzeige) return;
+  wegAnzeige = schluessel;
+  const knopf = $('knopf-weg');
+  knopf.setAttribute('aria-pressed', w.weg ? 'true' : 'false');
+  knopf.setAttribute('aria-label', w.weg ? 'Bin da' : 'Ich gehe');
+  knopf.title = w.weg ? 'Bin da – Edgar antwortet wieder hier' : 'Ich gehe – Edgar antwortet dir per Telegram';
+  app.dataset.weg = w.weg ? 'an' : 'aus';
+  $('weg').hidden = !w.weg;
+  $('weg-text').textContent = w.weg ? `Du bist weg${w.grund ? ` (${w.grund})` : ''} – ich antworte per Telegram.` : '';
+}
+async function wegSetzen(weg) {
+  const alt = letzterStand.weg;
+  wegZeigen({ weg, knopf: weg, grund: weg ? 'du hast „Ich gehe“ gedrückt' : '' });
+  try {
+    await aufruf('edgar_weg', { weg });
+    abfragen();
+  } catch (err) {
+    wegAnzeige = null;
+    if (alt) wegZeigen(alt);
+    meldung('Das hat nicht geklappt', String(err?.message || err));
+  }
 }
 
 // Schleife: das Programm antwortet, sobald sich etwas ändert (E299). Antwortet es sofort (älteres Programm,
@@ -1900,6 +1933,8 @@ document.querySelectorAll('button.frei').forEach((b) => b.addEventListener('clic
 $('knopf-einstellungen').addEventListener('click', () => einrichtungZeigen($('einrichtung').hidden));
 $('e-schliessen').addEventListener('click', () => einrichtungZeigen(false));
 $('einrichtung').addEventListener('pointerdown', (e) => { if (e.target === $('einrichtung')) einrichtungZeigen(false); });
+$('knopf-weg').addEventListener('click', () => wegSetzen($('knopf-weg').getAttribute('aria-pressed') !== 'true'));
+$('weg-zurueck').addEventListener('click', () => wegSetzen(false));
 $('knopf-dorf').addEventListener('click', () => versuche(() => aufruf('edgar_dorf_zeigen')));
 $('claude-pruefen').addEventListener('click', () => versuche(standLaden));
 $('koppeln').addEventListener('submit', async (e) => {
