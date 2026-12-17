@@ -162,6 +162,10 @@ function figurBauen() {
   kappe.rotation.x = -0.42;
   kappe.position.set(0, 0.012, -0.012);
   kopf.add(kappe);
+  // Hinterkopf: Haare bis in den Nacken (sieht man bei der Drehung im Sprung und im Profil)
+  const nacken = netz(new T.SphereGeometry(M.kopfR * 1.04, 32, 16, Math.PI + 0.42, Math.PI - 0.84, 1.1, 1.08), mat.haar);
+  nacken.scale.set(KOPF_MASS[0] * 1.0, KOPF_MASS[1], KOPF_MASS[2] * 1.0);
+  kopf.add(nacken);
   for (const [x, y, z, r, sx, sy, sz, rz] of [
     [0.1, 0.4, 0.23, 0.17, 1.5, 0.62, 1.0, -0.22],
     [-0.14, 0.4, 0.2, 0.16, 1.3, 0.6, 1.0, 0.3],
@@ -299,6 +303,8 @@ function figurBauen() {
   const tablet = gruppe(rumpf, -0.02, 0.36, 0.4);
   const tb = netz(new T.BoxGeometry(0.5, 0.02, 0.35), mat.tablet);
   tablet.add(tb);
+  // der Schirm zeigt eine angedeutete Oberfläche (leuchtet in der Schirmfarbe: blau, am Steuer rot)
+  mat.schirm.emissiveMap = schirmBild();
   const ts = netz(new T.BoxGeometry(0.46, 0.004, 0.31), mat.schirm, false);
   ts.position.y = 0.0115;
   tablet.add(ts);
@@ -324,6 +330,30 @@ const _m = new T.Matrix4();
 const _e = new T.Euler();
 
 /** Hand an einen Punkt (im Raum des Rumpfs) – pol = wohin der Ellbogen zeigt */
+/** kleine Oberfläche für das Tablet: Kopfzeile, ein paar Zeilen, eine Kachel – nur Helligkeiten, die Farbe kommt vom Leuchten */
+function schirmBild() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 172;
+  const g = c.getContext('2d');
+  g.fillStyle = '#6a6a6a';
+  g.fillRect(0, 0, 256, 172);
+  const feld = (x, y, b, h, r, farbe) => { g.fillStyle = farbe; g.beginPath(); g.roundRect(x, y, b, h, r); g.fill(); };
+  feld(14, 12, 84, 13, 6, '#ffffff');
+  feld(214, 11, 28, 15, 7, '#d0d0d0');
+  feld(14, 38, 108, 58, 10, '#a8a8a8');
+  feld(24, 48, 54, 8, 4, '#ffffff');
+  feld(24, 62, 82, 6, 3, '#dcdcdc');
+  feld(24, 74, 64, 6, 3, '#dcdcdc');
+  feld(134, 38, 108, 58, 10, '#a8a8a8');
+  for (let i = 0; i < 5; i++) feld(146 + i * 18, 86 - [18, 30, 22, 38, 28][i], 10, [18, 30, 22, 38, 28][i], 3, '#ffffff');
+  for (let i = 0; i < 3; i++) { feld(14, 108 + i * 19, 12, 12, 6, '#ffffff'); feld(34, 111 + i * 19, [150, 110, 176][i], 6, 3, '#d4d4d4'); }
+  const t = new T.CanvasTexture(c);
+  t.colorSpace = T.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
 function armZuPunkt(arm, hx, hy, hz, px, py, pz) {
   const a = M.oberarm;
   const b = M.unterarm;
@@ -461,18 +491,18 @@ export function figurStarten(leinwand, opt = {}) {
     naechsteIdee: 5, naechsterWeg: 4,
     steuer: false, spricht: 0, ruhig: matchMedia('(prefers-reduced-motion: reduce)').matches,
     lage: 'quer', hell: false, sichtbar: !document.hidden, bildNr: 0, laeuft: true,
-    breite: 1, hoehe: 1, sichtH: 3.6,
+    breite: 1, hoehe: 1, sichtH: 3.6, randOben: 0, randUnten: 0,
     stufe: 0, kosten: 0, gemessen: 0, freiBis: 0, aufwaermen: 4, gut: 0, teuer: 0, geduld: GEDULD, versuch: false, fest: false,
     dichte: 0, verloren: false,
   };
   const zufall = (a, b) => a + Math.random() * (b - a);
 
-  function groesse() {
+  function groesse(zwang = false) {
     const r = leinwand.getBoundingClientRect();
     const b = Math.max(1, Math.round(r.width));
     const h = Math.max(1, Math.round(r.height));
     const dichte = window.devicePixelRatio || 1;
-    if (b === S.breite && h === S.hoehe && dichte === S.dichte) return;
+    if (zwang !== true && b === S.breite && h === S.hoehe && dichte === S.dichte) return;
     S.breite = b;
     S.hoehe = h;
     S.dichte = dichte;
@@ -480,18 +510,25 @@ export function figurStarten(leinwand, opt = {}) {
     renderer.setSize(b, h, false);
     const seite = b / h;
     // schmale, hohe Spalte: er darf größer sein – ihm reichen gut zwei Schritte Breite
-    S.sichtH = Math.max(3.55, 2.1 / seite);
+    const grund = Math.max(3.55, 2.1 / seite);
+    // Uhr oben, Marken unten: er richtet sich im freien Streifen dazwischen ein. Wird der zu knapp, tritt er
+    // ein Stück zurück (höchstens ein Fünftel kleiner – lieber berührt er die Uhr, als winzig zu werden).
+    const frei = Math.max(1, h - S.randOben - S.randUnten);
+    S.sichtH = Math.max(grund, Math.min((2.3 * h) / frei, grund * 1.2));
     const d = S.sichtH / (2 * Math.tan((kamera.fov * Math.PI) / 360));
     kamera.aspect = seite;
     kamera.position.set(0, 1.62, d);
     kamera.lookAt(0, 1.16, 0);
+    const schub = Math.round(klemme((S.randOben - S.randUnten) / 2, -h * 0.08, h * 0.08));
+    if (schub) kamera.setViewOffset(b, h, 0, -schub, b, h);
+    else kamera.clearViewOffset();
     kamera.updateProjectionMatrix();
     S.bereich = Math.max(0, (S.sichtH * seite) / 2 - 0.85);
     S.xZiel = klemme(S.xZiel, -S.bereich, S.bereich);
     // die neue Größe hat die Leinwand geleert – gleich wieder füllen, sonst blitzt sie leer auf
     if (S.bildNr > 0 && !S.verloren) renderer.render(szene, kamera);
   }
-  const beobachter = new ResizeObserver(groesse);
+  const beobachter = new ResizeObserver(() => groesse());
   beobachter.observe(leinwand);
   groesse();
 
@@ -570,7 +607,8 @@ export function figurStarten(leinwand, opt = {}) {
       setze('augeX', -0.5 + Math.sin(t * 0.45) * 0.4); setze('augeY', 0.7);
       setze('brauL', 0.03); setze('brauR', -0.006); setze('laecheln', 0.12);
       armZuPunkt(F.arme.R, 0.13, 0.89 + Math.sin(t * 1.6) * 0.006, 0.37, 0.7, -0.7, 0.0);
-      armZuPunkt(F.arme.L, 0.1, 0.27, 0.27, -0.7, -0.6, 0.1);
+      // linke Hand in die Hüfte (für „Arm unter den Ellbogen“ sind seine Arme zu kurz – die Hand steckte sonst im Bauch)
+      armZuPunkt(F.arme.L, -0.3, 0.1, 0.1, -1, 0.15, -0.6);
       setze('hueL', -0.03); setze('spreiz', 0.05);
       blickFrei = false;
     } else if (z === 'arbeitet' && !geht) {
@@ -830,10 +868,16 @@ export function figurStarten(leinwand, opt = {}) {
     if (gezeichnetUm) {
       const dauer = jetzt - gezeichnetUm;
       gezeichnetUm = 0;
-      if (S.aufwaermen > 0) S.aufwaermen--; // die ersten Bilder übersetzen noch Schattierer
-      else if (dauer < 1500 && !S.fest) {
-        S.kosten += (dauer - S.kosten) / Math.min(++S.gemessen, 8);
-        if (S.kosten > 34) S.freiBis = jetzt + S.kosten * 2;
+      // Chat und Bühne gehen vor: Nach einem teuren Bild bleibt doppelt so lang frei, wie es gekostet hat – auch
+      // in den ersten Bildern (dort übersetzt die Grafik noch Schattierer; ohne Grafikkarte dauert das Sekunden,
+      // und ohne Pause käme die Seite dazwischen nicht zum Zug).
+      if (dauer > 150) S.freiBis = jetzt + Math.min(dauer, 1500) * 2;
+      if (S.aufwaermen > 0) S.aufwaermen--; // die ersten Bilder zählen noch nicht als Last
+      else if (!S.fest) {
+        // auch sehr lange Bilder zählen (gedeckelt) – sonst merkt die Schonung gerade die schlimmsten nicht
+        const gezaehlt = Math.min(dauer, 3000);
+        S.kosten += (gezaehlt - S.kosten) / Math.min(++S.gemessen, 8);
+        if (S.kosten > 34) S.freiBis = Math.max(S.freiBis, jetzt + Math.min(S.kosten, 1500) * 2);
         // ein einzelner Ruck (ein anderes Programm startet, der Müllsammler läuft) ist keine Last:
         // einfacher wird es erst, wenn mehrere Bilder HINTEREINANDER teuer waren
         S.teuer = dauer > 50 ? S.teuer + 1 : 0;
@@ -966,6 +1010,14 @@ export function figurStarten(leinwand, opt = {}) {
       S.interesse = { x: klemme((clientX - k.x) / mass, -1, 1), y: klemme((clientY - k.y) / mass, -1, 1) };
     },
     lage(l) { S.lage = l; },
+    /** so viel verdecken Uhr (oben) und Marken (unten), in CSS-Punkten */
+    raender(oben, unten) {
+      const o = Math.max(0, Math.round(oben) || 0);
+      const u = Math.max(0, Math.round(unten) || 0);
+      if (o === S.randOben && u === S.randUnten) return;
+      S.randOben = o; S.randUnten = u;
+      groesse(true);
+    },
     steuer(an) {
       S.steuer = an;
       const f = an ? FARBEN.schirmSteuer : FARBEN.schirm;

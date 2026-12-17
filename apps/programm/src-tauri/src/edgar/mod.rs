@@ -266,10 +266,9 @@ impl Edgar {
             return;
         }
         let mut sitzung: Option<String> = konfig::lesen::<Sitzung>(&self.ordner.sitzung()).id;
-        self.innen.lock().unwrap().gestoppt = false;
         for versuch in 0..2 {
             let mut geschrieben = false;
-            let r = kopf::lauf(claude, &self.ordner, sitzung.as_deref(), text, &self.griff, |e| self.ereignis(e, &mut geschrieben));
+            let r = kopf::lauf(claude, &self.ordner, sitzung.as_deref(), text, &self.griff, &|| self.innen.lock().unwrap().gestoppt, |e| self.ereignis(e, &mut geschrieben));
             {
                 let mut i = self.innen.lock().unwrap();
                 if !i.live.is_empty() {
@@ -277,17 +276,21 @@ impl Edgar {
                     self.gemeldet(&mut i);
                 }
             }
+            // von Leif gestoppt: „Gestoppt.“ steht schon da – keine rote Zeile, egal wie claude daraufhin endet
+            // (unter Windows liefert ein beendeter Prozess Code 1, nicht „kein Code“ – E301)
+            let gestoppt = self.innen.lock().unwrap().gestoppt;
             match r {
                 Ok(kopf::Ereignis::Ende { text: t, fehler, sitzung: s }) => {
                     if let Some(s) = s {
                         let _ = konfig::schreiben(&self.ordner.sitzung(), &Sitzung { id: Some(s) });
                     }
                     let verloren = fehler && sitzung.is_some() && t.contains("No conversation found");
-                    if verloren && versuch == 0 {
+                    if verloren && versuch == 0 && !gestoppt {
                         sitzung = None;
                         continue;
                     }
-                    if fehler {
+                    if fehler && gestoppt {
+                    } else if fehler {
                         self.eintragen("fehler", if t.is_empty() { "Da ging etwas schief.".into() } else { t }, None);
                     } else if !geschrieben && !t.trim().is_empty() {
                         self.eintragen("edgar", t, None);
@@ -295,15 +298,14 @@ impl Edgar {
                 }
                 Ok(_) => {}
                 Err(f) => {
-                    // von Leif gestoppt: „Gestoppt.“ steht schon da – keine rote Zeile, auch nicht im neuen Gespräch
-                    let gestoppt = std::mem::take(&mut self.innen.lock().unwrap().gestoppt);
-                    if !(gestoppt && f == kopf::ABGEBROCHEN) {
+                    if !gestoppt {
                         self.eintragen("fehler", f, None);
                     }
                 }
             }
             break;
         }
+        self.innen.lock().unwrap().gestoppt = false; // der Merker gilt nur für diesen Zug
     }
 
     fn ereignis(&self, e: kopf::Ereignis, geschrieben: &mut bool) {
@@ -366,6 +368,7 @@ impl Edgar {
                     i = self.wecker.wait(i).unwrap();
                 }
                 i.zustand = "denkt".into();
+                i.gestoppt = false; // unter derselben Sperre wie das Entnehmen: Ein Stopp ab jetzt gilt diesem Zug
                 self.gemeldet(&mut i);
                 i.schlange.pop_front().unwrap()
             };
@@ -634,6 +637,50 @@ mod tests {
         let n = e.neues(0, None, 0);
         let letzter = n["eintraege"].as_array().unwrap().last().unwrap().clone();
         assert_eq!((letzter["von"].as_str().unwrap(), letzter["text"].as_str().unwrap()), ("fehler", kopf::ABGEBROCHEN));
+        let _ = std::fs::remove_dir_all(&e.ordner.0);
+    }
+
+    /// E301: Unter Windows endet ein gestoppter claude mit Code 1 (nicht „kein Code“) – auch das ist keine rote Zeile.
+    /// Und ein Stopp, der kurz VOR dem Start von claude kommt, geht nicht ins Leere: claude startet gar nicht erst.
+    #[cfg(unix)]
+    #[test]
+    fn stopp_gilt_auch_mit_endecode_und_vor_dem_start() {
+        use std::os::unix::fs::PermissionsExt;
+        let e = edgar();
+        std::fs::create_dir_all(&e.ordner.0).unwrap();
+        let skript = e.ordner.0.join("claude-code1");
+        // endet von selbst mit Code 1 und Fehlertext – wie ein unter Windows beendeter Prozess
+        std::fs::write(&skript, "#!/bin/sh\ncat >/dev/null\nsleep 0.6\necho 'Terminated' >&2\nexit 1\n").unwrap();
+        std::fs::set_permissions(&skript, std::fs::Permissions::from_mode(0o755)).unwrap();
+        e.innen.lock().unwrap().zustand = "denkt".into();
+        let e2 = e.clone();
+        let s2 = skript.clone();
+        let faden = std::thread::spawn(move || e2.zug(&s2, "Hi", "jetzt"));
+        let start = std::time::Instant::now();
+        while e.griff.lock().unwrap().is_none() && start.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        e.innen.lock().unwrap().gestoppt = true; // Leifs Stopp – ohne den Prozess zu treffen
+        faden.join().unwrap();
+        assert!(e.neues(0, None, 0)["eintraege"].as_array().unwrap().is_empty(), "keine Fehlerzeile nach einem Stopp");
+        assert!(!e.innen.lock().unwrap().gestoppt);
+        // ohne Stopp bleibt derselbe Ausgang ein Fehler
+        e.zug(&skript, "Hi", "jetzt");
+        let n = e.neues(0, None, 0);
+        let letzter = n["eintraege"].as_array().unwrap().last().unwrap().clone();
+        assert_eq!(letzter["von"], "fehler");
+        assert!(letzter["text"].as_str().unwrap().contains("Code 1"), "{letzter}");
+        // Stopp vor dem Start: claude läuft nicht an (die Marke entstünde sonst), der Zug endet sofort und still
+        let marke = e.ordner.0.join("gelaufen");
+        std::fs::write(&skript, format!("#!/bin/sh\ncat >/dev/null\ntouch '{}'\nsleep 5\n", marke.display())).unwrap();
+        let vorher = e.neues(0, None, 0)["eintraege"].as_array().unwrap().len();
+        e.innen.lock().unwrap().gestoppt = true;
+        let start = std::time::Instant::now();
+        e.zug(&skript, "Hi", "jetzt");
+        assert!(start.elapsed() < Duration::from_secs(2));
+        assert!(!marke.exists(), "claude darf nach dem Stopp nicht mehr starten");
+        assert_eq!(e.neues(0, None, 0)["eintraege"].as_array().unwrap().len(), vorher);
+        assert!(!e.innen.lock().unwrap().gestoppt);
         let _ = std::fs::remove_dir_all(&e.ordner.0);
     }
 }

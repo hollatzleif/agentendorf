@@ -175,8 +175,14 @@ pub fn befehl(claude: &Path) -> Command {
 }
 
 /// Ein Zug: claude starten, Nachricht über stdin, Ereignisse an `bei`. Gibt das Ende zurück.
-pub fn lauf(claude: &Path, ordner: &Ordner, sitzung: Option<&str>, nachricht: &str, griff: &Griff, mut bei: impl FnMut(Ereignis)) -> Result<Ereignis, String> {
+///
+/// `gestoppt` fragt, ob Leif inzwischen „Stopp“ gedrückt hat: Ein Stopp kurz VOR dem Start fände sonst noch
+/// keinen Prozess zum Abbrechen und ginge ins Leere (E301).
+pub fn lauf(claude: &Path, ordner: &Ordner, sitzung: Option<&str>, nachricht: &str, griff: &Griff, gestoppt: &dyn Fn() -> bool, mut bei: impl FnMut(Ereignis)) -> Result<Ereignis, String> {
     std::fs::create_dir_all(ordner.arbeit()).map_err(|e| e.to_string())?;
+    if gestoppt() {
+        return Err(ABGEBROCHEN.into());
+    }
     let mut kind = befehl(claude)
         .args(argumente(ordner, sitzung))
         .current_dir(ordner.arbeit())
@@ -191,15 +197,16 @@ pub fn lauf(claude: &Path, ordner: &Ordner, sitzung: Option<&str>, nachricht: &s
     let aus = kind.stdout.take().ok_or("kein stdout")?;
     let err = kind.stderr.take().ok_or("kein stderr")?;
     *griff.lock().unwrap() = Some(kind);
+    if gestoppt() {
+        abbrechen(griff); // der Stopp kam, während claude gerade startete
+    }
     // stderr nebenher lesen (sonst kann der Puffer volllaufen); nur das Ende behalten
     let fehlertext = std::thread::spawn(move || {
         let mut t = String::new();
         for z in BufReader::new(err).lines().map_while(Result::ok) {
             t.push_str(&z);
             t.push('\n');
-            if t.len() > 4000 {
-                t.drain(..t.len() - 2000);
-            }
+            vorn_kuerzen(&mut t, 4000, 2000);
         }
         t
     });
@@ -241,8 +248,29 @@ fn ende_von(t: &str, bytes: usize) -> &str {
     &t[ab..]
 }
 
+/// wird `t` länger als `ab` Bytes, bleiben nur die letzten `behalten` – wie `ende_von` nie mitten im Zeichen
+fn vorn_kuerzen(t: &mut String, ab: usize, behalten: usize) {
+    if t.len() > ab {
+        let weg = t.len() - ende_von(t, behalten).len();
+        t.drain(..weg);
+    }
+}
+
 pub fn abbrechen(griff: &Griff) {
     if let Some(k) = griff.lock().unwrap().as_mut() {
+        // Windows: `claude.cmd` läuft als cmd.exe → node. `kill` träfe nur cmd.exe, node liefe weiter und hielte
+        // die Ausgabe offen – der Zug endete erst mit claude. taskkill /T nimmt den ganzen Prozessbaum.
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            let _ = Command::new("taskkill")
+                .args(["/PID", &k.id().to_string(), "/T", "/F"])
+                .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
         let _ = k.kill();
     }
 }
@@ -258,6 +286,17 @@ mod tests {
         assert_eq!(ende_von("kurz", 300), "kurz");
         assert_eq!(ende_von("äöü", 1), "");
         assert_eq!(ende_von("äöü", 2), "ü");
+    }
+
+    /// E301: Die Fehlerausgabe von claude wird laufend gekürzt – auch voller Umlaute ohne Absturz
+    #[test]
+    fn kuerzen_schneidet_nie_im_zeichen() {
+        let mut t = format!("{}x", "ä".repeat(2500)); // 5001 Bytes – die Schnittstelle 3001 läge mitten in einem „ä“
+        vorn_kuerzen(&mut t, 4000, 2000);
+        assert_eq!(t, format!("{}x", "ä".repeat(999)));
+        let mut kurz = String::from("bleibt");
+        vorn_kuerzen(&mut kurz, 4000, 2000);
+        assert_eq!(kurz, "bleibt");
     }
 
     #[test]
@@ -329,14 +368,14 @@ mod tests {
         let o = Ordner(d.join("edgar"));
         let griff: Griff = Arc::default();
         let mut gesehen = vec![];
-        let ende = lauf(&skript, &o, None, "Hallo Edgar\n", &griff, |e| gesehen.push(e)).unwrap();
+        let ende = lauf(&skript, &o, None, "Hallo Edgar\n", &griff, &|| false, |e| gesehen.push(e)).unwrap();
         assert_eq!(gesehen[0], Ereignis::Sitzung("s1".into()));
         let Ereignis::Ende { text, fehler, .. } = ende else { panic!() };
         assert!(!fehler);
         assert_eq!(text, format!("Hallo Edgar|{}", argumente(&o, None).len()));
         // ohne Antwort → verständlicher Fehler
         std::fs::write(&skript, "#!/bin/sh\necho 'Please run /login' >&2\nexit 1\n").unwrap();
-        let f = lauf(&skript, &o, None, "x", &griff, |_| {}).unwrap_err();
+        let f = lauf(&skript, &o, None, "x", &griff, &|| false, |_| {}).unwrap_err();
         assert!(f.contains("nicht angemeldet"), "{f}");
         let _ = std::fs::remove_dir_all(&d);
     }

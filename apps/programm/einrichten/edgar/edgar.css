@@ -82,6 +82,7 @@ button { font: inherit; color: var(--blau); cursor: pointer; border: 0; backgrou
 button:hover { background: var(--fuellung2); }
 button:active { transform: scale(0.96); opacity: 0.8; }
 button:disabled { opacity: 0.4; cursor: default; transform: none; }
+button[aria-disabled='true'] { cursor: default; }
 button:focus-visible, textarea:focus-visible, input:focus-visible, summary:focus-visible { outline: 3px solid color-mix(in srgb, var(--blau) 55%, transparent); outline-offset: 2px; }
 button.haupt { background: var(--blau); color: #fff; font-weight: 600; }
 button.haupt:hover { background: color-mix(in srgb, var(--blau) 88%, #fff); }
@@ -111,6 +112,9 @@ pre code { background: none; padding: 0; }
 #app { height: 100vh; display: grid; gap: 10px; padding: 10px; }
 #app.lage-quer { grid-template-columns: minmax(250px, 21%) minmax(340px, 33%) 1fr; grid-template-rows: 100%; }
 #app.lage-hoch { grid-template-columns: 100%; grid-template-rows: minmax(230px, 22%) minmax(300px, 1fr) minmax(300px, 38%); }
+/* hochkant: eine Karte nimmt nur so viel Platz, wie sie braucht (höchstens 40 %) – der Rest gehört dem Gespräch */
+#app.lage-hoch:not(.eng)[data-buehne='voll'] { grid-template-rows: minmax(230px, 22%) fit-content(40%) minmax(300px, 1fr); }
+#app.lage-hoch:not(.eng)[data-buehne='voll'] #buehne { min-height: 13rem; }
 #app.lage-hoch #zimmer { order: 0; }
 #app.lage-hoch #buehne { order: 1; }
 #app.lage-hoch #chat { order: 2; }
@@ -142,6 +146,12 @@ section { position: relative; background: var(--flaeche); border-radius: var(--r
 #zimmer { container-type: inline-size; }
 @container (max-width: 25rem) {
   .status { flex-wrap: wrap; overflow: visible; -webkit-mask-image: none; mask-image: none; }
+}
+/* sehr schmal (kleines Fenster, große Schrift): die Uhr tritt zurück, damit sie nicht an die Knöpfe stößt */
+@container (max-width: 17rem) {
+  .uhr { font-size: 1.75rem; }
+  .datum { font-size: 0; text-overflow: clip; }
+  .datum::after { content: attr(data-kurz); font-size: 0.8rem; }
 }
 .marke { display: inline-flex; align-items: center; gap: 0.3rem; white-space: nowrap; flex: none; font-size: 0.8rem; font-weight: 500; color: var(--text2);
   background: var(--glas); border: 0.5px solid var(--glas-rand); border-radius: 999px; padding: 0.28rem 0.65rem 0.28rem 0.5rem;
@@ -220,6 +230,10 @@ section { position: relative; background: var(--flaeche); border-radius: var(--r
 .tat button { font-size: 0.74rem; padding: 0.12rem 0.55rem; flex: none; }
 .cursor { display: inline-block; width: 0.5em; height: 0.5em; margin-left: 0.2em; border-radius: 50%; background: var(--text2); animation: puls 0.9s ease-in-out infinite; vertical-align: 0.05em; }
 .md > :first-child { margin-top: 0; } .md > :last-child { margin-bottom: 0; }
+.md li.kasten { list-style: none; position: relative; }
+.kaestchen { position: absolute; left: -1.35em; top: 0.2em; width: 0.98em; height: 0.98em; box-sizing: border-box; border-radius: 0.3em; border: 1.5px solid var(--text3); display: grid; place-items: center; }
+.kaestchen.an { background: var(--blau); border-color: var(--blau); color: #fff; }
+.kaestchen .ikon { width: 0.72em; height: 0.72em; stroke-width: 2.6; }
 .md p { margin: 0.4em 0; } .md ul, .md ol { margin: 0.4em 0; padding-left: 1.3em; } .md li { margin: 0.12em 0; }
 .md h1, .md h2, .md h3 { font-size: 1em; font-weight: 600; margin: 0.6em 0 0.25em; }
 .md a { color: var(--blau); text-decoration: none; } .md a:hover { text-decoration: underline; }
@@ -273,6 +287,7 @@ section { position: relative; background: var(--flaeche); border-radius: var(--r
 /* ---------- Bühne ---------- */
 .buehne-kopf { display: flex; align-items: center; gap: 0.5rem; padding: 0.95rem 0.9rem 0.5rem 1.3rem; min-height: 3.5rem; flex: none; }
 .buehne-kopf h2 { margin: 0; font: 700 1.45rem/1.2 var(--schrift); letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.buehne-alt { flex: 0 1 auto; min-width: 0; font-size: 0.8rem; color: var(--text3, var(--text2)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .buehne-kopf .rund { background: var(--fuellung); border: 0; -webkit-backdrop-filter: none; backdrop-filter: none; color: var(--text2); width: 1.9rem; height: 1.9rem; }
 .buehne-inhalt { flex: 1; min-height: 0; overflow: auto; padding: 0.3rem 1.1rem 1.1rem; }
 .buehne-inhalt.frisch > * { animation: buehne-auf 0.5s var(--feder-spring) backwards; }
@@ -290,10 +305,11 @@ section { position: relative; background: var(--flaeche); border-radius: var(--r
 .buehne-leer .gross { font: 700 clamp(3rem, 15vh, 7.5rem)/1 var(--rund); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .buehne-leer .tag { font-size: 1.15rem; font-weight: 500; color: var(--text2); margin-top: 0.5rem; }
 .buehne-leer .marke { margin-top: 1rem; font-size: 0.9rem; background: var(--fuellung); border: 0; -webkit-backdrop-filter: none; backdrop-filter: none; }
-.buehne-inhalt > .md { font-size: 1.08rem; line-height: 1.5; max-width: 46rem; }
+.buehne-inhalt > .md { font-size: 1.14rem; line-height: 1.5; max-width: 50rem; padding: 0.15rem 0.25rem; }
+.buehne-inhalt > .md table { font-size: 1em; } .buehne-inhalt > .md td, .buehne-inhalt > .md th { padding: 0.42rem 1.4rem 0.42rem 0; }
 .buehne-inhalt > .md h1 { font-size: 1.55rem; letter-spacing: -0.02em; } .buehne-inhalt > .md h2 { font-size: 1.25rem; } .buehne-inhalt > .md h3 { font-size: 1.08rem; }
 .liste { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; align-content: start; }
-.lage-quer .liste.spalten { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.lage-quer .liste.spalten { grid-template-columns: repeat(auto-fill, minmax(min(17.4rem, 100%), 1fr)); }
 .liste li { background: var(--flaeche2); border-radius: var(--r-zelle); padding: 0.7rem 0.85rem; display: flex; gap: 0.7rem; align-items: flex-start; min-width: 0; }
 .liste li.kopf { background: none; padding: 0.5rem 0.25rem 0; grid-column: 1 / -1; color: var(--text2); font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
 .liste li .haupttext { flex: 1; min-width: 0; line-height: 1.32; overflow-wrap: anywhere; transition: color 0.25s; }
@@ -316,7 +332,7 @@ section { position: relative; background: var(--flaeche); border-radius: var(--r
 .liste li .haupttext > div:first-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
 @keyframes haken { from { transform: scale(0.6); } }
 .klein-rund { width: 1.9rem; height: 1.9rem; padding: 0; display: grid; place-items: center; }
-.uhren { display: grid; gap: 0.8rem; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.uhren { display: grid; gap: 0.8rem; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); }
 .uhr-karte { background: var(--flaeche2); border-radius: 22px; padding: 1.1rem 1rem 1rem; text-align: center; }
 .uhr-karte .art { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--text2); font-size: 0.88rem; font-weight: 500; }
 .uhr-karte .art .ikon { color: var(--orange); }
@@ -334,6 +350,29 @@ section { position: relative; background: var(--flaeche); border-radius: var(--r
 .ja:hover { background: color-mix(in srgb, var(--blau) 88%, #fff); }
 .nein { color: var(--text); }
 .karten-fehler { color: var(--rot); }
+/* Platzhalter beim ersten Laden einer Karte */
+.geruest { display: grid; gap: 0.5rem; grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr)); animation: weich-ein 0.3s ease both; }
+.geruest span { height: 3.3rem; border-radius: var(--r-zelle); background: linear-gradient(100deg, var(--flaeche2) 30%, color-mix(in srgb, var(--flaeche2) 60%, var(--fuellung2)) 50%, var(--flaeche2) 70%) 0 0 / 300% 100%; animation: schimmer 1.6s linear infinite; }
+.geruest span:nth-child(2) { animation-delay: 0.12s; } .geruest span:nth-child(3) { animation-delay: 0.24s; } .geruest span:nth-child(4) { animation-delay: 0.36s; }
+@keyframes schimmer { from { background-position: 100% 0; } to { background-position: -50% 0; } }
+.weich-ein { animation: weich-ein 0.28s ease both; }
+@keyframes weich-ein { from { opacity: 0; } }
+/* leere Karte: ruhig in der Mitte */
+.leer-karte { min-height: min(100%, 16rem); height: 100%; display: grid; place-content: center; justify-items: center; gap: 0.65rem; text-align: center; color: var(--text2); padding: 1rem; }
+.leer-karte .zeichen { width: 3.3rem; height: 3.3rem; border-radius: 50%; display: grid; place-items: center; background: var(--flaeche2); color: var(--text3); }
+.leer-karte .zeichen .ikon { width: 1.55rem; height: 1.55rem; }
+.leer-karte p { margin: 0; max-width: 22em; line-height: 1.4; }
+/* kleines Schild: Stand, Dringlichkeit */
+.schild { display: inline-flex; align-items: center; gap: 0.32rem; font-size: 0.76rem; font-weight: 600; line-height: 1.5; padding: 0.02rem 0.5rem; border-radius: 999px; background: var(--fuellung); color: var(--text2); white-space: nowrap; }
+.schild.rot { background: color-mix(in srgb, var(--rot) 18%, transparent); color: var(--rot); }
+.schild.orange { background: color-mix(in srgb, var(--orange) 20%, transparent); color: var(--orange); }
+.schild.gruen { background: color-mix(in srgb, var(--gruen) 18%, transparent); color: var(--gruen); }
+.schild.blau { background: color-mix(in srgb, var(--blau) 18%, transparent); color: var(--blau); }
+.schild.puls::before { content: ''; width: 0.4rem; height: 0.4rem; border-radius: 50%; background: currentColor; animation: schild-puls 1.4s ease-in-out infinite; }
+@keyframes schild-puls { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.35; transform: scale(0.7); } }
+.liste li .stark { font-weight: 600; }
+.liste li .mehr { color: var(--text2); font-size: 0.93rem; margin-top: 0.28rem; line-height: 1.38; }
+.liste li .zeit.ganz { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; padding-top: 0.22rem; color: var(--text2); }
 .bm { display: flex; flex-direction: column; gap: 0.5rem; max-width: 46rem; }
 .bm .stand { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--text2); font-size: 0.88rem; font-weight: 500; margin-bottom: 0.2rem; }
 .pc-bild { width: 100%; height: 100%; display: flex; flex-direction: column; gap: 0.5rem; min-height: 0; }

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect as grundExpect, test, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
@@ -13,14 +13,23 @@ import path from 'node:path';
  * Im Programm kommt die Seite von tauri://localhost. Module laden nicht von file:// – darum liefert der Test den
  * Ordner unter einer erfundenen Adresse aus.
  */
+// Ohne Grafikkarte (CI) zeichnet die 3D-Figur in Software – die Seite antwortet dann langsamer. Die Erwartungen
+// warten darum länger; wo es auf „sofort“ ankommt, prüft der Test die Reihenfolge, nicht die Uhr.
+const expect = grundExpect.configure({ timeout: 15_000 });
+test.describe.configure({ timeout: 90_000 });
+
 const HIER = path.dirname(fileURLToPath(import.meta.url));
 const ORDNER = path.resolve(HIER, '../../programm/einrichten/edgar');
 const SEITE = 'http://edgar.lokal/index.html';
 const TYP: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.txt': 'text/plain' };
 
-type Stand = { gekoppelt: boolean; claude: string | null; alt?: boolean; langsamSenden?: number; langsamAktion?: number; aktionKaputt?: boolean; stoppKaputt?: boolean };
+type Stand = { gekoppelt: boolean; claude: string | null; alt?: boolean; langsamSenden?: number; langsamAktion?: number; aktionKaputt?: boolean; stoppKaputt?: boolean; langsamDorf?: number };
+
+/** Fehler, die in der Seite unbemerkt geflogen sind (nicht abgefangene Ausnahmen, vergessene Promise-Fehler) – je Test geprüft */
+const seitenFehler: string[] = [];
 
 async function oeffnen(page: Page, stand: Stand) {
+  page.on('pageerror', (e) => seitenFehler.push(e.message));
   await page.route('http://edgar.lokal/**', (route) => {
     const datei = path.join(ORDNER, new URL(route.request().url()).pathname);
     if (!datei.startsWith(ORDNER) || !existsSync(datei)) return route.fulfill({ status: 404, body: '' });
@@ -48,7 +57,14 @@ async function oeffnen(page: Page, stand: Stand) {
     w.__antwort = (text: string) => { live = ''; neu('edgar', text); zustand = 'bereit'; };
     // Testhilfe: ein beliebiger Eintrag im Verlauf (auch einer, den das Modell verbogen hat)
     w.__eintrag = (von: string, text: unknown, karte?: unknown) => neu(von, text as string, karte);
-    const kennung = () => JSON.stringify([nr, zustand, live, buehneNr, haende]);
+    // wie im Programm: „<stand_nr>-<rest>“ – die Nummer wächst mit jeder Änderung
+    let standNr = 0;
+    let letztesBild = '';
+    const kennung = () => {
+      const bild = JSON.stringify([nr, zustand, live, buehneNr, haende]);
+      if (bild !== letztesBild) { letztesBild = bild; standNr++; }
+      return `${standNr}-${bild.length}`;
+    };
     const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
     w.__TAURI_INTERNALS__ = {
       invoke: async (befehl: string, args: Record<string, unknown> = {}) => {
@@ -57,6 +73,8 @@ async function oeffnen(page: Page, stand: Stand) {
           case 'edgar_stand':
             return { ...st, dorf: 'https://dorf.example/', edge: false, version: '0.1.0', betriebssystem: 'windows' };
           case 'edgar_neues': {
+            w.__neuesRufe = ((w.__neuesRufe as number) ?? 0) + 1;
+            if (w.__neuesKaputt) throw 'Das Programm antwortet nicht.';
             const seit = Number(args.seit);
             // wie das Programm (E299): mit Kennung warten, bis sich etwas ändert; `alt` = Programm vor E299 (antwortet sofort)
             if (!st.alt && args.kennung && args.warten) {
@@ -73,6 +91,14 @@ async function oeffnen(page: Page, stand: Stand) {
             }
             const antwort: Record<string, unknown> = { eintraege: eintraege.filter((e) => (e.nr as number) > seit), neuBegonnen: false, nr, zustand, live, wartend: 0, buehne, buehneNr, haende };
             if (!st.alt) antwort.kennung = kennung();
+            // Testhilfe: diese (dann schon veraltete) Antwort kommt erst später an
+            if (w.__halten) {
+              const ms = w.__halten as number;
+              w.__halten = 0;
+              w.__gehalten = true;
+              await pause(ms);
+              w.__gehalten = false;
+            }
             return antwort;
           }
           case 'edgar_senden': {
@@ -91,6 +117,17 @@ async function oeffnen(page: Page, stand: Stand) {
             return null;
           }
           case 'edgar_dorf':
+            if (args.art !== 'start') await pause((w.__dorfPause as number | undefined) ?? st.langsamDorf ?? 0);
+            if (args.art !== 'start' && w.__dorfKaputt) throw 'Das Dorf antwortet nicht.';
+            if (args.art === 'uhren') {
+              // die Uhr des Dorfs geht eine Stunde vor – die Restzeit muss trotzdem stimmen
+              const dorfJetzt = Date.now() + 3_600_000;
+              w.__uhrEnde = (w.__uhrEnde as number | undefined) ?? dorfJetzt + 600_000;
+              return { jetztMs: dorfJetzt, klingelt: [], laufend: [{ id: 'u1', art: 'timer', titel: 'Tee', endeMs: w.__uhrEnde, pausiert: false }] };
+            }
+            if (args.art === 'post') return { mails: [{ betreff: 'Rückfrage <i>Abgabe</i>', von: 'Tutorin Anna', antwortNoetig: true, zusammenfassung: 'Fehlt 3b absichtlich?' }, { betreff: 'Rechnung', von: 'Stadtwerke', antwortNoetig: false, zusammenfassung: '' }] };
+            if (args.art === 'fristen') return { fristen: [{ titel: 'Übungsblatt 7', fach: 'Analysis', faellig: new Date(Date.now() + 86_400_000).toISOString(), erledigt: false }, { titel: 'Quiz', fach: 'LinAlg', faellig: new Date(Date.now() - 3 * 86_400_000).toISOString(), erledigt: false }, { titel: 'Bericht', fach: 'Statistik', faellig: new Date(Date.now() + 9 * 86_400_000).toISOString(), erledigt: false }, { titel: 'Alt', fach: 'X', faellig: new Date(Date.now() - 86_400_000).toISOString(), erledigt: true }] };
+            if (args.art === 'gewohnheiten') return { gewohnheiten: [] };
             if (args.art === 'start') return { todosHeute: 2, freigaben: 1, termin: { zeit: '14:00', titel: 'Mathe VO' }, fokus: null, buergermeister: { laeuft: false } };
             if (args.art === 'todos') return { todos };
             if (args.art === 'heute') return { zeilen: [{ art: 'termin', zeit: '14:00', text: 'Mathe VO' }, { art: 'todo', id: 't1', text: 'Mathe Übung 3', erledigt: todos[0]!.erledigt }, { art: 'frist', text: 'Abgabe Statistik' }] };
@@ -98,6 +135,7 @@ async function oeffnen(page: Page, stand: Stand) {
             return {};
           case 'edgar_aktion':
             if (st.langsamAktion) await pause(st.langsamAktion);
+            w.__aktionFertig = ((w.__aktionFertig as number) ?? 0) + 1;
             if (st.aktionKaputt) throw 'Das Dorf antwortet nicht.';
             if ((args as { art: string }).art === 'todo_erledigt') todos[0]!.erledigt = (args as { daten: { erledigt: boolean } }).daten.erledigt;
             return null;
@@ -133,12 +171,20 @@ async function oeffnen(page: Page, stand: Stand) {
     };
   }, stand);
   await page.goto(SEITE);
+  // erst weiter, wenn die Figur steht (3D gezeichnet oder flach) – der Start der 3D-Figur ist das Teuerste
+  await expect(page.locator('#app')).toHaveClass(/mit3d|ohne3d/, { timeout: 45_000 });
 }
 
 const aufrufe = (page: Page) => page.evaluate(() => (window as unknown as { __aufrufe: { befehl: string; args: unknown }[] }).__aufrufe);
 const box = async (page: Page, sel: string) => (await page.locator(sel).boundingBox())!;
 
-test.beforeEach(({}, info) => test.skip(info.project.name === 'handy', 'Edgar lebt am PC'));
+test.beforeEach(({}, info) => {
+  test.skip(info.project.name === 'handy', 'Edgar lebt am PC');
+  seitenFehler.length = 0;
+});
+test.afterEach(() => {
+  expect(seitenFehler, 'in der Seite ist unbemerkt etwas schiefgegangen').toEqual([]);
+});
 
 test('E297: ohne claude und Kopplung öffnet die Einrichtung mit Anleitung', async ({ page }) => {
   await oeffnen(page, { gekoppelt: false, claude: null });
@@ -179,6 +225,12 @@ for (const lage of ['quer', 'hochkant'] as const) {
     // Bühne
     await expect(page.locator('#buehne-titel')).toHaveText('Deine To-dos');
     await expect(page.locator('#buehne-inhalt li')).toHaveCount(2);
+    if (lage === 'hochkant') {
+      // hochkant nimmt die Karte nur, was sie braucht (höchstens 40 %) – der Rest gehört dem Gespräch
+      const [b2, c2] = [await box(page, '#buehne'), await box(page, '#chat')];
+      expect(b2.height).toBeLessThan(1600 * 0.4 + 2);
+      expect(c2.height).toBeGreaterThan(b2.height * 1.5);
+    }
     await page.locator('#buehne-inhalt li').first().locator('button.haken').click();
     await expect(page.locator('#buehne-inhalt li').first()).toHaveClass(/erledigt/);
     expect((await aufrufe(page)).find((a) => a.befehl === 'edgar_aktion')?.args).toEqual({ art: 'todo_erledigt', daten: { id: 't1', erledigt: true } });
@@ -321,7 +373,7 @@ test('E299: Nachricht steht sofort da, Antwort fließt in derselben Blase, Fehle
   await expect(page.locator('#senden')).toBeEnabled();
   await page.locator('#text').press('Enter');
   // noch bevor das Programm geantwortet hat
-  await expect(page.locator('.nachricht.leif.offen')).toHaveText('Was steht an?', { timeout: 400 });
+  await expect(page.locator('.nachricht.leif.offen')).toHaveText('Was steht an?');
   await expect(page.locator('#text')).toHaveValue('');
   await expect(page.locator('.nachricht.leif')).toHaveCount(1);
   await expect(page.locator('.nachricht.leif.offen')).toHaveCount(0);
@@ -413,7 +465,7 @@ test('E299: Aussehen – hell/dunkel und Größe je Gerät, ohne Emoji in der Ob
 
 test('E299: Ruhe-Bühne zeigt den Tag; ein Haken springt sofort um und zurück, wenn es im Dorf nicht klappt', async ({ page, browser }) => {
   await page.setViewportSize({ width: 1600, height: 450 });
-  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude', langsamAktion: 700 });
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude', langsamAktion: 2500 });
   // Ruhe: große Uhr, daneben „Heute“ – die kleine Uhr im Zimmer wäre doppelt, der Kopf der Bühne ist weg
   await expect(page.locator('.buehne-leer .gross')).toHaveText(/^\d\d:\d\d$/);
   await expect(page.locator('.ruhe-heute li')).toHaveCount(3);
@@ -423,12 +475,18 @@ test('E299: Ruhe-Bühne zeigt den Tag; ein Haken springt sofort um und zurück, 
   // Haken: sofort erledigt, obwohl das Dorf noch nicht geantwortet hat
   const zeile = page.locator('.ruhe-heute li').nth(1);
   await zeile.locator('button.haken').click();
-  await expect(zeile).toHaveClass(/erledigt/, { timeout: 400 });
+  await expect(zeile).toHaveClass(/erledigt/);
   await expect(zeile.locator('button.haken')).toHaveAttribute('aria-pressed', 'true');
+  expect(await page.evaluate(() => (window as unknown as { __aktionFertig?: number }).__aktionFertig ?? 0), 'der Haken wartet nicht aufs Dorf').toBe(0);
   await expect.poll(async () => (await aufrufe(page)).find((a) => a.befehl === 'edgar_aktion')?.args).toEqual({ art: 'todo_erledigt', daten: { id: 't1', erledigt: true } });
-  // nach dem Neuladen bleibt er erledigt (kommt jetzt aus dem Dorf)
-  await page.waitForTimeout(1400);
+  // nach dem Neuladen bleibt er erledigt (kommt jetzt aus dem Dorf): erst die Aktion, dann ein neuer Abruf von „Heute“
+  const heuteAbrufe = async () => (await aufrufe(page)).filter((a) => a.befehl === 'edgar_dorf' && (a.args as { art?: string }).art === 'heute').length;
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __aktionFertig?: number }).__aktionFertig ?? 0)).toBe(1);
+  const vorher = await heuteAbrufe();
+  await expect.poll(heuteAbrufe).toBeGreaterThan(vorher);
+  await page.waitForTimeout(300);
   await expect(page.locator('.ruhe-heute li').nth(1)).toHaveClass(/erledigt/);
+  await expect(page.locator('.ruhe-heute li').nth(1).locator('button.haken')).toHaveAttribute('aria-pressed', 'true');
 
   // klappt es im Dorf nicht: Haken springt zurück, eigene Meldung
   const zwei = await (await browser.newContext({ viewport: { width: 1600, height: 450 } })).newPage();
@@ -446,7 +504,7 @@ test('E299: kleines Fenster – alles passt hinein, die leere Bühne macht Platz
   await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
   await expect(page.locator('#app')).toHaveClass(/eng/);
   await expect(page.locator('#buehne')).toBeHidden();
-  await expect(page.locator('#uhr')).toHaveCSS('opacity', '1');
+  await expect(page.locator('.kopfzeile .zeit')).toHaveCSS('opacity', '1');
   const passt = async () => {
     for (const sel of ['#zimmer', '#chat']) {
       const b = await box(page, sel);
@@ -480,7 +538,9 @@ test('E299: Zeitmarke, Adressen als Links, Knopf „Zum Ende“, Pfeil hoch, Nic
   await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
   await expect(page.locator('#app')).toHaveClass(/mit3d/, { timeout: 20_000 });
   type Figur = { stand(): { aktion: string | null } };
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __edgarFigur: Figur }).__edgarFigur.stand().aktion), { timeout: 15_000 }).toBeNull();
+  // erst die Begrüßung abwarten (sie winkt – und ein Winken ließe das Nicken nicht zu)
+  await expect(page.locator('#blase')).toHaveText(/Hallo Leif!|Noch wach\?/);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __edgarFigur: Figur }).__edgarFigur.stand().aktion), { timeout: 20_000 }).toBeNull();
   await page.locator('#text').fill('Hallo Edgar');
   await page.locator('#text').press('Enter');
   expect(await page.evaluate(() => (window as unknown as { __edgarFigur: Figur }).__edgarFigur.stand().aktion)).toBe('nicken');
@@ -499,10 +559,24 @@ test('E299: Zeitmarke, Adressen als Links, Knopf „Zum Ende“, Pfeil hoch, Nic
   await expect(link).toHaveCount(1);
   await expect(link).toHaveAttribute('href', 'https://www.beispiel.example/pfad');
   await expect(link).toHaveText('beispiel.example/pfad');
+  // eine Klammer in der Adresse gehört dazu – die des Satzes nicht; Kästchen sind eigene Zeichen, keine aus der Schrift
+  await page.evaluate(() => (window as unknown as { __antwort: (t: string) => void }).__antwort('(siehe https://lexikon.example/wiki/Linz_(Stadt)) oder [Linz](https://lexikon.example/wiki/Linz_(Stadt)).\n\n- [x] fertig\n- [ ] offen'));
+  const klammer = page.locator('.nachricht.edgar').last();
+  await expect(klammer.locator('a')).toHaveCount(2);
+  await expect(klammer.locator('a').first()).toHaveAttribute('href', 'https://lexikon.example/wiki/Linz_(Stadt)');
+  await expect(klammer.locator('a').nth(1)).toHaveAttribute('href', 'https://lexikon.example/wiki/Linz_(Stadt)');
+  await expect(klammer.locator('a').nth(1)).toHaveText('Linz');
+  await expect(klammer.locator('p').first()).toHaveText('(siehe lexikon.example/wiki/Linz_(Stadt)) oder Linz.');
+  await expect(klammer.locator('.kaestchen')).toHaveCount(2);
+  await expect(klammer.locator('.kaestchen.an')).toHaveCount(1);
+  await expect(klammer.locator('.kaestchen.an')).toHaveAttribute('aria-label', 'erledigt');
+  expect(await klammer.innerText()).not.toMatch(/[☑☐]/);
   // viele Antworten, Leif rollt hoch → Knopf „Zum Ende“, mit Punkt, sobald Neues kommt
   await page.evaluate(() => { for (let i = 0; i < 30; i++) (window as unknown as { __antwort: (t: string) => void }).__antwort('Antwort ' + i); });
-  await expect(page.locator('.nachricht.edgar')).toHaveCount(32);
+  await expect(page.locator('.nachricht.edgar')).toHaveCount(33);
   await expect(page.locator('#runter')).not.toHaveClass(/da/);
+  // erst wenn das weiche Rollen angekommen ist, rollt Leif hoch
+  await expect.poll(() => page.evaluate(() => { const v = document.getElementById('verlauf')!; return v.scrollHeight - v.scrollTop - v.clientHeight; })).toBeLessThan(5);
   await page.evaluate(() => { document.getElementById('verlauf')!.scrollTop = 0; });
   await expect(page.locator('#runter')).toHaveClass(/da/);
   await page.evaluate(() => (window as unknown as { __antwort: (t: string) => void }).__antwort('Noch etwas'));
@@ -511,6 +585,122 @@ test('E299: Zeitmarke, Adressen als Links, Knopf „Zum Ende“, Pfeil hoch, Nic
   await page.locator('#runter').click();
   await expect(page.locator('#runter')).not.toHaveClass(/da/);
   await expect.poll(() => page.evaluate(() => { const v = document.getElementById('verlauf')!; return v.scrollHeight - v.scrollTop - v.clientHeight; })).toBeLessThan(4);
+  await expect(page.locator('#text')).toBeFocused(); // der Knopf ist weg – der Fokus hängt nicht im Nichts
+});
+
+test('E301: Leifs Hand geht vor – während eine Antwort fließt, lässt sich hochrollen; „Zum Ende“ folgt wieder', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 450 });
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
+  type W = { __antwort: (t: string) => void; __live: (t: string) => void; __fluss?: number };
+  await page.evaluate(() => { for (let i = 0; i < 30; i++) (window as unknown as W).__antwort('Antwort ' + i); });
+  await expect(page.locator('.nachricht.edgar')).toHaveCount(30);
+  const abstand = () => page.evaluate(() => { const v = document.getElementById('verlauf')!; return v.scrollHeight - v.scrollTop - v.clientHeight; });
+  await expect.poll(abstand).toBeLessThan(5);
+  // eine Antwort, die immer weiter wächst (jedes Bild zieht den Verlauf ans Ende)
+  await page.evaluate(() => {
+    let t = 'Ich schreibe';
+    const w = window as unknown as W;
+    w.__fluss = window.setInterval(() => { t += ' und schreibe weiter'; w.__live(t); }, 40);
+  });
+  await expect(page.locator('.nachricht.edgar.live')).toContainText('schreibe weiter');
+  await expect.poll(abstand).toBeLessThan(5); // er folgt dem Ende
+  const v = await box(page, '#verlauf');
+  await page.mouse.move(v.x + v.width / 2, v.y + v.height / 2);
+  await page.mouse.wheel(0, -500);
+  await page.waitForTimeout(700); // die Antwort fließt in dieser Zeit weiter
+  expect(await abstand(), 'der Verlauf bleibt, wo Leif ihn hingerollt hat').toBeGreaterThan(300);
+  await expect(page.locator('#runter')).toHaveClass(/da/);
+  // ein kleiner Ruck mit dem Rad reicht (auch innerhalb der letzten 80 px zieht nichts zurück, solange Leif rollt)
+  await page.locator('#runter').click();
+  await expect.poll(abstand).toBeLessThan(5);
+  await page.mouse.wheel(0, -40);
+  await page.waitForTimeout(300);
+  expect(await abstand()).toBeGreaterThan(20);
+  // „Zum Ende“ → er folgt wieder, bis die Antwort fertig ist
+  await expect(page.locator('#runter')).toHaveClass(/da/, { timeout: 8000 }); // die Antwort wächst weiter, Leif bleibt stehen
+  await page.locator('#runter').click();
+  await expect.poll(abstand).toBeLessThan(5);
+  await page.waitForTimeout(300);
+  expect(await abstand()).toBeLessThan(5);
+  await page.evaluate(() => { const w = window as unknown as W; window.clearInterval(w.__fluss); w.__antwort('Fertig.'); });
+  await expect(page.locator('.nachricht.edgar').last()).toHaveText('Fertig.');
+  await expect.poll(abstand).toBeLessThan(5);
+});
+
+test('E301: langsames Dorf – die Uhren-Karte kommt trotzdem an, wird nicht im Takt neu gebaut, rechnet mit der Uhr des Dorfs; ein Aussetzer steht im Kopf', async ({ page }) => {
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
+  type W = { __dorfPause: number; __dorfKaputt: boolean; __TAURI_INTERNALS__: { invoke(b: string, a: unknown): Promise<unknown> } };
+  const zeigen = (art: string) => page.evaluate((a) => (window as unknown as W).__TAURI_INTERNALS__.invoke('edgar_buehne', { karte: { art: a, titel: null, text: null, chatId: null } }), art);
+  // das Dorf braucht länger als der Takt der Karte (3 s): früher wurde dann jede Antwort als überholt verworfen
+  await page.evaluate(() => ((window as unknown as W).__dorfPause = 4000));
+  await zeigen('uhren');
+  const rest = page.locator('#buehne-inhalt .uhr-karte .rest');
+  await expect(rest).toHaveText(/^(10:00|09:\d\d)$/, { timeout: 12_000 }); // 10 Minuten – nicht 70 (die Uhr des Dorfs geht vor)
+  await page.evaluate(() => ((window as unknown as W).__dorfPause = 0));
+  // gleiche Daten → derselbe Knoten bleibt stehen (ein Klick träfe sonst ins Leere), die Zeit läuft weiter
+  await rest.evaluate((e) => { (e as HTMLElement).dataset.marke = 'x'; });
+  const vorher = await rest.textContent();
+  const rufe = () => page.evaluate(() => (window as unknown as { __aufrufe: { befehl: string; args: { art?: string } }[] }).__aufrufe.filter((a) => a.befehl === 'edgar_dorf' && a.args.art === 'uhren').length);
+  const n = await rufe();
+  await expect.poll(rufe, { timeout: 12_000 }).toBeGreaterThan(n + 1); // zweimal neu geholt
+  await expect(rest).toHaveAttribute('data-marke', 'x');
+  expect(await rest.textContent()).not.toBe(vorher);
+  // das Dorf fällt aus: die Karte bleibt – und im Kopf steht, von wann der Stand ist
+  await page.evaluate(() => ((window as unknown as W).__dorfKaputt = true));
+  await expect(page.locator('#buehne-alt')).toHaveText(/^Stand von \d\d:\d\d · Dorf nicht erreichbar$/, { timeout: 12_000 });
+  await expect(rest).toHaveAttribute('data-marke', 'x');
+  await page.evaluate(() => ((window as unknown as W).__dorfKaputt = false));
+  await expect(page.locator('#buehne-alt')).toBeHidden({ timeout: 12_000 });
+  // aus dem Gedächtnis: sofort da und gleich mit der richtigen Restzeit (nicht 70 Minuten)
+  await zeigen('post');
+  await expect(page.locator('#buehne-inhalt .schild')).toBeVisible();
+  await page.evaluate(() => ((window as unknown as W).__dorfPause = 20_000));
+  await zeigen('uhren');
+  await expect(rest).toHaveText(/^0[89]:\d\d$/);
+  await page.evaluate(() => ((window as unknown as W).__dorfPause = 0));
+});
+
+test('E301: antwortet das Programm nicht, rennt das Fenster nicht dagegen an und sagt es nach ein paar Versuchen', async ({ page }) => {
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
+  type W = { __neuesKaputt: boolean; __neuesRufe: number };
+  await page.evaluate(() => ((window as unknown as W).__neuesKaputt = true));
+  await page.waitForTimeout(400); // eine noch offene Abfrage kommt zurück
+  const n = await page.evaluate(() => (window as unknown as W).__neuesRufe);
+  await page.waitForTimeout(2600);
+  const danach = await page.evaluate(() => (window as unknown as W).__neuesRufe);
+  expect(danach - n, 'höchstens ein Versuch je Sekunde').toBeLessThanOrEqual(4);
+  expect(danach - n).toBeGreaterThanOrEqual(1);
+  await expect(page.locator('#wartet')).toHaveText('Das Programm antwortet gerade nicht – ich versuche es weiter.', { timeout: 8000 });
+  await page.evaluate(() => ((window as unknown as W).__neuesKaputt = false));
+  await expect(page.locator('#wartet')).toBeHidden({ timeout: 8000 });
+});
+
+test('E300: eine überholte Antwort dreht den Stand nicht zurück', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 450 });
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
+  type W = { __live: (t: string) => void; __antwort: (t: string) => void; __halten: number; __gehalten?: boolean; __stoppSicht: boolean[] };
+  await page.evaluate(() => (window as unknown as W).__live('Ich schaue nach'));
+  await expect(page.locator('#stopp')).toBeVisible();
+  // die nächste Antwort (Stand: Edgar denkt) bleibt unterwegs hängen …
+  await page.evaluate(() => { (window as unknown as W).__halten = 2500; });
+  await expect.poll(() => page.evaluate(() => (window as unknown as W).__gehalten)).toBe(true);
+  // … inzwischen ist Edgar fertig, und Leifs Klick holt den neuen Stand sofort
+  await page.evaluate(() => {
+    const w = window as unknown as W;
+    w.__antwort('Fertig.');
+    w.__stoppSicht = [];
+    const knopf = document.getElementById('stopp')!;
+    new MutationObserver(() => w.__stoppSicht.push(!knopf.hidden)).observe(knopf, { attributes: true, attributeFilter: ['hidden'] });
+  });
+  await page.locator('#stopp').click();
+  await expect(page.locator('.nachricht.edgar').last()).toHaveText('Fertig.');
+  await expect(page.locator('#stopp')).toBeHidden();
+  // die alte Antwort kommt an – und ändert nichts mehr (der Stopp-Knopf taucht nicht wieder auf)
+  await expect.poll(() => page.evaluate(() => (window as unknown as W).__gehalten)).toBe(false);
+  await page.waitForTimeout(400);
+  await expect(page.locator('#stopp')).toBeHidden();
+  expect(await page.evaluate(() => (window as unknown as W).__stoppSicht.filter(Boolean))).toEqual([]);
+  await expect(page.locator('.nachricht.edgar')).toHaveCount(1);
 });
 
 test('E299: verbogene Einträge halten das Fenster nicht an – die Abfrage läuft weiter, nichts friert ein', async ({ page }) => {
@@ -611,6 +801,48 @@ test('E299: nimmt die Grafik den Zeichner weg, kommt die Figur zurück – bleib
   await expect(page.locator('#app')).toHaveClass(/ohne3d/, { timeout: 9000 });
   await expect(page.locator('#figur')).toBeVisible();
   await expect(page.locator('#figur3d')).toBeHidden();
+  // E301: nicht für immer flach – später versucht es die 3D-Figur noch einmal (hier sofort, über die Testhilfe)
+  await page.evaluate(() => (window as unknown as { __edgarFigurNeu(): Promise<void> }).__edgarFigurNeu());
+  await expect(page.locator('#app')).toHaveClass(/mit3d/, { timeout: 30_000 });
+  await expect(page.locator('#app')).not.toHaveClass(/ohne3d/);
+  await expect(page.locator('#figur')).toBeHidden();
+  await expect(page.locator('#figur3d')).toBeVisible();
+  await expect.poll(async () => (await stand())?.bilder ?? 0).toBeGreaterThan(0);
+});
+
+test('E300: Karten – Platzhalter beim ersten Laden, beim zweiten Mal sofort da; Schilder, leere Karte, Code kopieren', async ({ page }) => {
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude', langsamDorf: 900 });
+  const zeigen = (art: string) => page.evaluate((a) => (window as unknown as { __TAURI_INTERNALS__: { invoke(b: string, a: unknown): Promise<unknown> } }).__TAURI_INTERNALS__.invoke('edgar_buehne', { karte: { art: a, titel: null, text: null, chatId: null } }), art);
+  await zeigen('post');
+  await expect(page.locator('#buehne-titel')).toHaveText('Post');
+  await expect(page.locator('.geruest')).toBeVisible(); // das Dorf braucht noch
+  const schild = page.locator('#buehne-inhalt .schild');
+  await expect(schild).toHaveText('Antwort nötig');
+  await expect(page.locator('.geruest')).toHaveCount(0);
+  await expect(page.locator('#buehne-inhalt .stark').first()).toHaveText('Rückfrage <i>Abgabe</i>'); // fremder Text bleibt Text
+  // Fristen: wie nah?
+  await zeigen('fristen');
+  await expect(page.locator('#buehne-inhalt .schild.orange')).toHaveText('morgen');
+  await expect(page.locator('#buehne-inhalt .schild.rot')).toHaveText('seit 3 Tagen überfällig');
+  await expect(page.locator('#buehne-inhalt .schild')).toHaveCount(3); // die erledigte Frist hat keins
+  await expect(page.locator('#buehne-inhalt .schild').nth(2)).toHaveText('in 9 Tagen');
+  // Post noch einmal, und das Dorf antwortet jetzt lange nicht: die Karte steht trotzdem da (aus dem Gedächtnis), ohne Platzhalter
+  await page.evaluate(() => ((window as unknown as { __dorfPause: number }).__dorfPause = 20_000));
+  await zeigen('post');
+  await expect(page.locator('#buehne-inhalt .schild', { hasText: 'Antwort nötig' })).toBeVisible();
+  await expect(page.locator('.geruest')).toHaveCount(0);
+  await page.evaluate(() => ((window as unknown as { __dorfPause: number }).__dorfPause = 0));
+  // leere Karte: ruhig in der Mitte, mit Symbol
+  await zeigen('gewohnheiten');
+  await expect(page.locator('.leer-karte')).toContainText('Keine Gewohnheiten.');
+  await expect(page.locator('.leer-karte svg')).toBeVisible();
+  // Code kopieren
+  await page.evaluate(() => (window as unknown as { __antwort: (t: string) => void }).__antwort('So:\n\n```js\nconst a = 1;\n```'));
+  const block = page.locator('.codeblock');
+  await expect(block.locator('pre')).toHaveText('const a = 1;');
+  await block.hover();
+  await block.getByRole('button', { name: 'Code kopieren' }).click();
+  await expect(block.locator('.kopieren')).toHaveClass(/ok/);
 });
 
 test('E299: three.js liegt unverändert bei (Bytes wie im Paket)', () => {

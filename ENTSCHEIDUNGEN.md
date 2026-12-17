@@ -3643,3 +3643,33 @@ Leif: „Keine Nachfragen mehr bis 8:00 Uhr. Einfach machen. Und nicht aufhören
 - **Tests**
   - cargo: `fenster_laedt_nur_edgars_seiten`, `stopp_ohne_fehlerzeile` (mit nachgebautem claude; ein Abbruch ohne Leifs Stopp bleibt ein Fehler), `ende_schneidet_nie_im_zeichen`.
   - e2e: Ruhe-Bühne mit Haken (springt um und bei Fehler zurück), kleines Fenster, Zeitmarke/Links/„Zum Ende“/Pfeil hoch/Nicken, verbogene Einträge und Zeilentrenner, Leerraum im Live-Text, gemeldeter Stopp-Fehler mit modaler Rückfrage, Live-Bild wegklicken und „Zusehen“, Zeichner weg und zurück bzw. flache Figur.
+
+## E301 (17.12.): Edgars Fenster – dritte Runde (Karten sofort da, Leifs Hand geht vor, Stopp unter Windows, CI)
+
+Dritte Runde derselben Nacht (Leifs Auftrag: bis zum Morgen weiter verbessern, ohne Rückfragen). Wieder nur das Programm – der Server ändert sich nicht.
+
+- **Warum die CI zu E299 rot war:** Vier Edgar-Tests warteten höchstens 5 s auf den ersten Eintrag, und der kam auf dem CI-Rechner später. Hier ließ sich das nicht nachstellen (auch nicht auf einem Kern unter Last). Die CI zu E300 lief mit demselben Code grün durch und lieferte E298–E300 aus – der Ausfall war also ein langsamer Rechner, kein Fehler im Fenster. Vermutung: Ohne Grafikkarte zeichnet die 3D-Figur ihre ersten Bilder so langsam, dass die Seite in dieser Zeit nichts anderes tut. Die beiden Abhilfen machen das unabhängig vom Rechner:
+  - **Schonung der Figur:** Nach jedem Bild, das länger als 150 ms brauchte, lässt sie der Seite jetzt eine Pause (doppelt so lang wie das Bild, höchstens 3 s) – auch während der ersten Bilder. Bilder über 1,5 s wurden bisher gar nicht gezählt; jetzt zählen sie (gekappt), sodass sie sofort herunterstuft.
+  - **Tests:** warten je Erwartung 15 s und beginnen erst, wenn die Figur steht (3D oder flach). Jeder Test scheitert außerdem, wenn in der Seite unbemerkt ein Fehler fliegt.
+- **Karten stehen sofort da:** Was Edgar schon einmal gezeigt hat, merkt sich das Fenster (höchstens 16 Karten, nur im Speicher) und zeigt es beim nächsten Mal ohne Wartezeit; im Hintergrund wird aufgefrischt. Beim ersten Mal erscheint nach 180 ms ein ruhiger Platzhalter statt einer leeren Fläche. Nach Trennen oder neuem Koppeln ist das Gedächtnis leer.
+  - **Langsames Dorf:** Der Takt holt erst neu, wenn die letzte Antwort zurück ist. Vorher wurde bei einem Dorf, das länger brauchte als der Takt (Uhren: 3 s), jede Antwort als „überholt“ verworfen – die Karte kam nie an.
+  - **Uhren-Karte** wird nicht mehr alle 3 s neu gebaut (die Uhrzeit des Dorfs zählt nicht als Änderung; ein Klick im falschen Moment ging sonst ins Leere). Sie rechnet mit dem zuletzt gemessenen Abstand zur Uhr des Dorfs – auch aus dem Gedächtnis.
+  - **Aussetzer sichtbar:** Kann eine Karte nicht aufgefrischt werden, bleibt sie stehen, und im Kopf der Bühne steht „Stand von 14:32 · Dorf nicht erreichbar“.
+- **Karten schöner:** farbige Schilder (Frist „morgen“, „seit 3 Tagen überfällig“; Post „Antwort nötig“; Bürgermeister), leere Karten ruhig in der Mitte mit Symbol, „ganztags“, Tafel mit größerer Schrift. Hochkant nimmt die Bühne nur so viel Platz, wie die Karte braucht (höchstens 40 %), der Chat bekommt den Rest.
+- **Leifs Hand geht vor:** Während eine Antwort fließt, zog jedes Bild den Verlauf ans Ende – hochrollen ging nicht. Jetzt lässt der Verlauf sofort los, wenn Leif das Rad nach oben dreht, mit dem Finger zieht, Bild-auf drückt oder den Rollbalken greift, und folgt erst wieder, wenn er am Ende ist oder „Zum Ende“ tippt. Kommt Neues mitten im weichen Rollen, bleibt der Verlauf nicht mehr kurz vor dem Ende stehen.
+- **Figur:** In der Denkpose stützt sie die linke Hand in die Hüfte, das Tablet leuchtet mit einem kleinen Bildschirm-Bild, die Haare gehen am Hinterkopf bis in den Nacken. Sie richtet sich im freien Streifen zwischen Uhr und Marken ein (bei großer Schrift ragte sie in die Uhr).
+- **Stopp** (zweites unabhängiges Review, 18 Funde – alle behoben):
+  - **Windows:** Ein beendeter Prozess meldet dort Code 1, nicht „kein Code“ – nach „Stopp“ stand deshalb weiter eine rote Fehlerzeile da. Jetzt gilt: Hat Leif gestoppt, gibt es keine Fehlerzeile, egal wie `claude` endet. Und `claude.cmd` läuft als `cmd.exe` → node; beendet wurde nur `cmd.exe`, node lief weiter. Jetzt nimmt `taskkill /T /F` den ganzen Prozessbaum. **Ungeprüft an einem echten Windows-PC** (übersetzt wird es in der CI).
+  - **Stopp kurz vor dem Start** von `claude` ging ins Leere (es gab noch nichts abzubrechen). Der Merker wird jetzt unter derselben Sperre zurückgesetzt, unter der die Nachricht entnommen wird; `kopf::lauf` fragt ihn vor dem Start und gleich danach ab.
+  - **Fehlerausgabe von `claude`** wurde beim Mitlesen an einer Byte-Stelle gekürzt (bei Umlauten ging sie verloren) – jetzt nie mitten im Zeichen (`vorn_kuerzen`).
+- **Weitere Funde des Reviews:**
+  - Antwortet das Programm nicht, fragte das Fenster 25-mal je Sekunde nach. Jetzt einmal je Sekunde, und nach vier Fehlversuchen steht es da.
+  - Nach einem Grafikverlust blieb die Figur für immer flach. Jetzt versucht es die 3D-Figur nach 1, 5 und 15 Minuten noch einmal (mit frischer Leinwand).
+  - Knöpfe verlieren beim Klick nicht mehr den Fokus (`aria-disabled` statt `disabled`); nach „Zum Ende“ steht der Zeiger im Textfeld.
+  - „Heute“/„Gestern“ in den Zeitmarken stimmen auch nach Mitternacht in einem lange offenen Fenster.
+  - Adressen mit Klammern (`…/Linz_(Stadt)`) bleiben ganz, als nackte Adresse und im Markdown-Link.
+  - `- [x]` zeigt ein eigenes Kästchen statt eines Zeichens aus der Schrift.
+  - Listen laufen in schmalen Querfenstern nicht mehr waagrecht über.
+- **Tests**
+  - cargo: `stopp_gilt_auch_mit_endecode_und_vor_dem_start` (nachgebautes claude endet mit Code 1; Stopp vor dem Start lässt claude nicht anlaufen), `kuerzen_schneidet_nie_im_zeichen`.
+  - e2e (jetzt 23 Edgar-Tests): Platzhalter/Gedächtnis/Schilder/leere Karte, überholte Antwort, Hochrollen während der Antwort, langsames Dorf mit Uhren-Karte und Aussetzer, Programm antwortet nicht, 3D-Figur kommt nach dem Rückfall wieder, Klammer-Adressen und Kästchen, Fokus nach „Zum Ende“.
