@@ -3,7 +3,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { testDorf } from './hilfen.js';
 import { dorfStarten } from '../src/dorf.js';
-import { EDGAR_GEDAECHTNIS, EDGAR_GEDAECHTNIS_ALT, EDGAR_PERSOENLICHKEIT } from '../src/agenten/werkzeuge-edgar.js';
+import { EDGAR_GEDAECHTNIS, EDGAR_GEDAECHTNIS_ALT, EDGAR_PERSOENLICHKEIT } from '../src/edgar.js';
 
 /**
  * E308: Edgar hat im Vault memory.md (pflegt er selbst) und personality.md (schreibt nur Leif) unter Rathaus/edgar/.
@@ -48,19 +48,5 @@ describe('E308: Edgars Dateien im Vault', () => {
     expect((await d2.vault.lesen(EDGAR_PERSOENLICHKEIT)).inhalt).toBe('Edgar spricht wie ein Pirat.');
     expect((await d2.vault.lesen(EDGAR_GEDAECHTNIS)).inhalt).toBe('Neu.');
     expect((await d2.vault.lesen(EDGAR_GEDAECHTNIS_ALT)).inhalt).toBe('Alt.');
-  });
-
-  it('die Persönlichkeit steht im Kontext von Edgar im Edge-Fenster – vor seinen Regeln', async () => {
-    const d = await testDorf();
-    offen.push(d);
-    fs.writeFileSync(path.join(d.vault.wurzel, EDGAR_PERSOENLICHKEIT), 'Edgar spricht wie ein Pirat.');
-    const chatId = (await d.edge.stand()).chatId;
-    const k = await d.edge.kontext(chatId);
-    expect(k).toContain(`<edgar_persoenlichkeit pfad="${EDGAR_PERSOENLICHKEIT}">\nEdgar spricht wie ein Pirat.\n</edgar_persoenlichkeit>`);
-    expect(k.indexOf('Edgar spricht wie ein Pirat.')).toBeLessThan(k.indexOf('Du bist **Edgar**'));
-    expect(k).toContain(`<edgar_gedaechtnis pfad="${EDGAR_GEDAECHTNIS}">`);
-    // Wünsche am PC: der Dorf-Edgar verweist auf den Programm-Edgar statt nur „kann ich nicht“
-    expect(k).toContain('kommst NICHT an Leifs PC');
-    expect(k).toContain('Einstellungen → Edgar & Geräte');
   });
 });

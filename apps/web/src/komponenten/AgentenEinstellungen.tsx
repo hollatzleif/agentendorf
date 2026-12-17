@@ -105,6 +105,7 @@ const SCHALTER: [keyof TelegramEinstellungen, string][] = [
   ['erinnerungen', 'Erinnerungen an Abgaben und Tests (3 Tage, 1 Tag, 3 Stunden vorher; Nachfrage danach)'],
   ['bank', 'Bank: Warnung, wenn ein Budget zu 80 % bzw. ganz aufgebraucht ist'],
   ['mails', 'Mail-Meldungen (ab Etappe 4)'],
+  ['edgar', 'Edgar am PC: wenn du weg bist, Antworten und „Erlauben?“ für seine Hände (/edgar … schreibt ihm)'],
 ];
 
 function TelegramBereich({ beiMeldung }: { beiMeldung: (t: string) => void }) {

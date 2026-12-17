@@ -37,7 +37,6 @@ import { istHafen } from './leine-hafen.js';
 import { HAFEN_DEFINITIONEN, hafenAufrufen } from './werkzeuge-hafen.js';
 import { istSchach } from './leine-schach.js';
 import { SCHACH_DEFINITIONEN, schachAufrufen } from './werkzeuge-schach.js';
-import { EDGAR_DEFINITIONEN, edgarAufrufen, istEdgar, type EdgarHandler } from './werkzeuge-edgar.js';
 import type { Schachhaus } from '../schach/dienst.js';
 import type { Hafen } from '../krypto-dorf.js';
 import type { AppDienst, AppWerkzeug } from '../apps/dienst.js';
@@ -783,7 +782,6 @@ export const WERKZEUG_DEFINITIONEN: Record<DorfWerkzeug, WerkzeugDefinition> = {
   ...EXTRA_DEFINITIONEN,
   ...HAFEN_DEFINITIONEN,
   ...SCHACH_DEFINITIONEN,
-  ...EDGAR_DEFINITIONEN,
 };
 
 /** Führt die Sonder-Werkzeuge einer Rolle aus (Bürgermeister). */
@@ -850,8 +848,6 @@ export interface LaufKontext {
   rechenraumKlient?: RechenraumKlient;
   /** E262: Werkzeuge aus Leifs Apps (MCP) für diesen Lauf – Liste beim Start geholt */
   apps?: { dienst: AppDienst; werkzeuge: AppWerkzeug[] };
-  /** E296: nur Edgars Dauer-Chat (rolle = assistent) – Karten zeigen, Aufgaben ans Rathaus, eigenes Gedächtnis */
-  edgar?: EdgarHandler;
 }
 
 export interface KalenderEintrag {
@@ -1007,8 +1003,6 @@ export class WerkzeugKiste {
           lesen: (p) => this.lesen(p),
           merken: (art, titel, daten, leise) => this.merken(art, titel, daten, leise),
         });
-      // E296: Edgar (werkzeuge-edgar.ts) – nur mit Edgar-Kontext
-      if (istEdgar(name)) return await edgarAufrufen(name, eingabe, { edgar: this.k.edgar, k: { chatId: this.k.chatId, laufId: this.k.laufId }, fremd: () => this.fremd, log: (...a) => this.log(...a) });
       // E279: Schach-Werkzeuge (werkzeuge-schach.ts) – nur lesen/rechnen
       if (istSchach(name)) return await schachAufrufen(name, eingabe, { schach: this.k.schach, log: (...a) => this.log(...a) });
       // E231: Hafen-Werkzeuge (werkzeuge-hafen.ts) – nur Paper, nie scharf/auszahlen

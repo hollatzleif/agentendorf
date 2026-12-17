@@ -10,13 +10,21 @@
 //!
 //! E297: Edgar (edgar/, edgar_fenster.rs) lebt in einem LOKALEN Fenster mit eigenen Befehlen (capabilities/edgar.json) – die
 //! Dorf-Seite erreicht keinen davon. Sein Kopf ist die claude-Kommandozeile mit Leifs Abo, seine Hände die Geräte-API.
+//!
+//! E309: Aus derselben Quelle entstehen ZWEI Programme (geschwister.rs): „Agentendorf“ (tauri.conf.json) und „Edgar“
+//! (tauri.edgar.conf.json, eigene Kennung → eigener Ordner, eigener Autostart, eigene Single-Instance, eigene Updates).
+//! Sie laufen nebeneinander; Edgar braucht das Agentendorf-Programm nicht. Im Agentendorf gibt es keinen Edgar-Kern mehr –
+//! „Edgar öffnen“ startet Edgar.exe.
 
 mod adresse;
 mod edge;
 pub mod edgar;
 mod edgar_fenster;
 mod einstellungen;
+pub mod geschwister;
 mod glocke;
+
+use geschwister::Modus;
 
 use std::net::TcpStream;
 use std::sync::Mutex;
@@ -34,8 +42,6 @@ const HAUPT: &str = "main";
 const SCHNELL: &str = "schnell";
 const EINRICHTEN: &str = "einrichten";
 const LEISTE: &str = "leiste";
-/// E296: zweites Fenster für den Xeneon Edge (Seite /edge mit Edgar)
-const EDGE: &str = "edge";
 pub const SCHNELL_KUERZEL: &str = "CommandOrControl+Shift+Space";
 /// E298: Not-Aus für Edgars Hände (überall, auch wenn Edgars Fenster nicht vorn ist).
 /// E304: mit Umschalt – Strg+Alt allein ist unter Windows dasselbe wie AltGr: Wer nach „}“ oder „@“ ein Leerzeichen
@@ -113,7 +119,7 @@ fn dorf_oeffnen(app: &AppHandle, url: Url, sichtbar: bool) -> tauri::Result<()> 
             CapabilityBuilder::new("dorf")
                 .remote(adresse::ursprung(&url))
                 .local(false)
-                .windows([HAUPT, SCHNELL, EDGE])
+                .windows([HAUPT, SCHNELL])
                 .permission("allow-melden")
                 .permission("allow-zaehler-setzen")
                 .permission("allow-schnell-schliessen")
@@ -201,7 +207,7 @@ fn dorf_oeffnen(app: &AppHandle, url: Url, sichtbar: bool) -> tauri::Result<()> 
         let _ = w.close();
     }
     #[cfg(not(debug_assertions))]
-    updates_starten(app.clone(), url);
+    updates_starten(app.clone(), move |_| Some(url.clone()));
     Ok(())
 }
 
@@ -308,59 +314,16 @@ fn zaehler_setzen(app: AppHandle, anzahl: u32) {
     }
 }
 
-/// E296: Edge-Fenster öffnen (oder nach vorn holen). Liegt ein Bildschirm wie der Xeneon Edge am Rechner, füllt das
-/// Fenster ihn randlos; sonst ein normales Fenster im Edge-Format. Nur die Dorf-Seite /edge, Links bleiben im Dorf.
+/// E296/E309: Knopf „Edgar“ im Dorf – startet das Programm Edgar (läuft es schon, kommt sein Fenster nach vorn). Der Name
+/// bleibt, weil die Dorf-Seite ihn seit E296 aufruft. Gestartet wird nur die gemerkte bzw. installierte Edgar.exe, ohne Argumente.
 #[tauri::command]
 async fn edge_fenster(app: AppHandle) -> Result<(), String> {
-    // async: ein Fenster in einem synchronen Befehl zu bauen, blockiert unter Windows (Tauri #4121)
-    // E297: Ist der Edgar des Programms eingerichtet (gekoppelt), kommt er statt der Dorf-Seite /edge
-    if edgar_fenster::gekoppelt(&app) {
-        return edgar_fenster::oeffnen(&app);
-    }
-    if let Some(w) = app.get_webview_window(EDGE) {
-        let _ = w.unminimize();
-        let _ = w.show();
-        let _ = w.set_focus();
-        return Ok(());
-    }
-    let dorf = app.state::<Zustand>().offen.lock().unwrap().clone().ok_or("Das Dorf ist noch nicht geöffnet.")?;
-    let ziel = dorf.join("edge").map_err(|e| e.to_string())?;
-    let monitore = app.available_monitors().map_err(|e| e.to_string())?;
-    let groessen: Vec<(u32, u32)> = monitore.iter().map(|m| (m.size().width, m.size().height)).collect();
-    let bildschirm = edge::bildschirm_waehlen(&groessen).and_then(|i| monitore.get(i));
-    let h = app.clone();
-    let h2 = app.clone();
-    let dorf2 = dorf.clone();
-    let w = WebviewWindowBuilder::new(&app, EDGE, WebviewUrl::External(ziel))
-        .title("Agentendorf – Edge")
-        .inner_size(1280.0, 360.0)
-        .min_inner_size(320.0, 240.0)
-        .decorations(bildschirm.is_none())
-        .visible(false)
-        .on_navigation(move |ziel| {
-            if adresse::intern(&dorf2, ziel) {
-                return true;
-            }
-            let _ = h.opener().open_url(ziel.as_str(), None::<&str>);
-            false
-        })
-        .on_new_window(move |ziel, _| {
-            let _ = h2.opener().open_url(ziel.as_str(), None::<&str>);
-            tauri::webview::NewWindowResponse::Deny
-        })
-        .build()
-        .map_err(|e| e.to_string())?;
-    if let Some(m) = bildschirm {
-        let _ = w.set_position(*m.position());
-        let _ = w.set_size(*m.size());
-    }
-    let _ = w.show();
-    let _ = w.set_focus();
+    let r = tauri::async_runtime::spawn_blocking(move || geschwister::starten(&app, geschwister::EDGAR)).await.map_err(|e| e.to_string())?;
     #[cfg(debug_assertions)]
     if std::env::var("DORF_PROGRAMM_SELBSTTEST").is_ok() {
-        println!("SELBSTTEST edge_fenster {}", if bildschirm.is_some() { "edge" } else { "normal" });
+        println!("SELBSTTEST edge_fenster {}", if r.is_ok() { "gestartet" } else { "fehlt" });
     }
-    Ok(())
+    r.map(|_| ())
 }
 
 #[tauri::command]
@@ -381,7 +344,7 @@ const SELBSTTEST_JS: &str = r#"
   await i.invoke('zaehler_setzen', { anzahl: 3 });
   await i.invoke('glocke', { art: 'schlag', mal: 2 });
   await i.invoke('glocke_stopp');
-  await i.invoke('edge_fenster');
+  await i.invoke('edge_fenster').catch(() => {});
   const verboten = [
     await darf('glocke', { art: '../../etc/passwd', mal: 1 }),
     await darf('adresse_speichern', { adresse: 'https://boese.example' }),
@@ -405,13 +368,24 @@ const SELBSTTEST_JS: &str = r#"
 
 // ---- Updates ------------------------------------------------------------------------------------------
 
+/// Update-Adresse je Programm: Agentendorf `<dorf>/programme/latest.json`, Edgar `<dorf>/programme/edgar/latest.json`
+pub fn update_adresse(dorf: &Url, modus: Modus) -> Result<Url, url::ParseError> {
+    dorf.join(match modus {
+        Modus::Dorf => "programme/latest.json",
+        Modus::Edgar => "programme/edgar/latest.json",
+    })
+}
+
+/// Edgar kennt sein Dorf erst nach dem Koppeln – darum fragt er die Adresse bei jeder Prüfung neu ab
 #[cfg(not(debug_assertions))]
-fn updates_starten(app: AppHandle, dorf: Url) {
+fn updates_starten(app: AppHandle, dorf: impl Fn(&AppHandle) -> Option<Url> + Send + 'static) {
     tauri::async_runtime::spawn(async move {
         tokio_schlaf(Duration::from_secs(20)).await;
         loop {
-            if let Err(e) = update_pruefen(&app, &dorf).await {
-                eprintln!("Update-Prüfung: {e}");
+            if let Some(d) = dorf(&app) {
+                if let Err(e) = update_pruefen(&app, &d).await {
+                    eprintln!("Update-Prüfung: {e}");
+                }
             }
             tokio_schlaf(Duration::from_secs(6 * 3600)).await;
         }
@@ -426,12 +400,14 @@ async fn tokio_schlaf(d: Duration) {
 #[cfg(not(debug_assertions))]
 async fn update_pruefen(app: &AppHandle, dorf: &Url) -> Result<(), Box<dyn std::error::Error>> {
     use tauri_plugin_updater::UpdaterExt;
-    let ende = dorf.join("programme/latest.json")?;
+    let modus = geschwister::von(app);
+    let ende = update_adresse(dorf, modus)?;
     if let Some(u) = app.updater_builder().endpoints(vec![ende])?.build()?.check().await? {
+        let name = if modus == Modus::Edgar { "Edgar" } else { "Agentendorf" };
         let _ = app
             .notification()
             .builder()
-            .title("Agentendorf wird aktualisiert")
+            .title(format!("{name} wird aktualisiert"))
             .body(format!("Version {} wird installiert – das Programm startet gleich neu.", u.version))
             .show();
         u.download_and_install(|_, _| {}, || {}).await?;
@@ -441,6 +417,14 @@ async fn update_pruefen(app: &AppHandle, dorf: &Url) -> Result<(), Box<dyn std::
 }
 
 // ---- Leiste (Tray) --------------------------------------------------------------------------------------
+
+fn autostart_umschalten(app: &AppHandle, haken: &CheckMenuItem<tauri::Wry>) {
+    use tauri_plugin_autostart::ManagerExt;
+    let a = app.autolaunch();
+    let jetzt = a.is_enabled().unwrap_or(false);
+    let _ = if jetzt { a.disable() } else { a.enable() };
+    let _ = haken.set_checked(a.is_enabled().unwrap_or(!jetzt));
+}
 
 fn leiste_bauen(app: &AppHandle) -> tauri::Result<()> {
     use tauri_plugin_autostart::ManagerExt;
@@ -462,15 +446,12 @@ fn leiste_bauen(app: &AppHandle) -> tauri::Result<()> {
         .on_menu_event(move |app, e| match e.id.as_ref() {
             "oeffnen" => fenster_zeigen(app),
             "edgar" => {
-                let _ = edgar_fenster::oeffnen(app);
+                if let Err(f) = geschwister::starten(app, geschwister::EDGAR) {
+                    let _ = app.notification().builder().title("Edgar").body(f).show();
+                }
             }
             "schnell" => schnell_umschalten(app),
-            "autostart" => {
-                let a = app.autolaunch();
-                let jetzt = a.is_enabled().unwrap_or(false);
-                let _ = if jetzt { a.disable() } else { a.enable() };
-                let _ = auto.set_checked(a.is_enabled().unwrap_or(!jetzt));
-            }
+            "autostart" => autostart_umschalten(app, &auto),
             "adresse" => {
                 let _ = einrichten_zeigen(app, false);
             }
@@ -489,15 +470,162 @@ fn leiste_bauen(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// E309: Leiste des Programms Edgar
+fn leiste_edgar(app: &AppHandle) -> tauri::Result<()> {
+    use tauri_plugin_autostart::ManagerExt;
+    let an = app.autolaunch().is_enabled().unwrap_or(false);
+    let oeffnen = MenuItem::with_id(app, "edgar", "Edgar öffnen", true, None::<&str>)?;
+    let dorf = MenuItem::with_id(app, "dorf", "Agentendorf öffnen", true, None::<&str>)?;
+    let notaus = MenuItem::with_id(app, "notaus", "Not-Aus (Strg + Umschalt + Alt + Leertaste)", true, None::<&str>)?;
+    let autostart = CheckMenuItem::with_id(app, "autostart", "Beim Anmelden starten", true, an, None::<&str>)?;
+    let beenden = MenuItem::with_id(app, "beenden", "Edgar beenden", true, None::<&str>)?;
+    let t1 = PredefinedMenuItem::separator(app)?;
+    let t2 = PredefinedMenuItem::separator(app)?;
+    let menue = Menu::with_items(app, &[&oeffnen, &dorf, &notaus, &t1, &autostart, &t2, &beenden])?;
+    let auto = autostart.clone();
+    let mut b = TrayIconBuilder::with_id(LEISTE)
+        .tooltip("Edgar")
+        .menu(&menue)
+        .show_menu_on_left_click(false)
+        .on_menu_event(move |app, e| match e.id.as_ref() {
+            "edgar" => {
+                let _ = edgar_fenster::oeffnen(app);
+            }
+            "dorf" => edgar_fenster::dorf_zeigen(app),
+            "notaus" => {
+                if let Some(e) = app.try_state::<std::sync::Arc<edgar::Edgar>>() {
+                    e.stopp();
+                }
+            }
+            "autostart" => autostart_umschalten(app, &auto),
+            "beenden" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|leiste, e| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+                let _ = edgar_fenster::oeffnen(leiste.app_handle());
+            }
+        });
+    if let Some(i) = app.default_window_icon() {
+        b = b.icon(i.clone());
+    }
+    b.build(app)?;
+    Ok(())
+}
+
+fn autostart_einmal(h: &AppHandle) {
+    // Autostart beim ersten Start einschalten (Leifs Wunsch); danach entscheidet das Häkchen in der Leiste
+    let mut e = einstellungen::laden(h);
+    if !e.autostart_eingerichtet {
+        use tauri_plugin_autostart::ManagerExt;
+        let _ = h.autolaunch().enable();
+        e.autostart_eingerichtet = true;
+        let _ = einstellungen::speichern(h, &e);
+    }
+}
+
+fn kuerzel(h: &AppHandle, k: &str) {
+    use tauri_plugin_global_shortcut::GlobalShortcutExt;
+    if let Err(e) = h.global_shortcut().register(k) {
+        eprintln!("Tastenkürzel {k} nicht verfügbar: {e}");
+    }
+}
+
+/// E309: Start als Programm „Edgar“ – Kern, Fenster, Not-Aus, Leiste. Kein Dorf-Fenster, keine Schnelleingabe.
+fn edgar_starten(h: &AppHandle, autostart_lauf: bool) -> tauri::Result<()> {
+    if let Some(o) = edgar_fenster::ordner(h) {
+        // erster Start: Verlauf, Kopplung, Erlaubnisse … aus dem Agentendorf-Programm übernehmen (dort lief Edgar bis E308)
+        if let Some(alt) = geschwister::ordner_von(h, geschwister::DORF) {
+            match geschwister::daten_uebernehmen(&alt.join("edgar"), &o.0) {
+                Ok(true) => eprintln!("Edgar: Daten aus dem Agentendorf-Programm übernommen."),
+                Ok(false) => {}
+                Err(e) => eprintln!("Edgar: Übernahme fehlgeschlagen: {e}"),
+            }
+        }
+        let programm = std::env::current_exe().unwrap_or_default();
+        let e = edgar::Edgar::neu(o, programm);
+        let arbeiter = e.clone();
+        std::thread::spawn(move || arbeiter.arbeiten());
+        edgar::haende::protokoll_aufraeumen(&e.ordner, edgar::haende::jetzt());
+        h.manage(e);
+        edgar_fenster::rahmen_waechter(h.clone());
+    }
+    leiste_edgar(h)?;
+    kuerzel(h, NOTAUS_KUERZEL);
+    autostart_einmal(h);
+    // beim Anmelden nur dann gleich da, wenn der Edge dran ist – sonst wartet Edgar in der Leiste
+    if !autostart_lauf || edgar_fenster::edge_bildschirm(h).is_some() {
+        let _ = edgar_fenster::oeffnen(h);
+    }
+    #[cfg(debug_assertions)]
+    if std::env::var("DORF_PROGRAMM_SELBSTTEST").is_ok() {
+        // Selbsttest: beenden, sobald Edgars Seite wartet (höchstens 30 s) – dann noch kurz für den Rahmen
+        let app = h.clone();
+        std::thread::spawn(move || {
+            for _ in 0..300 {
+                if edgar_fenster::SELBSTTEST_GESEHEN.load(std::sync::atomic::Ordering::SeqCst) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            std::thread::sleep(Duration::from_secs(3));
+            println!("SELBSTTEST edgar ende");
+            app.exit(0);
+        });
+    }
+    #[cfg(not(debug_assertions))]
+    updates_starten(h.clone(), |app| app.try_state::<std::sync::Arc<edgar::Edgar>>().and_then(|e| e.konto().dorf).and_then(|d| adresse::pruefen(&d).ok()));
+    Ok(())
+}
+
+fn dorf_starten(h: &AppHandle, autostart_lauf: bool) -> tauri::Result<()> {
+    leiste_bauen(h)?;
+    kuerzel(h, SCHNELL_KUERZEL);
+    autostart_einmal(h);
+    let e = einstellungen::laden(h);
+    match e.adresse.as_deref().and_then(|a| adresse::pruefen(a).ok()) {
+        None => einrichten_zeigen(h, false)?,
+        Some(url) if erreichbar(&url) => dorf_oeffnen(h, url, !autostart_lauf)?,
+        Some(_) if autostart_lauf => {
+            // beim Anmelden noch kein Netz: still in der Leiste warten, später erneut versuchen
+            let h2 = h.clone();
+            tauri::async_runtime::spawn(async move {
+                for _ in 0..60 {
+                    let _ = tauri::async_runtime::spawn_blocking(|| std::thread::sleep(Duration::from_secs(30))).await;
+                    let url = einstellungen::laden(&h2).adresse.and_then(|a| adresse::pruefen(&a).ok());
+                    if let Some(url) = url {
+                        if erreichbar_async(url.clone()).await {
+                            let h3 = h2.clone();
+                            let _ = h2.run_on_main_thread(move || {
+                                let _ = dorf_oeffnen(&h3, url, false);
+                            });
+                            break;
+                        }
+                    }
+                }
+            });
+        }
+        Some(_) => einrichten_zeigen(h, true)?,
+    }
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let autostart_lauf = std::env::args().any(|a| a == "--autostart");
+    let kontext = tauri::generate_context!();
+    let modus = geschwister::modus(&kontext.config().identifier);
     tauri::Builder::default()
         // muss als erstes Plugin registriert sein: zweiter Start → vorhandenes Fenster zeigen
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| fenster_zeigen(app)))
+        .plugin(tauri_plugin_single_instance::init(move |app, _args, _cwd| match modus {
+            Modus::Dorf => fenster_zeigen(app),
+            Modus::Edgar => {
+                let _ = edgar_fenster::oeffnen(app);
+            }
+        }))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_window_state::Builder::default().with_denylist(&[SCHNELL, EINRICHTEN, EDGE, edgar_fenster::EDGAR, edgar_fenster::RAHMEN]).build())
+        .plugin(tauri_plugin_window_state::Builder::default().with_denylist(&[SCHNELL, EINRICHTEN, edgar_fenster::EDGAR, edgar_fenster::RAHMEN]).build())
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--autostart"])))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
@@ -518,6 +646,7 @@ pub fn run() {
         )
         .manage(Zustand::default())
         .manage(glocke::Glocke::default())
+        .manage(modus)
         .invoke_handler(tauri::generate_handler![adresse_lesen, adresse_speichern, neu_verbinden, melden, zaehler_setzen, schnell_schliessen, glocke, glocke_stopp, edge_fenster,
             edgar_fenster::edgar_stand, edgar_fenster::edgar_neues, edgar_fenster::edgar_senden, edgar_fenster::edgar_stopp,
             edgar_fenster::edgar_neu, edgar_fenster::edgar_buehne, edgar_fenster::edgar_koppeln, edgar_fenster::edgar_entkoppeln,
@@ -526,65 +655,15 @@ pub fn run() {
             edgar_fenster::edgar_pc_bild, edgar_fenster::edgar_sperrliste])
         .setup(move |app| {
             let h = app.handle().clone();
-            // E297: Edgar (Kopf + Verlauf) – läuft unabhängig davon, ob das Dorf offen ist
-            if let Some(o) = edgar_fenster::ordner(&h) {
-                let programm = std::env::current_exe().unwrap_or_default();
-                let e = edgar::Edgar::neu(o, programm);
-                let arbeiter = e.clone();
-                std::thread::spawn(move || arbeiter.arbeiten());
-                edgar::haende::protokoll_aufraeumen(&e.ordner, edgar::haende::jetzt());
-                h.manage(e);
-                edgar_fenster::rahmen_waechter(h.clone());
-                if edgar_fenster::gekoppelt(&h) && edgar_fenster::edge_bildschirm(&h).is_some() {
-                    let _ = edgar_fenster::oeffnen(&h);
-                }
+            geschwister::pfad_merken(&h);
+            match modus {
+                Modus::Edgar => edgar_starten(&h, autostart_lauf),
+                Modus::Dorf => dorf_starten(&h, autostart_lauf),
             }
-            leiste_bauen(&h)?;
-            {
-                use tauri_plugin_global_shortcut::GlobalShortcutExt;
-                if let Err(e) = h.global_shortcut().register(SCHNELL_KUERZEL) {
-                    eprintln!("Tastenkürzel {SCHNELL_KUERZEL} nicht verfügbar: {e}");
-                }
-                if let Err(e) = h.global_shortcut().register(NOTAUS_KUERZEL) {
-                    eprintln!("Not-Aus {NOTAUS_KUERZEL} nicht verfügbar: {e}");
-                }
-            }
-            // Autostart beim ersten Start einschalten (Leifs Wunsch); danach entscheidet das Häkchen in der Leiste
-            let mut e = einstellungen::laden(&h);
-            if !e.autostart_eingerichtet {
-                use tauri_plugin_autostart::ManagerExt;
-                let _ = h.autolaunch().enable();
-                e.autostart_eingerichtet = true;
-                let _ = einstellungen::speichern(&h, &e);
-            }
-            match e.adresse.as_deref().and_then(|a| adresse::pruefen(a).ok()) {
-                None => einrichten_zeigen(&h, false)?,
-                Some(url) if erreichbar(&url) => dorf_oeffnen(&h, url, !autostart_lauf)?,
-                Some(_) if autostart_lauf => {
-                    // beim Anmelden noch kein Netz: still in der Leiste warten, später erneut versuchen
-                    let h2 = h.clone();
-                    tauri::async_runtime::spawn(async move {
-                        for _ in 0..60 {
-                            let _ = tauri::async_runtime::spawn_blocking(|| std::thread::sleep(Duration::from_secs(30))).await;
-                            let url = einstellungen::laden(&h2).adresse.and_then(|a| adresse::pruefen(&a).ok());
-                            if let Some(url) = url {
-                                if erreichbar_async(url.clone()).await {
-                                    let h3 = h2.clone();
-                                    let _ = h2.run_on_main_thread(move || {
-                                        let _ = dorf_oeffnen(&h3, url, false);
-                                    });
-                                    break;
-                                }
-                            }
-                        }
-                    });
-                }
-                Some(_) => einrichten_zeigen(&h, true)?,
-            }
-            Ok(())
+            .map_err(Into::into)
         })
         .on_window_event(|w, e| {
-            // Haupt- und Schnell-Fenster nur ausblenden – das Programm bleibt in der Leiste (Tastenkürzel, Meldungen)
+            // Haupt-, Schnell- und Edgars Fenster nur ausblenden – das Programm bleibt in der Leiste (Tastenkürzel, Meldungen)
             if let WindowEvent::CloseRequested { api, .. } = e {
                 if w.label() == HAUPT || w.label() == SCHNELL || w.label() == edgar_fenster::EDGAR {
                     api.prevent_close();
@@ -592,13 +671,30 @@ pub fn run() {
                 }
             }
         })
-        .build(tauri::generate_context!())
+        .build(kontext)
         .expect("Agentendorf konnte nicht starten")
-        .run(|app, e| match e {
-            // ohne offene Fenster weiterlaufen (Leiste), solange das Dorf eingerichtet ist
-            RunEvent::ExitRequested { code: None, api, .. } if app.get_webview_window(HAUPT).is_some() || app.get_webview_window(edgar_fenster::EDGAR).is_some() => api.prevent_exit(),
+        .run(move |app, e| match e {
+            // ohne offene Fenster weiterlaufen (Leiste): Edgar immer, das Dorf, solange es eingerichtet ist
+            RunEvent::ExitRequested { code: None, api, .. } if modus == Modus::Edgar || app.get_webview_window(HAUPT).is_some() => api.prevent_exit(),
             #[cfg(target_os = "macos")]
-            RunEvent::Reopen { .. } => fenster_zeigen(app),
+            RunEvent::Reopen { .. } => match modus {
+                Modus::Dorf => fenster_zeigen(app),
+                Modus::Edgar => {
+                    let _ = edgar_fenster::oeffnen(app);
+                }
+            },
             _ => {}
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn update_adresse_je_programm() {
+        let d = Url::parse("https://dorf.example/").unwrap();
+        assert_eq!(update_adresse(&d, Modus::Dorf).unwrap().as_str(), "https://dorf.example/programme/latest.json");
+        assert_eq!(update_adresse(&d, Modus::Edgar).unwrap().as_str(), "https://dorf.example/programme/edgar/latest.json");
+    }
 }

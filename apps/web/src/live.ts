@@ -69,8 +69,6 @@ export function useLiveVerbindung(qc: QueryClient, aktiv: boolean) {
           case 'kirchturm.klingelt':
             void qc.invalidateQueries({ queryKey: ['kirchturm'] });
             break;
-          case 'edge.geaendert':
-            void qc.invalidateQueries({ queryKey: ['edge'] });
             break;
           case 'aussehen.geaendert':
             void qc.invalidateQueries({ queryKey: ['aussehen'] });

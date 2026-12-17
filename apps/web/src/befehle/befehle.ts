@@ -3,7 +3,7 @@
 // „gebaeude:Uni:noten“, „aktion:Uni/lernen“) – der Wächter braucht für sie also keine Liste.
 // Befehle eines Bereichs (reader, chat, atelier, schach) gehen als Ereignis „dorf:befehl“ an die Seite, die gerade offen ist.
 import { useQuery } from '@tanstack/react-query';
-import { edgeFensterMitHinweis } from '../edge/fenster';
+import { edgarOeffnen, EDGAR_EINRICHTEN } from '../programm/edgar';
 import { useSyncExternalStore } from 'react';
 import type { AktionInfo, Tastenbelegung as Belegung, Gebaeude } from '@dorf/shared';
 import { api } from '../api';
@@ -24,6 +24,12 @@ export interface Befehl {
 
 const ereignis = (id: string) => window.dispatchEvent(new CustomEvent('dorf:befehl', { detail: id }));
 const meldung = (t: string) => window.dispatchEvent(new CustomEvent('dorf:meldung', { detail: t }));
+/** E309: Edgar starten (Programm) – fehlt er, zur Einrichtung */
+async function edgarStarten() {
+  const r = await edgarOeffnen();
+  if (r.hinweis) meldung(r.hinweis);
+  if (r.einrichten) navigieren(EDGAR_EINRICHTEN);
+}
 const kirchturm = (body: Record<string, unknown>, text: string) =>
   api('/api/kirchturm', { body })
     .then(() => meldung(text))
@@ -82,7 +88,7 @@ export const FESTE: Fest[] = [
     ['todo.neu', 'Neues To-do', ['N'], neuesTodo],
     ['eingang', 'Eingang: To-do, Termin, Notiz oder Auftrag', ['E'], () => window.dispatchEvent(new Event('dorf:eingang'))],
     ['dunkel', 'Hell/Dunkel umschalten', undefined, () => schnellDunkelUmschalten()],
-    ['edge.fenster', 'Edgar öffnen (Edge-Fenster auf dem Xeneon Edge)', undefined, () => void edgeFensterMitHinweis()],
+    ['edge.fenster', 'Edgar öffnen (eigenes Programm)', undefined, () => void edgarStarten()],
     ['zurueck', 'Zurück (Verlauf)', undefined, () => history.back()],
     ['vor', 'Vor (Verlauf)', undefined, () => history.forward()],
     ['nach-oben', 'Nach oben scrollen', undefined, () => window.scrollTo({ top: 0, behavior: 'smooth' })],

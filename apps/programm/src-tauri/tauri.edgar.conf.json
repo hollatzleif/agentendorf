@@ -1,0 +1,10 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Edgar",
+  "mainBinaryName": "Edgar",
+  "identifier": "app.agentendorf.edgar",
+  "bundle": {
+    "shortDescription": "Edgar – dein Assistent am PC, verbunden mit dem Agentendorf",
+    "icon": ["icons-edgar/32x32.png", "icons-edgar/64x64.png", "icons-edgar/128x128.png", "icons-edgar/128x128@2x.png", "icons-edgar/icon.icns", "icons-edgar/icon.ico"]
+  }
+}

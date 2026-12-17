@@ -45,6 +45,7 @@ import { aktionenListe } from '../agenten/aktionen.js';
 import type { Uhr } from '../uhr.js';
 import { fremdinhaltHuelle } from '../agenten/leine.js';
 import { tagPlus, tagVonJetzt } from '../zeit.js';
+import { EDGAR_TELEGRAM, type EdgarDienst, type EdgarMeldung } from '../edgar.js';
 
 /** So lange nach dem letzten Austausch gilt eine neue Nachricht als Fortsetzung des Gesprächs */
 export const GESPRAECH_MINUTEN = 60;
@@ -144,6 +145,8 @@ export class TelegramBot {
       depot?: () => Promise<string[]>;
       /** E227: /notaus – stoppt sofort alle Krypto-Bots im Hafen */
       notaus?: () => Promise<string>;
+      /** E310: Edgar am PC (eigenes Programm) – Weg-Modus, /edgar, Erlauben-Knöpfe */
+      edgar?: EdgarDienst;
       /** Nacht 18./19.11.: /fokus – Pomodoro starten */
       /** E139: Lernziele dieser Woche */
       lernStand?: () => Promise<{ fach: string; zielMin: number; istMin: number }[]>;
@@ -174,6 +177,75 @@ export class TelegramBot {
     o.uni?.beiAbgleich.push((e) => this.moodleMelden(e).catch((x) => this.fehler(x)));
     o.postbote?.beiNeu.push((m) => this.mailsMelden(m).catch((x) => this.fehler(x)));
     o.morgenzeitung?.beiNeu.push((z) => this.zeitungSenden(z).catch((x) => this.fehler(x)));
+    o.edgar?.beiMeldung.push((m) => this.edgarMelden(m).catch((x) => this.fehler(x)));
+  }
+
+  // ---- E310: Edgar am PC ------------------------------------------------------------------------
+
+  edgarSignatur(nonce: string, antwort: 'j' | 'n') {
+    return crypto.createHmac('sha256', this.signaturSchluessel).update(`edgar-antrag:${nonce}:${antwort}`).digest('base64url').slice(0, 16);
+  }
+
+  /** Was Edgar schickt (Klartext – hier erst als HTML gesetzt). Schalter „edgar“ in telegram.md. */
+  async edgarMelden(m: EdgarMeldung) {
+    if (!(await einstellungenLaden(this.o.vault)).edgar) return;
+    if (m.art === 'weg')
+      return void (await this.senden(`🚶 <b>Du bist weg – Edgar hält am PC die Stellung</b>${m.grund ? ` (${h(m.grund)})` : ''}\nSchreib ihm mit /edgar … oder antworte einfach auf diese Nachricht.`, {}, EDGAR_TELEGRAM));
+    if (m.art === 'nachricht') return void (await this.senden(`🧑‍💻 <b>Edgar</b>\n${h(m.text)}`, {}, EDGAR_TELEGRAM));
+    const bis = TelegramBot.uhrzeit(new Date(m.bis).toISOString());
+    await this.senden(
+      `🖐️ <b>Edgar möchte an deinen PC</b>\n${h(m.was)}\n\n<i>Gilt bis ${bis} – danach fragt er neu.</i>`,
+      {
+        reply_markup: {
+          inline_keyboard: [
+            [
+              { text: '✅ Erlauben', callback_data: `ea:${m.nonce}:j:${this.edgarSignatur(m.nonce, 'j')}` },
+              { text: '❌ Nein', callback_data: `ea:${m.nonce}:n:${this.edgarSignatur(m.nonce, 'n')}` },
+            ],
+          ],
+        },
+      },
+      EDGAR_TELEGRAM,
+    );
+  }
+
+  /** /edgar <Text> oder Antwort auf eine Nachricht von Edgar */
+  private async anEdgar(m: TgNachricht, text: string) {
+    const e = this.o.edgar;
+    if (!e) return this.senden('Edgar ist nicht eingerichtet.');
+    if (telegramDatei(m)) return this.senden('📎 Dateien kann Edgar per Telegram noch nicht annehmen – schick ihm Text.');
+    if (!text) {
+      const s = e.status();
+      const zuletzt = s.gesehen ? TelegramBot.uhrzeit(new Date(s.gesehen).toISOString()) : null;
+      return this.senden(
+        `🧑‍💻 <b>Edgar</b>\n${s.erreichbar ? (s.weg ? 'Am PC, du bist weg – er hält die Stellung.' : 'Am PC, du bist da.') : `Gerade nicht erreichbar${zuletzt ? ` (zuletzt ${zuletzt})` : ''} – PC aus oder Edgar beendet.`}${s.wartend ? `\n📨 ${s.wartend} Nachricht(en) warten auf ihn.` : ''}\n<i>/edgar &lt;Text&gt; schreibt ihm.</i>`,
+        {},
+        EDGAR_TELEGRAM,
+      );
+    }
+    const r = e.vonLeif(text);
+    this.verlaufMerken(m.message_id, EDGAR_TELEGRAM);
+    await this.senden(
+      r.erreichbar ? '📨 An Edgar weitergegeben – er antwortet hier.' : '📨 Notiert – Edgar ist gerade nicht erreichbar (PC aus?) und bekommt es, sobald er wieder läuft.',
+      {},
+      EDGAR_TELEGRAM,
+    );
+  }
+
+  private async edgarKnopf(q: NonNullable<TgUpdate['callback_query']>, antworten: (t: string) => Promise<unknown>) {
+    const m = /^ea:([0-9a-f]{16}):([jn]):([A-Za-z0-9_-]{16})$/.exec(q.data ?? '');
+    if (!m || !this.o.edgar || !crypto.timingSafeEqual(Buffer.from(m[3]!), Buffer.from(this.edgarSignatur(m[1]!, m[2] as 'j' | 'n')))) {
+      this.o.log?.('Telegram: Edgar-Knopf mit ungültiger Signatur abgelehnt.');
+      return antworten('Ungültiger Knopf.');
+    }
+    const ja = m[2] === 'j';
+    const r = this.o.edgar.entscheiden(m[1]!, ja);
+    const text = { ok: ja ? '✅ Erlaubt' : '❌ Abgelehnt', abgelaufen: '⌛ Abgelaufen – Edgar fragt neu, wenn er es noch braucht.', schon: 'Schon entschieden.', unbekannt: 'Diesen Antrag gibt es nicht (mehr).' }[r];
+    await antworten(text);
+    if (q.message && r !== 'schon')
+      await this.o.api
+        .aufruf('editMessageText', { chat_id: q.message.chat.id, message_id: q.message.message_id, text: `${h((q.message.text ?? '').slice(0, 3000))}\n\n<b>${h(text)}</b>`, parse_mode: 'HTML' })
+        .catch(() => undefined);
   }
 
   private letzterMoodleFehler: string | null = null;
@@ -322,6 +394,7 @@ export class TelegramBot {
   /** Befehlsmenü („/“ in Telegram) – reine Anzeige, Fehler sind egal */
   static readonly BEFEHLE = [
     { command: 'status', description: 'Was läuft gerade' },
+    { command: 'edgar', description: 'Edgar am PC schreiben: /edgar <Text>' },
     { command: 'heute', description: 'Dein Tag: Wetter, Termine, Fristen' },
     { command: 'fristen', description: 'Abgaben und Prüfungen der nächsten 7 Tage' },
     { command: 'freigaben', description: 'Offene Freigaben' },
@@ -547,6 +620,7 @@ Schau, was es dafür im Vault gibt (Uni/faecher/…, aufgaben/, entwuerfe/). Bei
       if (b === '/projekte' || b === '/projekt') return this.projekteSenden();
       if (b === '/lernen') return this.lernenBefehl();
       if (b === '/fokus') return this.fokusBefehl(text.slice(text.split(/\s/)[0]!.length).trim());
+      if (b === '/edgar') return this.anEdgar(m, text.slice(text.split(/\s/)[0]!.length).trim());
       if (b !== '/neu') return this.befehl(b);
       // „/neu“ beendet das laufende Gespräch; „/neu <Text>“ legt gleich eine neue Aufgabe an
       this.verlaufMerken(m.message_id, '');
@@ -567,6 +641,7 @@ Schau, was es dafür im Vault gibt (Uni/faecher/…, aufgaben/, entwuerfe/). Bei
     }
     if ((text || datei) && !fremd) {
       const chatId = this.gespraechFinden(m);
+      if (chatId === EDGAR_TELEGRAM) return this.anEdgar(m, text);
       if (chatId) return this.fortsetzen(m, chatId, text);
     }
     return this.neueAufgabe(m, text);
@@ -632,7 +707,7 @@ Schau, was es dafür im Vault gibt (Uni/faecher/…, aufgaben/, entwuerfe/). Bei
   private async befehl(b: string) {
     if (b === '/start' || b === '/hilfe' || b === '/help')
       return this.senden(
-        `🏡 <b>Agentendorf</b>\nSchick mir eine Aufgabe als Text, Sprachnachricht, Foto oder Datei (Bildunterschrift = Auftrag; Word, Excel, PDF, Mail, ZIP … alles geht) – sie landet auf dem Schreibtisch des Bürgermeisters. Weiterschreiben (auch Dateien) setzt das Gespräch fort (bis ${GESPRAECH_MINUTEN} Minuten nach dem letzten Austausch); antwortest du auf eine bestimmte Nachricht, geht es in genau diesem Chat weiter.\n\n<b>📅 Planen</b>\n/heute – dein Tag · /morgen – der nächste Tag · /woche – die nächsten 7 Tage\n/plan [morgen] – To-dos in freie Kalenderlücken\n/verteilen – To-dos ohne Datum auf die Woche verteilen\n/fristen – Abgaben und Prüfungen (7 Tage)\n/termin &lt;wann&gt; &lt;was&gt; – Termin eintragen (mit Bestätigung)\n\n<b>✅ Erledigen</b>\n/todo [Text] – To-do-Liste bzw. neues To-do (auch „… jeden Montag“)\n/einkauf [Text] – Einkaufsliste\n/erinner &lt;wann&gt; &lt;was&gt; – Erinnerung (läutet im Kirchturm)\n/aufraeumen – Überfälliges neu einplanen · /wartet – worauf du wartest\n/projekte – Fortschritt deiner Projekte (Gruppen)\n/jetzt – was jetzt passt (mit 🍅 Los) · /fokus [Thema] – Pomodoro starten\n/gewohnheiten – heute abhaken · /ziel [Text] – Wochenziele\n\n<b>🎓 Lernen</b>\n/lernen – Lernziele der Woche, 🍅 je Fach\n/karten [Fach] – Karteikarten · /moodle &lt;Fach&gt; [Frage] – in Moodle nachsehen\n/noten – Notenschnitt und ECTS · /depot – Depot kurz · /notaus – alle Krypto-Bots stoppen\n\n<b>📝 Festhalten &amp; Finden</b>\n/notiz &lt;Text&gt; – Tagesnotiz · /suche &lt;Begriff&gt; – im Vault suchen\n/statistik – die letzten 7 Tage\n\n<b>🏛️ Dorf</b>\n/status – was läuft · /freigaben – offene Freigaben\n/aktion [Name] – Skill starten · /neu – nächste Nachricht = neue Aufgabe\n/hilfe – diese Hilfe\n\n<i>Tipp: „todo: …“, „notiz: …“, „ziel: …“, „einkauf: …“ gehen auch ohne Schrägstrich – ein Foto mit „notiz: …“ landet samt Bild in der Tagesnotiz.</i>`,
+        `🏡 <b>Agentendorf</b>\nSchick mir eine Aufgabe als Text, Sprachnachricht, Foto oder Datei (Bildunterschrift = Auftrag; Word, Excel, PDF, Mail, ZIP … alles geht) – sie landet auf dem Schreibtisch des Bürgermeisters. Weiterschreiben (auch Dateien) setzt das Gespräch fort (bis ${GESPRAECH_MINUTEN} Minuten nach dem letzten Austausch); antwortest du auf eine bestimmte Nachricht, geht es in genau diesem Chat weiter.\n\n<b>📅 Planen</b>\n/heute – dein Tag · /morgen – der nächste Tag · /woche – die nächsten 7 Tage\n/plan [morgen] – To-dos in freie Kalenderlücken\n/verteilen – To-dos ohne Datum auf die Woche verteilen\n/fristen – Abgaben und Prüfungen (7 Tage)\n/termin &lt;wann&gt; &lt;was&gt; – Termin eintragen (mit Bestätigung)\n\n<b>✅ Erledigen</b>\n/todo [Text] – To-do-Liste bzw. neues To-do (auch „… jeden Montag“)\n/einkauf [Text] – Einkaufsliste\n/erinner &lt;wann&gt; &lt;was&gt; – Erinnerung (läutet im Kirchturm)\n/aufraeumen – Überfälliges neu einplanen · /wartet – worauf du wartest\n/projekte – Fortschritt deiner Projekte (Gruppen)\n/jetzt – was jetzt passt (mit 🍅 Los) · /fokus [Thema] – Pomodoro starten\n/gewohnheiten – heute abhaken · /ziel [Text] – Wochenziele\n\n<b>🎓 Lernen</b>\n/lernen – Lernziele der Woche, 🍅 je Fach\n/karten [Fach] – Karteikarten · /moodle &lt;Fach&gt; [Frage] – in Moodle nachsehen\n/noten – Notenschnitt und ECTS · /depot – Depot kurz · /notaus – alle Krypto-Bots stoppen\n\n<b>🧑‍💻 Edgar am PC</b>\n/edgar &lt;Text&gt; – Edgar schreiben (ohne Text: ist er da?) · auf seine Nachrichten einfach antworten\n\n<b>📝 Festhalten &amp; Finden</b>\n/notiz &lt;Text&gt; – Tagesnotiz · /suche &lt;Begriff&gt; – im Vault suchen\n/statistik – die letzten 7 Tage\n\n<b>🏛️ Dorf</b>\n/status – was läuft · /freigaben – offene Freigaben\n/aktion [Name] – Skill starten · /neu – nächste Nachricht = neue Aufgabe\n/hilfe – diese Hilfe\n\n<i>Tipp: „todo: …“, „notiz: …“, „ziel: …“, „einkauf: …“ gehen auch ohne Schrägstrich – ein Foto mit „notiz: …“ landet samt Bild in der Tagesnotiz.</i>`,
       );
     if (b === '/status') {
       const aktiv = this.o.agenten.aktiveLaeufe();
@@ -778,6 +853,7 @@ Schau, was es dafür im Vault gibt (Uni/faecher/…, aufgaben/, entwuerfe/). Bei
     if (q.data?.startsWith('sm:')) return this.stimmungKnopf(q, antworten);
     if (q.data?.startsWith('u:')) return this.rueckgaengigKnopf(q, antworten);
     if (q.data?.startsWith('q:')) return this.rueckfrageKnopf(q, antworten);
+    if (q.data?.startsWith('ea:')) return this.edgarKnopf(q, antworten);
     const m = /^f:([0-9a-f-]{36}):([jn]):([A-Za-z0-9_-]{16})$/.exec(q.data ?? '');
     if (!m || !crypto.timingSafeEqual(Buffer.from(m[3]!), Buffer.from(this.signatur(m[1]!, m[2] as 'j' | 'n')))) {
       this.o.log?.('Telegram: Knopf mit ungültiger Signatur abgelehnt.');
@@ -2276,6 +2352,8 @@ Magst du kurz sagen, warum? Antworte einfach mit einem Satz – ${f.chatId ? 'de
     }
     const letzte = db.prepare('SELECT chat_id, zeit FROM telegram_verlauf ORDER BY nr DESC LIMIT 1').get() as { chat_id: string; zeit: number } | undefined;
     if (!letzte?.chat_id || this.o.uhr.jetzt() - letzte.zeit > GESPRAECH_MINUTEN * 60_000) return null;
+    // E310: Gespräch mit Edgar geht ohne „Antworten“ nur weiter, solange Leif weg ist (sonst ist der Bürgermeister gemeint)
+    if (letzte.chat_id === EDGAR_TELEGRAM) return this.o.edgar?.status().weg ? EDGAR_TELEGRAM : null;
     // fortgesetzt wird das Gespräch mit dem Bürgermeister (nicht ein Helfer-Chat, zu dem zuletzt eine Meldung kam)
     const c = db.prepare('SELECT id, rolle, eltern_chat_id FROM chats WHERE id = ?').get(letzte.chat_id) as { id: string; rolle: string | null; eltern_chat_id: string | null } | undefined;
     if (!c) return null;

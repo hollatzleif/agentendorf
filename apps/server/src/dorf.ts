@@ -27,8 +27,7 @@ import { ServerEngine } from './schach/engine.js';
 import { Hafen, kryptoBewertenBauen, kryptoInternRouten } from './krypto-dorf.js';
 import type { KryptoUebersicht } from '@dorf/shared';
 import { Schreibtisch } from './schreibtisch.js';
-import { EdgeDienst } from './edge.js';
-import { EDGAR_GEDAECHTNIS, EDGAR_GEDAECHTNIS_ALT } from './agenten/werkzeuge-edgar.js';
+import { EDGAR_GEDAECHTNIS, EDGAR_GEDAECHTNIS_ALT, EdgarDienst } from './edgar.js';
 import { Buergermeister } from './agenten/buergermeister.js';
 import fs from 'node:fs';
 import { TelegramBot } from './telegram/bot.js';
@@ -74,7 +73,6 @@ import { Boerse, eodhdKlient, ezbKurs, type BoerseKlient, type Fremdwaehrung } f
 /** Dateien, die das Dorf zum Arbeiten braucht: fehlen sie (z. B. Vault aus einer älteren Etappe), werden sie aus der Vorlage ergänzt – nie überschrieben. */
 const PFLICHT_DATEIEN = [
   'Rathaus/aktionen/buergermeister.md',
-  'Rathaus/aktionen/edgar.md', // E296
   'Rathaus/edgar/memory.md', // E308
   'Rathaus/edgar/personality.md', // E308
   '00_Stadtordnung/telegram.md',
@@ -139,6 +137,9 @@ const PFLICHT_DATEIEN = [
  * Vorlagendateien, die das Dorf ersetzen darf – aber NUR, wenn sie byte-genau einer früheren Vorlagenfassung
  * entsprechen (sha256), Leif sie also nie verändert hat. Alles andere bleibt unangetastet.
  */
+/** E309: die Aktion des Browser-Edgars (E296) – so wie sie ausgeliefert wurde (sha256) */
+const EDGAR_AKTION_ALT = 'Rathaus/aktionen/edgar.md';
+const EDGAR_AKTION_FASSUNGEN = ['82fb8612895aec4f5b6464ec440a1e1c34583d52f2181cacac808ea6a357ca73'];
 const VORLAGE_FRUEHERE_FASSUNGEN: Record<string, string[]> = {
   // E286: Trainer bekommt Schach-Hinweis und Stockfish-Varianten
   'Schachhaus/aktionen/trainer.md': ['35499c8f9577e653473848407d09a53baf04c9f1b4ff96a7d907bfbc7eb2e086'],
@@ -250,6 +251,13 @@ export async function dorfStarten(
   } catch (e) {
     console.warn(`E308: Edgars Gedächtnis nicht umbenannt: ${(e as Error).message}`);
   }
+  // E309: Der Browser-Edgar (Aktion Rathaus/aktionen/edgar.md, E296) ist weg – unverändert ausgelieferte Datei in den Papierkorb
+  try {
+    const alt = (await vault.existiert(EDGAR_AKTION_ALT)) ? await vault.lesen(EDGAR_AKTION_ALT) : null;
+    if (alt && EDGAR_AKTION_FASSUNGEN.includes(alt.version)) await vault.loeschen(EDGAR_AKTION_ALT);
+  } catch (e) {
+    console.warn(`E309: alte Edgar-Aktion nicht entfernt: ${(e as Error).message}`);
+  }
   // E195: Ein Problem an EINER Vorlagendatei (z. B. ein Symlink dort – dem folgt das Dorf nicht mehr) darf den Start nie verhindern
   for (const p of PFLICHT_DATEIEN) {
     const quelle = path.join(konfig.vorlageDir, p);
@@ -325,8 +333,8 @@ export async function dorfStarten(
   const schreibtisch = new Schreibtisch(db, uhr, vault, hub);
   schreibtischRef.aktuell = schreibtisch;
   const buergermeister = new Buergermeister(db, uhr, vault, agenten, schreibtisch, hub);
-  // E296: Edgar im Edge-Fenster (Dauer-Chat, Karten, Aufgaben ans Rathaus)
-  const edge = new EdgeDienst({ db, uhr, vault, hub, agenten, schreibtisch, buergermeister });
+  // E309/E310: Edgar ist ein eigenes Programm am PC – das Dorf hält Gedächtnis/Persönlichkeit, Weg-Modus und Telegram-Post
+  const edgar = new EdgarDienst({ db, uhr, vault });
   await schreibtisch.abgleichen();
   const uni = new Uni({
     db,
@@ -680,6 +688,7 @@ export async function dorfStarten(
       woche: wochenrueckblick,
       suche,
       noten,
+      edgar,
       notaus: async () => {
         const u = await hafen.anfrage<KryptoUebersicht>('POST', '/notaus', { grund: 'Not-Aus (Telegram)' });
         return `🛑 <b>Not-Aus</b> – alle ${u.bots.length} Bots gestoppt, offene Positionen werden (simuliert) verkauft. Wieder starten: im Hafen „Not-Aus aufheben“, dann jeden Bot einzeln.`;
@@ -736,7 +745,7 @@ export async function dorfStarten(
   const dorfplan = new Dorfplan({ db, uhr, hub, vault, uni, wetter, todos, kirchturm });
   // E227: Hafen – Kryptowerk (eigener Container) + LLM-Bewertung für Prompt-Bots auf dem internen Port
   kryptoInternRouten(intern, konfig.kryptoGeheimnis, kryptoBewertenBauen({ db, uhr, ...(ki ? { ki } : {}), ...(konfig.turnierLlmTagUsd ? { turnierTagUsd: konfig.turnierLlmTagUsd } : {}) }));
-  const app = await appBauen({ konfig, ki, lernziele, db, uhr, vault, suche, hub, agenten, schreibtisch, buergermeister, telegram, uni, postbote, morgenzeitung, aufwachen, dorfplan, automatik, listen, bank, corps, boerse, saxo, kirchturm, googleKalender, wochenrueckblick, karten, gewohnheiten, wochenziele, notizen, noten, hafen, apps, schach, edge });
+  const app = await appBauen({ konfig, ki, lernziele, db, uhr, vault, suche, hub, agenten, schreibtisch, buergermeister, telegram, uni, postbote, morgenzeitung, aufwachen, dorfplan, automatik, listen, bank, corps, boerse, saxo, kirchturm, googleKalender, wochenrueckblick, karten, gewohnheiten, wochenziele, notizen, noten, hafen, apps, schach, edgar });
   // Abhaken in Obsidian kommt ohne Ereignis an → zusätzlich alle 10 Minuten abgleichen
   const uniTodoTakt = opt.beobachten !== false ? setInterval(() => uniTodosAnstossen(), 600_000) : undefined;
   uniTodoTakt?.unref();
@@ -762,5 +771,5 @@ export async function dorfStarten(
     await agenten.ruhe();
     db.close();
   });
-  return { app, edge, hafen, lernziele, db, vault, suche, hub, angelegt, agenten, intern, register, schreibtisch, buergermeister, telegram, uni, postbote, ki, kalender, morgenzeitung, aufwachen, dorfplan, wetter, automatik, todos, listen, bank, corps, boerse, uniTodos, saxo, kirchturm, googleKalender, wochenrueckblick, karten, gewohnheiten, wochenziele, erinnerungen, notizen, noten, apps };
+  return { app, edgar, hafen, lernziele, db, vault, suche, hub, angelegt, agenten, intern, register, schreibtisch, buergermeister, telegram, uni, postbote, ki, kalender, morgenzeitung, aufwachen, dorfplan, wetter, automatik, todos, listen, bank, corps, boerse, uniTodos, saxo, kirchturm, googleKalender, wochenrueckblick, karten, gewohnheiten, wochenziele, erinnerungen, notizen, noten, apps };
 }

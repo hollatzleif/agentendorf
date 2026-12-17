@@ -357,7 +357,7 @@ programme_installieren() {
   # mit ihrer alten Versionsnummer, damit der Updater sie nicht als „neu“ anbietet.
   local alt="$daten/programme/programme.json" p datei
   if [ -f "$alt" ] && [ -f "$neu/programme.json" ]; then
-    for p in mac windows; do
+    for p in mac windows edgar; do
       if jq -e ".$p == null" "$neu/programme.json" >/dev/null && jq -e ".$p != null" "$alt" >/dev/null; then
         for datei in $(jq -r ".$p.installer, .$p.update | select(. != null and . != \"\")" "$alt" | sort -u); do
           [[ "$datei" =~ ^[A-Za-z0-9][A-Za-z0-9._\ -]{0,150}$ ]] && [ -f "$daten/programme/$datei" ] && cp "$daten/programme/$datei" "$neu/"

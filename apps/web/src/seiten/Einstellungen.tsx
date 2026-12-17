@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import QRCode from 'qrcode';
 import type { Anschluss, GeraetInfo, GeraetKopplung, Ich, Konflikt, ProgrammeInfo, SitzungInfo } from '@dorf/shared';
 import { istProgramm } from '../programm/desktop';
-import { amPc } from '../edge/fenster';
+import { amPc } from '../programm/edgar';
 import { ausfuehren } from '../befehle/befehle';
 import { api, ApiFehler } from '../api';
 import { bibliothekUrl, linkKlick, navigieren, useOrt } from '../router';
@@ -440,27 +440,39 @@ function Sitzungen() {
   );
 }
 
-/** E308: Edgar einrichten – Schritte an EINER Stelle (vorher nur in der Anleitung und in seinem eigenen Fenster) */
+/** E308/E309: Edgar einrichten – Edgar ist ein eigenes Programm (Edgar.exe), unabhängig vom Agentendorf-Programm */
 function EdgarEinrichten({ codeHolen, code }: { codeHolen: () => void; code: ReactNode }) {
   const [pc] = useState(amPc);
+  const p = useQuery({ queryKey: ['programme'], queryFn: () => api<ProgrammeInfo>('/api/programme') });
+  const datei = p.data?.edgar;
   return (
     <div className="karte" id="edgar">
       <h2>Edgar</h2>
       <p className="leise">
-        Edgar ist dein Assistent auf dem Xeneon Edge. Er lebt im Windows-Programm des Dorfs, denkt mit deinem Claude-Abo und bedient das Dorf mit einem eigenen Schlüssel. Sein Gedächtnis steht in <code>Rathaus/edgar/memory.md</code>, wie er sein soll, schreibst du in <code>Rathaus/edgar/personality.md</code>.
+        Edgar ist dein Assistent am PC – ein eigenes Programm, das neben dem Agentendorf läuft (auch ohne es). Er denkt mit deinem Claude-Abo, bedient das Dorf mit einem eigenen Schlüssel und – wenn du es erlaubst – deinen PC. Sein Gedächtnis steht in{' '}
+        <code>Rathaus/edgar/memory.md</code>, wie er sein soll, schreibst du in <code>Rathaus/edgar/personality.md</code>.
       </p>
       <ol className="edgar-schritte">
         <li>
-          <b>Programm installieren:</b> unter <a href="/einstellungen?bereich=programme" onClick={linkKlick}>Programme für Mac und Windows</a> herunterladen und starten (Windows warnt, weil es nicht signiert ist: „Weitere Informationen“ → „Trotzdem ausführen“).
+          <b>Edgar installieren:</b>{' '}
+          {datei ? (
+            <a className="knopf" href={datei.url} download data-testid="edgar-download">
+              Edgar für Windows herunterladen
+            </a>
+          ) : (
+            <span className="leise">Der Installer kommt mit dem nächsten Deploy.</span>
+          )}{' '}
+          und starten (Windows warnt, weil er nicht signiert ist: „Weitere Informationen“ → „Trotzdem ausführen“).
         </li>
         <li>
-          <b>Claude Code mit deinem Abo:</b> in PowerShell <code>irm https://claude.ai/install.ps1 | iex</code>, dann einmal <code>claude</code> starten und anmelden.
+          <b>Claude Code mit deinem Abo:</b> in PowerShell <code>irm https://claude.ai/install.ps1 | iex</code>, dann einmal <code>claude</code> starten und anmelden. Meldet der Installer „not in your PATH“, findet Edgar
+          claude trotzdem – zum Anmelden dann <code>&amp; &quot;$env:USERPROFILE\.local\bin\claude.exe&quot;</code> eingeben.
         </li>
         <li>
-          <b>Koppeln:</b> <button type="button" onClick={codeHolen}>Code holen</button> – dann rechts unten in der Taskleiste auf das Dorf-Symbol → „Edgar öffnen“ und dort Code und Dorf-Adresse <code>{window.location.host}</code> eintragen.
+          <b>Koppeln:</b> <button type="button" onClick={codeHolen}>Code holen</button> – Edgar fragt beim ersten Start nach Dorf-Adresse <code>{window.location.host}</code> und Code.
         </li>
         <li>
-          <b>Auf den Edge:</b> Läuft der Edge als erweiterter Bildschirm, legt das Programm Edgar beim Start randlos darauf. „Beim Anmelden starten“ im selben Menü anhaken.
+          <b>Auf den Edge:</b> Läuft der Edge als erweiterter Bildschirm, legt sich Edgar beim Start randlos darauf. Er startet beim Anmelden von selbst (abschaltbar über sein Symbol in der Taskleiste).
         </li>
       </ol>
       {code}
@@ -514,7 +526,7 @@ function Geraete() {
             noch {Math.floor(rest / 60)}:{String(rest % 60).padStart(2, '0')} gültig, nur einmal
           </div>
           <p>
-            Am Cardputer: <b>Agentendorf → Einstellungen → Koppeln</b>, als Dorf-Adresse <code>{window.location.host}</code> und dann diesen Code eintippen. Für Edgar: im Programm „Edgar öffnen“, dort Code und Adresse eintragen.
+            Am Cardputer: <b>Agentendorf → Einstellungen → Koppeln</b>, als Dorf-Adresse <code>{window.location.host}</code> und dann diesen Code eintippen. Für Edgar: im Programm Edgar Code und Adresse eintragen.
           </p>
         </div>
       )}

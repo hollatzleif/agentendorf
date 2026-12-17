@@ -1,9 +1,9 @@
-// E296: Knopf in der Kopfleiste (Dorf und Apple, nur am PC) – öffnet das Edge-Fenster für den Corsair Xeneon Edge,
-// in dem Edgar wohnt (ersetzt den Edge-Modus aus E293). Läuft über das Befehlsregister (Befehl edge.fenster).
-// E308: mit Aufschrift „Edgar“ – das Symbol allein fand Leif nicht.
+// E296: Knopf in der Kopfleiste (Dorf und Apple, nur am PC). E308: mit Aufschrift „Edgar“ – das Symbol allein fand Leif
+// nicht. E309: Edgar ist ein eigenes Programm – der Knopf startet es (im Agentendorf-Programm) oder führt zur Einrichtung.
+// Läuft über das Befehlsregister (Befehl edge.fenster).
 import { useState } from 'react';
 import { Symbol } from '../apple/Ikon';
-import { amPc } from '../edge/fenster';
+import { amPc } from '../programm/edgar';
 import { ausfuehren } from '../befehle/befehle';
 
 export function EdgeKnopf({ variante }: { variante: 'dorf' | 'apple' }) {
@@ -13,7 +13,7 @@ export function EdgeKnopf({ variante }: { variante: 'dorf' | 'apple' }) {
     <button
       type="button"
       className={variante === 'apple' ? 'a-glasknopf edge-knopf-apple' : 'dunkel-schalter edge-knopf'}
-      title="Edgar öffnen – dein Assistent auf dem Xeneon Edge"
+      title="Edgar öffnen – dein Assistent am PC (eigenes Programm)"
       aria-label="Edgar öffnen"
       data-testid="edge-knopf"
       onClick={() => ausfuehren('edge.fenster')}

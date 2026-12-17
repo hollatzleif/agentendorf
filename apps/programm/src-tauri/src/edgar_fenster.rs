@@ -6,7 +6,7 @@ use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::edgar::{self, dorf::Dorf, konfig, Edgar};
-use crate::{adresse, edge, einstellungen};
+use crate::{adresse, edge, einstellungen, geschwister};
 
 pub const EDGAR: &str = "edgar";
 /// Selbsttest: Edgars Seite läuft (sie wartet auf Neues, E299)
@@ -16,10 +16,6 @@ pub static SELBSTTEST_GESEHEN: std::sync::atomic::AtomicBool = std::sync::atomic
 /// Edgars Ordner: <Konfigurationsordner des Programms>/edgar
 pub fn ordner(app: &AppHandle) -> Option<konfig::Ordner> {
     app.path().app_config_dir().ok().map(|d| konfig::Ordner(d.join("edgar")))
-}
-
-pub fn gekoppelt(app: &AppHandle) -> bool {
-    app.try_state::<Arc<Edgar>>().is_some_and(|e| e.konto().token.is_some())
 }
 
 /// Liegt ein Edge-artiger Bildschirm am Rechner? (Index in available_monitors)
@@ -99,7 +95,7 @@ pub fn edgar_stand(app: AppHandle, e: State<'_, Arc<Edgar>>) -> Value {
     let claude = edgar::kopf::claude_finden();
     json!({
         "gekoppelt": k.token.is_some(),
-        "dorf": k.dorf.or_else(|| einstellungen::laden(&app).adresse),
+        "dorf": k.dorf.or_else(|| adresse_vermutet(&app)),
         "claude": claude.map(|p| p.to_string_lossy().into_owned()),
         "edge": edge_bildschirm(&app).is_some(),
         "version": env!("CARGO_PKG_VERSION"),
@@ -193,10 +189,33 @@ pub async fn edgar_aktion(app: AppHandle, art: String, daten: Value) -> Result<(
     .await
 }
 
-/// Dorf-Hauptfenster nach vorn holen
+/// Dorf zeigen: im Agentendorf-Programm dessen Fenster; im Programm Edgar (E309) das Agentendorf-Programm starten –
+/// gibt es das nicht, das Dorf im Browser
+pub fn dorf_zeigen(app: &AppHandle) {
+    if geschwister::von(app) == geschwister::Modus::Dorf {
+        return crate::fenster_zeigen(app);
+    }
+    if geschwister::starten(app, geschwister::DORF).is_ok() {
+        return;
+    }
+    let dorf = app.try_state::<Arc<Edgar>>().and_then(|e| e.konto().dorf).and_then(|d| adresse::pruefen(&d).ok());
+    if let Some(d) = dorf {
+        let _ = app.opener().open_url(d.as_str(), None::<&str>);
+    }
+}
+
 #[tauri::command]
 pub fn edgar_dorf_zeigen(app: AppHandle) {
-    crate::fenster_zeigen(&app);
+    dorf_zeigen(&app);
+}
+
+/// Bekannte Dorf-Adresse: die eigene Einstellung, sonst (Programm Edgar) die des Agentendorf-Programms – nur als Vorschlag
+fn adresse_vermutet(app: &AppHandle) -> Option<String> {
+    einstellungen::laden(app).adresse.or_else(|| {
+        let d = geschwister::ordner_von(app, geschwister::DORF)?;
+        let t = std::fs::read_to_string(d.join("einstellungen.json")).ok()?;
+        serde_json::from_str::<einstellungen::Einstellungen>(&t).ok()?.adresse
+    })
 }
 
 // ───────────── E298: Edgars Hände am PC ─────────────

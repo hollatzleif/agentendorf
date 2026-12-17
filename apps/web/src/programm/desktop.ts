@@ -35,8 +35,8 @@ export const glocke = (art: 'schlag' | 'gelaeut', mal = 1) => befehl('glocke', {
 export const glockeStopp = () => befehl('glocke_stopp');
 
 /**
- * E296: Edge-Fenster (Corsair Xeneon Edge) öffnen – das Programm sucht den schmalen Bildschirm selbst.
- * „alt“ = Programmversion ohne diesen Befehl, sonst Fehlertext oder null (geöffnet).
+ * E296/E309: Edgar öffnen – das Agentendorf-Programm startet das Programm Edgar (Befehl heißt seit E296 edge_fenster).
+ * „alt“ = Programmversion ohne diesen Befehl, sonst Fehlertext oder null (gestartet).
  */
 export async function edgeFensterProgramm(): Promise<null | 'alt' | string> {
   const f = aufruf();

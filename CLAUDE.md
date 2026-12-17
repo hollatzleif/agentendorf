@@ -154,11 +154,11 @@ apps/server     Node + Fastify + SQLite (better-sqlite3). Einstieg: src/start.ts
   src/kalender.ts      Hauptkalender (geheime iCal-Adresse) – nur lesen, nie speichern
   src/kalender-google.ts E75: Marktplatz-Kalender über die Google Calendar API (Leif schreibt per App/Telegram/Cardputer, nie Einladungen;
                        Agenten tragen in Leifs eigenen Kalender direkt ein – termin_*, E185, mit „Rückgängig“; mit Gästen per Freigabe); lernplan (E96)
-  src/edge.ts          E296 Edgar (Leifs Assistent im Edge-Fenster): Aktion Rathaus/aktionen/edgar.md mit rolle: assistent, EIN Dauer-Chat
-                       (dorf_stand edge_chat), Karten edge_karten + Bühne (edge_buehne), Aufträge ans Rathaus (edge_auftraege, Rückmeldung genau
-                       einmal über Schreibtisch.beiStatus, ≤ 10/h), Kontext <edge_fenster>, /api/edge*; Werkzeuge zeigen/rathaus_auftrag/
-                       edgar_merken in agenten/werkzeuge-edgar.ts (nur rolle assistent); E308: Rathaus/edgar/memory.md (Edgar pflegt) +
-                       personality.md (nur Leif, im Kontext vor der Aktion) – EIN Gedächtnis für Dorf- und Programm-Edgar
+  src/edgar.ts         E309/E310 Edgar (eigenes Programm am PC, nur über die Geräte-API): Rathaus/edgar/memory.md (Edgar pflegt,
+                       GET /api/geraet/edgar/dateien, POST …/memory mit basisVersion) + personality.md (nur Leif); Weg-Modus (dorf_stand
+                       edgar_post: weg, Telegram-Post mit Quittung, Anträge für seine Hände 10 min, genau einmal, ≤ 30 Meldungen/h).
+                       Telegram: /edgar, Antwort auf Edgars Nachricht (telegram_verlauf 'edgar'), Knöpfe ea:<nonce>:j|n:<HMAC>, Schalter edgar.
+                       Der Browser-Edgar (E296: /edge, Werkzeuge zeigen/rathaus_auftrag/edgar_merken) ist seit E309 weg
   src/kirchturm.ts     E74: Wecker/Timer/Pomodoro/Stoppuhr auf dem Server (Takt 1 s), Klingeln = Live-Ereignis; Glocke nur im Programm
   src/saxo.ts          E73: Saxo OpenAPI nur lesen (Code-Flow, Refresh-Token-Rotation in dorf_stand, nur 4 GET-Pfade); E222 Tagesstände + bewegung(tag), depot_* für Agenten
   src/uni/todo-bruecke.ts E71: Uni-Fristen → To-dos, Abhaken in beide Richtungen (uni_todos); Teilschritte aus Vorlage (E130)
@@ -189,10 +189,8 @@ apps/server     Node + Fastify + SQLite (better-sqlite3). Einstieg: src/start.ts
   src/dorfplan.ts Etappe 5: Layout des Dorfs (DB, Version, 409 bei Konflikt, neue Gebäude automatisch platzieren) + Status (Rauch/Baustelle/Brief/Frist/Figuren)
   src/cli.ts      Verwaltung (passwort, totp-aus, sitzungen-beenden, db-sichern, vault-ergaenzen)
 apps/web        React + Vite, eigener Mini-Router (src/router.ts), TanStack Query, PWA (vite-plugin-pwa)
-  src/edge/       E296 Edge-Fenster (/edge, lazy, ohne Schale): EdgeSeite.tsx (Status · Chat · Bühne, Lage nach Fensterform, ?lage= für Tests),
-                  karten.tsx (Karten klein/groß, live aus vorhandenen Schnittstellen, eigenes SVG-Diagramm), fenster.ts (Öffnen: Programm-Befehl
-                  edge_fenster oder getScreenDetails-Popup; BroadcastChannel „dorf-edge“ → Hauptfenster), edge.css (beide Looks).
-                  Knopf komponenten/EdgeKnopf.tsx nur am PC → Befehl edge.fenster. Der E293-Modus ist entfernt
+  src/programm/edgar.ts E309: Knopf „Edgar“ (komponenten/EdgeKnopf.tsx, nur am PC → Befehl edge.fenster): im Programm startet er
+                  Edgar.exe, sonst Einstellungen → Edgar & Geräte (Download aus /api/programme → edgar)
   src/komponenten/Markdown.tsx E294: KaTeX (remark-math/rehype-katex) für $…$/$$…$$, vorher matheVorbereiten (packages/shared/src/mathe.ts: \( \[ → $, Geld-$ geschützt, Code unberührt)
   src/komponenten/Diktat.tsx E289: DiktierKnopf (MediaRecorder → WAV 16 kHz mono → POST /api/sprache, Server: spracheErkennen in geraete.ts), Text nur ins Feld
   src/komponenten/EingangFeld.tsx E266: EIN Eingabefeld (Taste E/➕ → Eingang.tsx, Programm-Schnelleingabe), rät per eingangEinordnen, Vorlagen
@@ -283,6 +281,11 @@ apps/programm  Etappe 6 (E66): Tauri-v2-Hülle für Mac/Windows. src-tauri/src/l
                 Autostart, Updater, Befehle melden/zaehler_setzen/schnell_schliessen/glocke/glocke_stopp/edge_fenster – zur Laufzeit NUR für den
                 Ursprung der Dorf-Adresse freigegeben), adresse.rs (https-Prüfung, Tests), edge.rs (E296: Edge unter den Monitoren finden, Tests),
                 einrichten/ (lokale Einrichtungsseite).
+                E309: ZWEI Programme aus dieser Crate – „Agentendorf“ (tauri.conf.json) und „Edgar“ (tauri.edgar.conf.json: Kennung
+                app.agentendorf.edgar, icons-edgar/; Bau mit `--config tauri.edgar.conf.json` bzw. TAURI_CONFIG). geschwister.rs: Modus
+                nur aus der Kennung, programm.txt je Programm, das andere starten (ohne Argumente), Umzug der Edgar-Daten beim ersten
+                Start. Edgar-Kern, Not-Aus, Hände nur im Modus Edgar; edge_fenster im Dorf startet nur Edgar.exe. Updates je Programm
+                (update_adresse: programme/latest.json bzw. programme/edgar/latest.json).
                 E297 Edgar im Programm: edgar/kopf.rs (unveränderte claude-CLI mit Leifs Abo, Argumente ohne Bash/Edit/Write, stream-json,
                 --resume), edgar/mcp.rs (das Programm selbst als MCP-Server `--edgar-mcp`, abgefangen in main.rs), edgar/dorf.rs (NUR Geräte-API,
                 gekoppelt wie der Cardputer), edgar/mod.rs (Warteschlange, Arbeiter, Verlauf/Gedächtnis in <Konfig>/edgar/), edgar_fenster.rs
@@ -436,6 +439,7 @@ Lokal: `COOKIE_SICHER=false` setzen, wenn ohne HTTPS getestet wird (Dev-Server �
 - [x] E213 (22.11.): Handschrift kann Mathe – Formeln ($…$ oder schlicht), Rechenwege am „=“ ausgerichtet, Brüche/Wurzeln/∑∫, Markdown-Tabellen mit Handgitter (handformel.py + Hershey); „=“ wird nicht mehr zu „-“
 - [x] E214 (22.11.): Handschrift realistischer – gerade Linien wie GoodNotes (Tabellen, Bruchstriche), ruhigere Formeln, gleichmäßiger Stift, Logik-Zeichen (∧ ∨ ¬ ↔ ⊢ ⊨ ⊤ ⊥ □), Wahrheitstafeln mittig
 - [x] E215 (22.11.): Handschrift `stil: einheitlich` (Standard) – EINE Hand für Text, Formeln und Tabellen (Schreiber-Profil je Dokument, jedes Zeichen einmalig verformt, Wortgrundlinien, Unterschneiden); `stil: ki` = KI-Modell für freien Fließtext
+- [x] E309 (17.12.): Edgar ist ein eigenes Programm (Edgar.exe, eigener Installer, läuft neben dem Agentendorf, übernimmt Kopplung und Verlauf), Browser-Edgar entfernt, Gedächtnis/Persönlichkeit über die Geräte-API – Installer kommt mit der CI, Abnahme an Leifs PC steht aus
 - [x] E308 (17.12.): Edgar zu finden – Knopf „Edgar“ mit Aufschrift, Einstellungen „Edgar & Geräte“ mit Schritten und Code, `Rathaus/edgar/memory.md` + `personality.md` (Umbenennung von gedaechtnis.md), Dorf-Edgar verweist bei PC-Wünschen auf den Programm-Edgar, Status-Spalte bei wenig Höhe repariert; als Nächstes E309 Edgar als eigenes Programm, dann E310 Weg-Modus
 - [x] E307 (17.12.): Zwei Tests fester (nur Tests): Rust-Test zum Not-Aus wackelte (Not-Aus und Erlaubnis in derselben Millisekunde), E303-Test ohne `page.clock` (stellt nur das Datum vor) – die CI zu E304 und E305/E306 war an Tests rot, E301–E306 gehen erst mit einem grünen Lauf auf den Server
 - [x] E306 (17.12.): Edgars Fenster, achte Runde – Wecker zeigt „in 8 Std. 5 Min.“, Browser-Menü nur auf dem markierten Text selbst, Haken-Fläche bleibt in ihrer Zeile, Schnellknöpfe rollen nicht senkrecht; Funde einer unabhängigen Prüfung zu E305 – Programm-Update nötig

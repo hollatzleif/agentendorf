@@ -76,7 +76,7 @@ import { schriftprobeRouten } from './schriftprobe.js';
 import type { AgentenDienst } from './agenten/dienst.js';
 import { agentenRouten } from './agenten/routen.js';
 import type { Schreibtisch } from './schreibtisch.js';
-import { edgeRouten, type EdgeDienst } from './edge.js';
+import type { EdgarDienst } from './edgar.js';
 import type { Buergermeister } from './agenten/buergermeister.js';
 import type { TelegramBot } from './telegram/bot.js';
 import type { Uni } from './uni/abgleich.js';
@@ -137,8 +137,8 @@ export interface Abhaengigkeiten {
   hafen?: Hafen;
   apps?: AppDienst;
   schach?: Schachhaus;
-  /** E296: Edgar im Edge-Fenster */
-  edge?: EdgeDienst;
+  /** E309/E310: Edgar (eigenes Programm) – Geräte-API für Gedächtnis, Weg-Modus, Telegram-Post */
+  edgar?: EdgarDienst;
 }
 
 /** Für Agenten-HTML: Skripte ja, aber undurchsichtiger Ursprung und kein Netz. Bilder/Schriften nur eingebettet (data:). */
@@ -796,7 +796,6 @@ export async function appBauen(a: Abhaengigkeiten): Promise<FastifyInstance> {
   aussehenRouten(app, { db: a.db, hub: a.hub }); // E224
   tastenkuerzelRouten(app, { db: a.db, hub: a.hub }); // E261
   vorlagenRouten(app, { db: a.db, hub: a.hub, schreibtisch: a.schreibtisch }); // E266
-  if (a.edge) edgeRouten(app, a.edge); // E296
   wochenreviewRouten(app, { db: a.db, hub: a.hub, uhr }); // E267
   nutzungRouten(app, { db: a.db, hub: a.hub, uhr }); // E267
   ablageRouten(app, { db: a.db, hub: a.hub, vault, uhr: a.uhr }); // E258
@@ -958,7 +957,7 @@ export async function appBauen(a: Abhaengigkeiten): Promise<FastifyInstance> {
     return { tokenGesetzt: !!konfig.telegramToken, chatGekoppelt: !!konfig.telegramChatId, laeuft: false, einstellungen: e };
   });
   app.put('/api/telegram/einstellungen', async (req) => {
-    const b = z.object({ freigaben: z.boolean(), entwuerfe: z.boolean(), fehler: z.boolean(), beendet: z.boolean(), mails: z.boolean(), moodle: z.boolean().default(true), erinnerungen: z.boolean().default(true), morgenzeitung: z.boolean().default(true), bank: z.boolean().default(true), abend: z.boolean().default(true), luecken: z.boolean().default(true) }).parse(req.body);
+    const b = z.object({ freigaben: z.boolean(), entwuerfe: z.boolean(), fehler: z.boolean(), beendet: z.boolean(), mails: z.boolean(), moodle: z.boolean().default(true), erinnerungen: z.boolean().default(true), morgenzeitung: z.boolean().default(true), bank: z.boolean().default(true), abend: z.boolean().default(true), luecken: z.boolean().default(true), edgar: z.boolean().default(true) }).parse(req.body);
     return einstellungenSetzen(vault, b);
   });
   app.post('/api/telegram/test', async () => {

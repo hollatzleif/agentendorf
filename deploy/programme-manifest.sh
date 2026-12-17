@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Baut aus den CI-Artefakten (programme-Mac/, programme-Windows/) den Programme-Ordner fürs Bündel:
 # Installer, Update-Dateien und programme.json (Version, Dateinamen, Signaturen für den Tauri-Updater).
+# E309: Edgar (eigenes Programm, nur Windows) liegt mit im Windows-Artefakt – Muster nach Produktname getrennt.
 set -euo pipefail
 quelle=$1
 ziel=$2
@@ -24,7 +25,8 @@ eintrag() { # $1 = Ordner, $2 = Installer-Muster, $3 = Update-Muster → JSON-Ob
 [ -n "$version" ] || { [ -f "$quelle/programme-Windows/VERSION" ] && version=$(cat "$quelle/programme-Windows/VERSION"); }
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Keine gültige Programmversion" >&2; exit 1; }
 mac=$(eintrag "$quelle/programme-Mac" '*.dmg' '*.app.tar.gz')
-win=$(eintrag "$quelle/programme-Windows" '*-setup.exe' '*-setup.exe')
-jq -n --arg v "$version" --arg e "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson m "$mac" --argjson w "$win" \
-  '{version: $v, erstellt: $e} + (if $m == null then {} else {mac: $m} end) + (if $w == null then {} else {windows: $w} end)' > "$ziel/programme.json"
+win=$(eintrag "$quelle/programme-Windows" 'Agentendorf_*-setup.exe' 'Agentendorf_*-setup.exe')
+edgar=$(eintrag "$quelle/programme-Windows" 'Edgar_*-setup.exe' 'Edgar_*-setup.exe')
+jq -n --arg v "$version" --arg e "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson m "$mac" --argjson w "$win" --argjson g "$edgar" \
+  '{version: $v, erstellt: $e} + (if $m == null then {} else {mac: $m} end) + (if $w == null then {} else {windows: $w} end) + (if $g == null then {} else {edgar: $g} end)' > "$ziel/programme.json"
 cat "$ziel/programme.json"

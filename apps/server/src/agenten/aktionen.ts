@@ -46,7 +46,7 @@ export const AktionKopf = z
       .default(['vault_lesen', 'vault_suchen', 'vault_schreiben']),
     fremdinhalte: JaNein.default(false),
     freigabe_vor_start: JaNein.default(false),
-    /** Sonderrolle: buergermeister bekommt aktionen_liste, helfer_starten, plan_vorlegen; assistent = Edgar im Edge-Fenster (E296) */
+    /** Sonderrolle: buergermeister bekommt aktionen_liste, helfer_starten, plan_vorlegen; assistent = Edgar im Edge-Fenster (E296; seit E309 ein eigenes Programm – bleibt nur, damit alte Dateien gültig sind und nicht starten) */
     rolle: z.enum(['buergermeister', 'assistent']).optional(),
     /** Läuft von selbst, z. B. „täglich 06:00“ (Motor der Aktion, meist Leifs Abo) */
     zeitplan: z.string().optional(),

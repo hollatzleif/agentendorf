@@ -7,6 +7,7 @@ import type { DB } from './db.js';
 import type { Uhr } from './uhr.js';
 import { tokenHash } from './auth/sitzungen.js';
 import type { Drossel } from './auth/drossel.js';
+import { edgarGeraetRouten } from './edgar.js';
 import { DorfFehler } from './fehler.js';
 import type { Einmalig } from './idempotenz.js';
 import { terminAusAngaben } from './kalender-google.js';
@@ -247,6 +248,8 @@ export function geraeteRouten(app: FastifyInstance, a: Abhaengigkeiten, o: { ger
     return typeof v === 'string' && /^[A-Za-z0-9._-]{8,64}$/.test(v) ? `geraet:${req.geraet!.id}:${v}` : undefined;
   };
   const schreiben = <T>(pfad: string, f: (req: FastifyRequest) => Promise<T>) => app.post(pfad, async (req) => o.einmalig(vorgang(req), () => f(req)));
+  // E309/E310: Edgar (eigenes Programm) – Gedächtnis/Persönlichkeit, Weg-Modus, Telegram-Post
+  if (a.edgar) edgarGeraetRouten(app, a.edgar, schreiben);
 
   const listen = () => {
     if (!a.listen) throw new DorfFehler(503, 'Die To-do-Liste ist nicht eingerichtet.');

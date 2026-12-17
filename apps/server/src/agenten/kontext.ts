@@ -21,7 +21,7 @@ export function jetztText(ms: number) {
  */
 export async function systemPromptBauen(
   vault: VaultDienst,
-  a: { gebaeude: string; aktionName: string; profil: Werkzeugprofil; jetzt: number; motor: string; stufe: string; wissen?: BuergermeisterWissen | null; apps?: { titel: string; schreiben: string }[]; edgar?: string },
+  a: { gebaeude: string; aktionName: string; profil: Werkzeugprofil; jetzt: number; motor: string; stufe: string; wissen?: BuergermeisterWissen | null; apps?: { titel: string; schreiben: string }[] },
 ): Promise<string> {
   const lesen = (p: string) => vault.lesen(p).then((d) => d.inhalt).catch(() => '');
   const stadtordnung = await lesen('00_Stadtordnung/stadtordnung.md');
@@ -106,7 +106,7 @@ ${protokolle || '(noch keine Protokolle)'}
 <werkzeuge>
 ${werkzeuge}
 </werkzeuge>
-${a.wissen ? buergermeisterTeil(a.wissen) : ''}${a.edgar ? `\n${a.edgar}\n` : ''}
+${a.wissen ? buergermeisterTeil(a.wissen) : ''}
 Beende jeden Lauf mit dem Abschnitt „## Zusammenfassung“ (Auftrag, Getan, Entschieden, Offen, Auffälligkeiten) wie in der Stadtordnung beschrieben.${
     a.wissen ? ' Leif sieht die Zusammenfassung nicht (sie ist fürs Protokoll, die App klappt sie ein) – wiederhole darin nicht deine Antwort, halte sie knapp.' : ''
   }`;

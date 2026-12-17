@@ -133,20 +133,23 @@ export function Anleitung() {
       </ul>
 
       <h2>
-        <Em e="🖥️" /> Edgar auf dem Xeneon Edge
+        <Em e="🖥️" /> Edgar – dein Assistent am PC
       </h2>
       <ul>
         <li>
-          Am PC öffnet der <b>Leisten-Knopf</b> oben rechts ein zweites Fenster für den Edge. Das Programm legt es von selbst randlos auf den Edge; im Browser ziehst du es hinüber und drückst F11. Quer und hochkant richtet es sich nach der Fensterform.
+          <b>Edgar</b> ist ein eigenes Programm für Windows, das neben dem Agentendorf läuft (auch, wenn das Dorf zu ist). Er lebt als 3D-Figur auf dem Xeneon Edge, denkt mit deinem Claude-Abo (<code>claude</code> auf dem PC) und bedient das Dorf mit einem eigenen Schlüssel: To-dos, Termine, Wecker, Notizen, Aufträge ans Rathaus.
         </li>
         <li>
-          Darin wohnt <b>Edgar</b>: ein Chat für alles. Er erledigt Kurzes selbst, <b>zeigt</b> Dinge groß auf der Bühne (Dateien, Timer, To-dos, Termine, Diagramme, Notizen) und gibt Größeres ans Rathaus weiter – wenn es fertig ist, meldet er sich.
+          <b>Einrichten</b> unter <L href="/einstellungen?bereich=geraete#edgar">Einstellungen → Edgar & Geräte</L>: Edgar herunterladen und installieren, einmal Claude Code installieren und anmelden, dann in Edgar Dorf-Adresse und Code eintragen. Danach startet er beim Anmelden von selbst; der Knopf „Edgar“ oben rechts holt ihn nach vorn.
         </li>
         <li>
-          Die Knöpfe über dem Eingabefeld zeigen Uhren, To-dos, Termine & Co. sofort, ohne ihn zu fragen. „↗ Im Hauptfenster“ öffnet das Gezeigte groß im Dorf. Was er sich merken soll, sag ihm einfach – sein Gedächtnis liegt in <code>Rathaus/edgar/memory.md</code>, wie er sein soll, schreibst du in <code>Rathaus/edgar/personality.md</code>.
+          <b>Am PC</b>: Programme und Spiele startet er direkt („starte Baldur’s Gate“). Ansehen, klicken und tippen erst, wenn du sein Vorhaben erlaubst (oder ihm in seinen Einstellungen freie Hand gibst); solange hat der Bildschirm einen roten Rahmen. Not-Aus: <code>Strg+Umschalt+Alt+Leertaste</code>, Maus in die Ecke oben links oder der rote Knopf. Passwortmanager, Banking, Wallets, Terminal und das Dorf fasst er nie an; jede Tat steht mit Bild im Protokoll.
         </li>
         <li>
-          <b>Edgar im Programm</b> (ab der neuen Programm-Version): Er lebt dann als 3D-Figur auf dem Edge und läuft auch ohne offenes Dorf – sein Kopf ist <code>claude</code> auf deinem PC mit deinem Abo. Einrichten über den Regler-Knopf oben in seinem Fenster (dort auch hell/dunkel und die Schriftgröße): einmal Claude Code installieren und anmelden, dann mit einem Code aus <L href="/einstellungen#geraete">Einstellungen → Edgar & Geräte</L> („Code holen“) koppeln. Danach öffnet der Edge-Knopf ihn statt der Dorf-Seite; in der Leiste steht „Edgar öffnen“. <b>Am PC</b>: Programme und Spiele startet er direkt („starte Baldur’s Gate“). Ansehen, klicken und tippen erst, wenn du sein Vorhaben auf dem Edge erlaubst (oder ihm in den Einstellungen freie Hand gibst); solange hat der Bildschirm einen roten Rahmen. Not-Aus: <code>Strg+Umschalt+Alt+Leertaste</code>, Maus in die Ecke oben links oder der rote Knopf „Not-Aus“. Passwortmanager, Banking, Wallets, Terminal und das Dorf fasst er nie an (eigene Einträge in den Einstellungen → Sperrliste); jede Tat steht mit Bild im Protokoll. Zeigt er gerade nichts, stehen auf der Bühne die Uhr und dein Tag – To-dos hakst du dort direkt ab.
+          <b>Wenn du weg bist</b> (abgemeldet, PC gesperrt, länger keine Eingabe oder „Ich gehe“ in seinem Fenster), meldet er sich in Telegram. Schreib ihm dann mit <code>/edgar …</code> oder antworte auf seine Nachricht; will er dafür etwas am PC tun, bekommst du „Erlauben/Nein“ (10 Minuten gültig). Zurück am PC zeigt er dir, was er erledigt hat.
+        </li>
+        <li>
+          Sein Gedächtnis pflegt er in <code>Rathaus/edgar/memory.md</code>; wie er sein soll, schreibst du in <code>Rathaus/edgar/personality.md</code>.
         </li>
       </ul>
 

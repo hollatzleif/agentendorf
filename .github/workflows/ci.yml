@@ -110,8 +110,8 @@ jobs:
           HAT_SCHLUESSEL: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
         run: |
           # Kennung = Hash über alles, was ins Programm eingeht (+ ob signiert wird); gleich → nicht neu bauen
-          K=$( (cd apps/programm && find einrichten src-tauri/src src-tauri/capabilities src-tauri/icons src-tauri/toene -type f | sort | xargs cat; \
-                cat src-tauri/Cargo.toml src-tauri/Cargo.lock src-tauri/build.rs src-tauri/tauri.conf.json package.json; echo "$HAT_SCHLUESSEL") | sha256sum | cut -c1-16)
+          K=$( (cd apps/programm && find einrichten src-tauri/src src-tauri/capabilities src-tauri/icons src-tauri/icons-edgar src-tauri/toene -type f | sort | xargs cat; \
+                cat src-tauri/Cargo.toml src-tauri/Cargo.lock src-tauri/build.rs src-tauri/tauri.conf.json src-tauri/tauri.edgar.conf.json package.json; echo "$HAT_SCHLUESSEL") | sha256sum | cut -c1-16)
           echo "kennung=$K" >> "$GITHUB_OUTPUT"
           HAT=nein
           if [ -n "$DEPLOY_HOST" ] && [ "${{ github.ref }}" = refs/heads/main ] && [ "${{ github.event_name }}" != pull_request ]; then
@@ -169,6 +169,11 @@ jobs:
           if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then UPD=true; else UPD=false; echo "::warning::TAURI_SIGNING_PRIVATE_KEY fehlt – Programme ohne automatische Updates."; fi
           npx --yes @tauri-apps/cli@2.12.5 build --ci --target "${{ matrix.ziel }}" --bundles "${{ matrix.buendel }}" \
             --config "{\"version\":\"$VERSION\",\"bundle\":{\"createUpdaterArtifacts\":$UPD}}"
+          # E309: Edgar – eigenes Programm aus derselben Crate (Produktname, Kennung und Symbole aus tauri.edgar.conf.json)
+          if [ "${{ matrix.name }}" = Windows ]; then
+            node -e 'const k=JSON.parse(require("fs").readFileSync("src-tauri/tauri.edgar.conf.json","utf8")); k.version=process.argv[1]; k.bundle={...k.bundle, createUpdaterArtifacts: process.argv[2]==="true"}; require("fs").writeFileSync("edgar-bau.json", JSON.stringify(k))' "$VERSION" "$UPD"
+            npx --yes @tauri-apps/cli@2.12.5 build --ci --target "${{ matrix.ziel }}" --bundles "${{ matrix.buendel }}" --config edgar-bau.json
+          fi
       - name: Einsammeln
         run: |
           V=$(cat /tmp/version)
@@ -183,6 +188,8 @@ jobs:
           else
             cp "$B/nsis/Agentendorf_${V}_x64-setup.exe" ausgabe/
             [ ! -f "$B/nsis/Agentendorf_${V}_x64-setup.exe.sig" ] || cp "$B/nsis/Agentendorf_${V}_x64-setup.exe.sig" ausgabe/
+            cp "$B/nsis/Edgar_${V}_x64-setup.exe" ausgabe/
+            [ ! -f "$B/nsis/Edgar_${V}_x64-setup.exe.sig" ] || cp "$B/nsis/Edgar_${V}_x64-setup.exe.sig" ausgabe/
           fi
           ls -l ausgabe
       - uses: actions/upload-artifact@v4

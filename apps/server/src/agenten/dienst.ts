@@ -17,7 +17,7 @@ import { ablageOrdner, type RechenraumKlient } from './rechenraum.js';
 import type { RendererKlient } from './renderer.js';
 import type { MoodleBrowserKlient } from './moodle-browser.js';
 import type { GmailKlient } from '../post/gmail.js';
-import { BUERGERMEISTER_WERKZEUGE, EDGAR_WERKZEUGE, istHochgeladen, RECHENRAUM_WERKZEUGE, werkzeugeAktuell, werkzeugeNachziehen, werkzeugprofil, type DorfWerkzeug, type HelferFaehigkeit } from './leine.js';
+import { BUERGERMEISTER_WERKZEUGE, istHochgeladen, RECHENRAUM_WERKZEUGE, werkzeugeAktuell, werkzeugeNachziehen, werkzeugprofil, type DorfWerkzeug, type HelferFaehigkeit } from './leine.js';
 import { Rueckgaengig } from './rueckgaengig.js';
 import type { Kontakte } from '../kontakte.js';
 import type { GoogleKalender } from '../kalender-google.js';
@@ -29,7 +29,6 @@ import { DateiVerstehen } from './anhaenge.js';
 import { wissenLaden } from './gedaechtnis.js';
 import type { MeineTodos } from './meine-todos.js';
 import { WERKZEUG_DEFINITIONEN, WerkzeugKiste, type KalenderEintrag, type RollenHandler } from './werkzeuge.js';
-import type { EdgarHandler } from './werkzeuge-edgar.js';
 import type { ExtraNetz } from './werkzeuge-extra.js';
 import { EXTRA_DATEI_WERKZEUGE } from './leine-extra.js';
 import type { Ablage } from './automatik.js';
@@ -221,9 +220,6 @@ export class AgentenDienst {
   schach?: Schachhaus;
   /** E262: Leifs Apps über MCP (Einstellungen → Apps) */
   apps?: AppDienst;
-  /** E296: Edgar im Edge-Fenster – Werkzeuge (zeigen, rathaus_auftrag, edgar_merken) und sein Teil des Systemprompts */
-  edgar?: EdgarHandler;
-  edgarKontext?: (chatId: string) => Promise<string>;
   /** E192: die eigene To-do-Liste des Bürgermeisters (nur seine Läufe bekommen sie) */
   meineTodos?: MeineTodos;
   /** E183: Kirchturm und Tagesnotizen für die Alltags-Werkzeuge (in dorf.ts gesetzt) */
@@ -318,8 +314,8 @@ export class AgentenDienst {
     herkunft: ChatHerkunft = {},
   ): Promise<{ chatId: string; laufId: string }> {
     const a = await aktionLaden(this.vault, aktionId);
-    // E296: Edgar wohnt in EINEM Dauer-Chat im Edge-Fenster – nie als neue Aktion starten
-    if (a.rolle === 'assistent') throw new DorfFehler(400, 'Edgar wohnt im Edge-Fenster – dort mit ihm reden.');
+    // E296/E309: Edgar ist seit E309 ein eigenes Programm am PC – eine alte Aktion mit rolle: assistent startet nicht mehr
+    if (a.rolle === 'assistent') throw new DorfFehler(400, 'Edgar ist jetzt ein eigenes Programm am PC (Einstellungen → Edgar & Geräte).');
     const { prompt: rohPrompt, anhaenge, werte, ablage } = eingabenAnwenden(a, eingaben, this.quellen);
     // Ablage (E60): Entwurfsname und Hinweise vom Code; der Tausch passiert erst nach erfolgreichem Lauf
     const abl = this.ablage?.vorbereiten(a, ablage) ?? null;
@@ -364,20 +360,6 @@ export class AgentenDienst {
     this.hub.senden({ typ: 'chat.geaendert', chatId, gebaeude: a.gebaeude });
     this.anstossen();
     return { chatId, laufId };
-  }
-
-  /**
-   * E296: Edgars Dauer-Chat anlegen (ohne Lauf – der erste Lauf kommt mit Leifs erster Nachricht). Werkzeuge: was die
-   * Aktionsdatei erlaubt (Alltag, To-dos, Post, Kalender, Web …) und seine eigenen. Den Chat merkt sich edge.ts.
-   */
-  async assistentChatAnlegen(aktionId: string): Promise<string> {
-    const a = await aktionLaden(this.vault, aktionId);
-    if (a.rolle !== 'assistent') throw new DorfFehler(400, `${aktionId} ist nicht Edgars Aktion (rolle: assistent fehlt).`);
-    const profil = werkzeugprofil(a);
-    const werkzeuge = [...new Set([...profil.dorf, ...EDGAR_WERKZEUGE, ...(profil.web ? ['web'] : [])])];
-    const chatId = await this.chatAnlegen({ gebaeude: a.gebaeude, aktion: a.id, titel: a.name, motor: a.motor, stufe: a.stufe, werte: {}, anhaenge: [], werkzeuge, fremdinhalte: a.fremdinhalte, rolle: 'assistent', herkunft: {} });
-    this.hub.senden({ typ: 'chat.geaendert', chatId, gebaeude: a.gebaeude });
-    return chatId;
   }
 
   private async chatAnlegen(o: {
@@ -695,7 +677,7 @@ Erledige genau diesen Auftrag. Lege Ergebnisse als Notiz in ${o.gebaeude}/ ab un
       // Das Modell steht im Chat fest; der Aufwand kommt aus der aktuellen Stufe.
       this.db.prepare('UPDATE laeufe SET aufwand = ?, modell = ? WHERE id = ?').run(s.aufwand, c.modell, laufId);
       const motor = this.motoren[l.motor] ?? motorFehlt(l.motor, CODING_FEHLT);
-      const werkzeugListe = werkzeugeAktuell(werkzeugeNachziehen(JSON.parse(c.werkzeuge_json) as string[], { buergermeister: c.rolle === 'buergermeister', rechenraum: !!this.rechenraum, assistent: c.rolle === 'assistent' }), (n) => n in WERKZEUG_DEFINITIONEN);
+      const werkzeugListe = werkzeugeAktuell(werkzeugeNachziehen(JSON.parse(c.werkzeuge_json) as string[], { buergermeister: c.rolle === 'buergermeister', rechenraum: !!this.rechenraum }), (n) => n in WERKZEUG_DEFINITIONEN);
       const profil = { dorf: werkzeugListe.filter((w) => w !== 'web' && !w.startsWith('app:')) as DorfWerkzeug[], web: werkzeugListe.includes('web') };
       // E262: Apps – die in der Aktion genannten (werkzeuge: [app:notion]) und beim Bürgermeister alle mit Schalter „Bürgermeister“.
       // Die Werkzeugliste wird beim Start geholt; eine App, die nicht antwortet, fehlt nur in diesem Lauf (Hinweis im Chat).
@@ -744,7 +726,6 @@ Erledige genau diesen Auftrag. Lege Ergebnisse als Notiz in ${o.gebaeude}/ ab un
           netz: this.netz,
           rechenraumKlient: profil.dorf.includes('stelle_aendern') ? this.rechenraum : undefined,
           apps: this.apps && appWerkzeuge?.werkzeuge.length ? { dienst: this.apps, werkzeuge: appWerkzeuge.werkzeuge } : undefined,
-          edgar: c.rolle === 'assistent' ? this.edgar : undefined,
         },
         c.rolle === 'buergermeister' ? this.rollenWerkzeuge : undefined,
       ));
@@ -755,8 +736,7 @@ Erledige genau diesen Auftrag. Lege Ergebnisse als Notiz in ${o.gebaeude}/ ab un
         const e = this.apps?.einstellung(n);
         return e ? [{ titel: e.titel, schreiben: e.schreiben }] : [];
       });
-      const edgar = c.rolle === 'assistent' && this.edgarKontext ? await this.edgarKontext(c.id).catch(() => '') : undefined;
-      const system = await systemPromptBauen(this.vault, { gebaeude: c.gebaeude, aktionName, profil, jetzt: this.uhr.jetzt(), motor: l.motor, stufe: c.stufe, wissen, apps: appsImLauf, edgar });
+      const system = await systemPromptBauen(this.vault, { gebaeude: c.gebaeude, aktionName, profil, jetzt: this.uhr.jetzt(), motor: l.motor, stufe: c.stufe, wissen, apps: appsImLauf });
       let anhaenge: Anhang[] = [];
       let nachricht = l.auftrag;
       // Anhänge der Aktion (nur im ersten Lauf) + was Leif diesem Lauf angehängt hat (E190)

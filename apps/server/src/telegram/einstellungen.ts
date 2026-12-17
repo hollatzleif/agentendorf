@@ -4,7 +4,7 @@ import type { TelegramEinstellungen } from '@dorf/shared';
 import type { VaultDienst } from '../vault/dienst.js';
 
 export const TELEGRAM_PFAD = '00_Stadtordnung/telegram.md';
-export const STANDARD: TelegramEinstellungen = { freigaben: true, entwuerfe: true, fehler: true, beendet: true, mails: false, moodle: true, erinnerungen: true, morgenzeitung: true, bank: true, abend: true, luecken: true };
+export const STANDARD: TelegramEinstellungen = { freigaben: true, entwuerfe: true, fehler: true, beendet: true, mails: false, moodle: true, erinnerungen: true, morgenzeitung: true, bank: true, abend: true, luecken: true, edgar: true };
 
 const JaNein = z.preprocess((w) => (w === 'ja' ? true : w === 'nein' ? false : w), z.boolean());
 const Schema = z.object({
@@ -19,6 +19,7 @@ const Schema = z.object({
   bank: JaNein.default(true),
   abend: JaNein.default(true),
   luecken: JaNein.default(true),
+  edgar: JaNein.default(true), // E310: Edgar per Telegram (Weg-Modus, Antworten, Anträge für den PC)
 });
 
 export async function einstellungenLaden(vault: VaultDienst): Promise<TelegramEinstellungen> {

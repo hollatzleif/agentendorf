@@ -626,8 +626,7 @@ export type AgentenEreignis =
   | { typ: 'plaene.geaendert' }
   | { typ: 'uni.geaendert' }
   | { typ: 'post.geaendert' }
-  | { typ: 'morgenzeitung.geaendert' }
-  | { typ: 'edge.geaendert' };
+  | { typ: 'morgenzeitung.geaendert' };
 
 // ---- Etappe 2b: Bürgermeister, Schreibtisch, Pläne ---------------------------------------------
 
@@ -735,6 +734,8 @@ export interface TelegramEinstellungen {
   abend: boolean;
   /** E143: nach einem Termin „Jetzt dran“ für die freie Zeit danach (höchstens 3× am Tag) */
   luecken: boolean;
+  /** E310: Edgar am PC schreibt per Telegram (Weg-Modus, Antworten, Erlauben-Knöpfe für seine Hände) */
+  edgar: boolean;
 }
 
 // ---- Etappe 3: Uni -------------------------------------------------------------------------------
@@ -840,6 +841,8 @@ export interface ProgrammeInfo {
   erstellt?: string;
   mac?: { datei: string; url: string };
   windows?: { datei: string; url: string };
+  /** E309: Edgar als eigenes Programm (nur Windows) */
+  edgar?: { datei: string; url: string; version: string };
 }
 
 // ---- Etappe 7: Bank -----------------------------------------------------------------------------
@@ -1246,4 +1249,3 @@ export interface WartetAuf {
   wochenreview?: string;
 }
 export * from './mathe.js';
-export * from './edge.js';

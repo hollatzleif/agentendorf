@@ -11,6 +11,8 @@ import { DorfFehler } from './fehler.js';
  *  - zeigt sie angemeldet unter Einstellungen → Programme (GET /api/programme),
  *  - liefert sie aus (GET /programme/datei/<name>) und
  *  - erzeugt die Update-Datei für den Tauri-Updater (GET /programme/latest.json, Adresse = eigener Ursprung).
+ * E309: Edgar ist ein eigenes Programm (nur Windows) – Eintrag `edgar` im Manifest, eigene Update-Datei
+ * /programme/edgar/latest.json (Edgar fragt dort, das Agentendorf-Programm unter /programme/latest.json).
  * Download und Update sind ohne Anmeldung erreichbar, weil der Updater im Programm keine Sitzung hat. Die Programme
  * enthalten nichts Persönliches (die Dorf-Adresse wird beim ersten Start abgefragt); Updates sind signiert.
  */
@@ -21,6 +23,7 @@ const Manifest = z.object({
   // version je Plattform nur, wenn sie älter ist (ein Bau fiel aus, die alte Fassung bleibt zum Herunterladen)
   mac: z.object({ installer: z.string(), update: z.string().default(''), signatur: z.string().default(''), version: z.string().optional() }).optional(),
   windows: z.object({ installer: z.string(), update: z.string().default(''), signatur: z.string().default(''), version: z.string().optional() }).optional(),
+  edgar: z.object({ installer: z.string(), update: z.string().default(''), signatur: z.string().default(''), version: z.string().optional() }).optional(),
 });
 /** Gehört dieser Eintrag zur aktuellen Version? (Sonst kein Update-Angebot – das Programm würde dieselbe alte Fassung immer wieder installieren.) */
 const aktuell = (m: ProgrammeManifest, e?: { version?: string }) => !!e && (!e.version || e.version === m.version);
@@ -47,15 +50,21 @@ export function programmeInfo(ordner: string): ProgrammeInfo {
     erstellt: m.erstellt,
     mac: m.mac && fs.existsSync(path.join(ordner, m.mac.installer)) ? { datei: m.mac.installer, url: url(m.mac.installer) } : undefined,
     windows: m.windows && fs.existsSync(path.join(ordner, m.windows.installer)) ? { datei: m.windows.installer, url: url(m.windows.installer) } : undefined,
+    edgar: m.edgar && fs.existsSync(path.join(ordner, m.edgar.installer)) ? { datei: m.edgar.installer, url: url(m.edgar.installer), version: m.edgar.version ?? m.version } : undefined,
   };
 }
 
 /** Update-Datei im Format des Tauri-Updaters (statische JSON-Datei, Plattformen darwin-aarch64 und windows-x86_64) */
-export function updateDatei(ordner: string, ursprung: string) {
+export function updateDatei(ordner: string, ursprung: string, produkt: 'dorf' | 'edgar' = 'dorf') {
   const m = manifestLesen(ordner);
   if (!m) return null;
   const plattformen: Record<string, { signature: string; url: string }> = {};
   const url = (n: string) => `${ursprung}/programme/datei/${encodeURIComponent(n)}`;
+  if (produkt === 'edgar') {
+    if (aktuell(m, m.edgar) && m.edgar?.signatur && fs.existsSync(path.join(ordner, m.edgar.update))) plattformen['windows-x86_64'] = { signature: m.edgar.signatur, url: url(m.edgar.update) };
+    if (!Object.keys(plattformen).length) return null;
+    return { version: m.version, notes: 'Neue Version von Edgar', pub_date: m.erstellt ?? new Date(0).toISOString(), platforms: plattformen };
+  }
   // ohne Signatur (Schlüssel fehlte beim Bauen) kein Update-Eintrag – der Updater würde es ohnehin ablehnen
   if (aktuell(m, m.mac) && m.mac?.signatur && fs.existsSync(path.join(ordner, m.mac.update))) plattformen['darwin-aarch64'] = { signature: m.mac.signatur, url: url(m.mac.update) };
   if (aktuell(m, m.windows) && m.windows?.signatur && fs.existsSync(path.join(ordner, m.windows.update))) plattformen['windows-x86_64'] = { signature: m.windows.signatur, url: url(m.windows.update) };
@@ -68,6 +77,12 @@ export function programmeRouten(app: FastifyInstance, o: { ordner: string; urspr
   // ohne Anmeldung (liegen nicht unter /api/; siehe oben)
   app.get('/programme/latest.json', async (_req, rep) => {
     const u = updateDatei(o.ordner, o.ursprung);
+    if (!u) return rep.code(204).send();
+    rep.header('Cache-Control', 'no-cache');
+    return u;
+  });
+  app.get('/programme/edgar/latest.json', async (_req, rep) => {
+    const u = updateDatei(o.ordner, o.ursprung, 'edgar');
     if (!u) return rep.code(204).send();
     rep.header('Cache-Control', 'no-cache');
     return u;

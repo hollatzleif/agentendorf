@@ -218,7 +218,7 @@ export class Buergermeister implements RollenHandler {
     if (t.aktion) {
       const a = await aktionLaden(this.vault, `${t.gebaeude}/${t.aktion}`);
       if (a.fehler) throw new DorfFehler(400, a.fehler);
-      if (a.rolle) throw new DorfFehler(400, a.rolle === 'assistent' ? 'Edgar ist kein Helfer – er wohnt im Edge-Fenster.' : 'Der Bürgermeister kann sich nicht selbst als Helfer starten.');
+      if (a.rolle) throw new DorfFehler(400, a.rolle === 'assistent' ? 'Edgar ist kein Helfer – er ist ein eigenes Programm an Leifs PC.' : 'Der Bürgermeister kann sich nicht selbst als Helfer starten.');
       // wirft bei fehlenden/ungültigen Eingaben – Auswahl-Quellen (z. B. uni.faecher = Ordner in Uni/faecher/) wie beim Start
       eingabenAnwenden(a, t.eingaben ?? {}, this.agenten.quellen);
       motor = a.motor;

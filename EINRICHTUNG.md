@@ -211,6 +211,18 @@ Die JKU sperrt den Zugang für die Moodle-App. Deshalb holt das Dorf nur die **T
   - Eintragen: GitHub → Repo → Settings → Secrets and variables → Actions → New repository secret, den Inhalt der Datei einfügen.
   - Danach die Datei im Passwortmanager sichern und sonst löschen.
 
+### Edgar – dein Assistent am PC (eigenes Programm, nur Windows)
+
+Edgar läuft neben dem Agentendorf-Programm, auch wenn das Dorf zu ist (E309). Alles steht auch in der App unter Einstellungen → Edgar & Geräte.
+
+1. **Installieren:** Einstellungen → Edgar & Geräte → „Edgar für Windows herunterladen“, starten („Weitere Informationen“ → „Trotzdem ausführen“).
+2. **Claude Code mit deinem Abo** (Edgars Kopf): PowerShell öffnen, `irm https://claude.ai/install.ps1 | iex`, danach einmal `claude` starten und anmelden.
+   - Meldet der Installer „not in your PATH“: Edgar findet `claude` trotzdem. Zum Anmelden dann `& "$env:USERPROFILE\.local\bin\claude.exe"`.
+   - Soll `claude` überall gehen: den ORDNER `C:\Users\<du>\.local\bin` in der Benutzervariable **Path** ergänzen (nicht als eigene Variable „claude“ und nicht mit `claude.exe` am Ende), danach PowerShell neu öffnen.
+3. **Koppeln:** In der App „Code holen“, in Edgar Dorf-Adresse und Code eintragen. Lief Edgar vorher im Agentendorf-Programm, übernimmt er Kopplung und Verlauf beim ersten Start von selbst.
+4. **Edge:** Läuft der Xeneon Edge als erweiterter Bildschirm, legt sich Edgar beim Start randlos darauf. Er startet beim Anmelden von selbst (abschaltbar über sein Symbol in der Taskleiste).
+5. **Weg-Modus mit Telegram (E310):** Bist du weg, meldet sich Edgar in Telegram; du schreibst ihm mit `/edgar …` oder antwortest auf seine Nachricht. Abschalten: Rathaus → Reiter „Agenten“ → Telegram-Schalter „Edgar am PC“.
+
 ### Etappe 7: Einkaufsladen, Bank, Corpshaus, Börse
 
 - **Einkaufsladen:** Einkaufsliste (auch `/einkauf` in Telegram) und Wunschliste mit „🔎 Preise“. Sonntags kommt der Essensplan; Vorgaben stehen in `Einkaufsladen/einstellungen.md`.
