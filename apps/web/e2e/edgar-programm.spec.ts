@@ -1006,7 +1006,24 @@ test('E300: Karten – Platzhalter beim ersten Laden, beim zweiten Mal sofort da
 });
 
 test('E303: eben Abgehaktes bleibt stehen und lässt sich zurücknehmen, obwohl das Dorf es nicht mehr nennt; Gewohnheit in „Heute“ abhaken', async ({ page }) => {
-  await page.clock.install(); // die Uhr läuft normal weiter – unten wird sie einmal vorgestellt
+  // Nur das DATUM lässt sich vorstellen (unten einmal, um vier Minuten) – Zeitgeber und Bilder bleiben echt. Vorher lief
+  // der ganze Test über page.clock, also mit nachgebauten Zeitgebern: als einziger Edgar-Test. In der CI zu E304 kam
+  // dann auf einem langsamen Rechner ein 700-ms-Zeitgeber der Seite 15 s lang nicht (der Eintrag davor stand schon da).
+  await page.addInitScript(() => {
+    const Echt = Date;
+    let versatz = 0;
+    class Vorgestellt extends Echt {
+      constructor(...a: unknown[]) {
+        super(...((a.length ? a : [Echt.now() + versatz]) as []));
+      }
+      static now() {
+        return Echt.now() + versatz;
+      }
+    }
+    const w = window as unknown as { Date: unknown; __uhrVor: (ms: number) => void };
+    w.Date = Vorgestellt;
+    w.__uhrVor = (ms) => { versatz += ms; };
+  });
   await page.setViewportSize({ width: 1600, height: 450 });
   await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
   type W = { __TAURI_INTERNALS__: { invoke(b: string, a: unknown): Promise<unknown> } };
@@ -1043,7 +1060,7 @@ test('E303: eben Abgehaktes bleibt stehen und lässt sich zurücknehmen, obwohl 
   // wieder abhaken – ein paar Minuten später räumt die Karte auf
   await abhaken();
   await expect(zeilen).toHaveCount(2);
-  await page.clock.fastForward('04:00');
+  await page.evaluate(() => (window as unknown as { __uhrVor: (ms: number) => void }).__uhrVor(240_000));
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(zeilen).toHaveCount(1);
   await expect(zeilen.first()).toContainText('Tee kaufen');

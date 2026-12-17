@@ -651,6 +651,9 @@ mod tests {
         std::fs::create_dir_all(&e.ordner.0).unwrap();
         e.stopp();
         assert!(e.neues(0, None, 0)["eintraege"].as_array().unwrap().is_empty());
+        // Eine Erlaubnis gilt nur, wenn sie JÜNGER ist als der letzte Not-Aus (in derselben Millisekunde gewinnt der
+        // Not-Aus). Ohne diesen Augenblick fiel beides auf einem schnellen Rechner zusammen (CI zu E306).
+        std::thread::sleep(Duration::from_millis(3));
         haende::freie_hand(&e.ordner, 10, jetzt()).unwrap();
         assert!(!haende::stand(&e.ordner, jetzt())["erlaubnis"].is_null());
         e.stopp();

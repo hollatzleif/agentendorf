@@ -312,7 +312,7 @@ apps/programm  Etappe 6 (E66): Tauri-v2-Hülle für Mac/Windows. src-tauri/src/l
                 E302: To-do-Kennungen sind Vault-Pfade (`todo_kennung_ok`, nur im JSON-Körper) – alles andere bleibt bei `kennung_ok`.
                 Der Nachbau in edgar-programm.spec.ts bildet die Geräte-API wörtlich nach (restMs, Pfad-Kennungen): vor neuen
                 Karten `apps/server/src/geraete.ts` lesen. Karten vergleichen ohne laufende Zeit (uhrenNormal, OHNE_ZEIT);
-                am Steuer gewinnt das Neuere (karteVorBild). `abbrechen` blockiert nie (Windows: taskkill auf eigenem Faden).
+                am Steuer gewinnt das Neuere (karteVorBild). Edgar-Tests nie mit `page.clock` (E307) – nur das Datum vorstellen (`__uhrVor` im E303-Test). `abbrechen` blockiert nie (Windows: taskkill auf eigenem Faden).
                 E301: Karten merkt sich das Fenster (kartenMerk, ≤ 16, nur Speicher) – der Takt holt erst neu, wenn die letzte
                 Antwort zurück ist; folgt()/leifRollt() entscheiden, ob der Verlauf dem Ende folgt (Leifs Hand geht vor).
                 Stopp: `Innen.gestoppt` wird beim Entnehmen der Nachricht zurückgesetzt, kopf::lauf fragt ihn vor und nach dem
@@ -435,6 +435,7 @@ Lokal: `COOKIE_SICHER=false` setzen, wenn ohne HTTPS getestet wird (Dev-Server �
 - [x] E213 (22.11.): Handschrift kann Mathe – Formeln ($…$ oder schlicht), Rechenwege am „=“ ausgerichtet, Brüche/Wurzeln/∑∫, Markdown-Tabellen mit Handgitter (handformel.py + Hershey); „=“ wird nicht mehr zu „-“
 - [x] E214 (22.11.): Handschrift realistischer – gerade Linien wie GoodNotes (Tabellen, Bruchstriche), ruhigere Formeln, gleichmäßiger Stift, Logik-Zeichen (∧ ∨ ¬ ↔ ⊢ ⊨ ⊤ ⊥ □), Wahrheitstafeln mittig
 - [x] E215 (22.11.): Handschrift `stil: einheitlich` (Standard) – EINE Hand für Text, Formeln und Tabellen (Schreiber-Profil je Dokument, jedes Zeichen einmalig verformt, Wortgrundlinien, Unterschneiden); `stil: ki` = KI-Modell für freien Fließtext
+- [x] E307 (17.12.): Zwei Tests fester (nur Tests): Rust-Test zum Not-Aus wackelte (Not-Aus und Erlaubnis in derselben Millisekunde), E303-Test ohne `page.clock` (stellt nur das Datum vor) – die CI zu E304 und E305/E306 war an Tests rot, E301–E306 gehen erst mit einem grünen Lauf auf den Server
 - [x] E306 (17.12.): Edgars Fenster, achte Runde – Wecker zeigt „in 8 Std. 5 Min.“, Browser-Menü nur auf dem markierten Text selbst, Haken-Fläche bleibt in ihrer Zeile, Schnellknöpfe rollen nicht senkrecht; Funde einer unabhängigen Prüfung zu E305 – Programm-Update nötig
 - [x] E305 (17.12.): Edgars Fenster, siebte Runde – Finger-Bedienung (der Edge ist ein Touchscreen): Trefferflächen ab 44 px ohne das Bild zu ändern, kein hängendes „Maus drüber“ nach einem Tipp, kein Zoomen mit zwei Fingern, kein Browser-Menü (außer im Textfeld und auf markiertem Text) – Programm-Update nötig, Abnahme am echten Edge steht aus
 - [x] E304 (17.12.): Edgars Fenster, sechste Runde – Schreibtisch-Prüfung für Windows: PC-Hände DPI-bewusst (Klicks lagen bei 125/150 % daneben), Not-Aus jetzt **Strg+Umschalt+Alt+Leertaste** (Strg+Alt = AltGr), Klick trotz Edgars eigenem Fenster vorn, Epic-Adressen in Anführungszeichen, claude-Ausgabe ohne UTF-8-Abbruch; Pomodoro mit Balken – Programm-Update nötig, weiter ungeprüft am echten Windows-PC
