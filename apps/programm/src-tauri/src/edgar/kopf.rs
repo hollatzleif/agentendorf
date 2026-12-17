@@ -157,15 +157,11 @@ pub fn zeile(z: &str) -> Vec<Ereignis> {
 pub type Griff = Arc<Mutex<Option<Child>>>;
 
 pub fn befehl(claude: &Path) -> Command {
-    let ist_cmd = claude.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd"));
+    // Windows: `claude.cmd` (npm) startet die Standardbibliothek selbst über cmd.exe – mit der richtigen
+    // Schreibweise auch für Pfade mit Leerzeichen (Benutzername „Max Muster“). Ein eigenes `cmd /C <pfad> …` bricht
+    // dort, sobald mehr als ein Argument Anführungszeichen braucht (E302).
     #[allow(unused_mut)]
-    let mut c = if ist_cmd {
-        let mut c = Command::new("cmd");
-        c.arg("/C").arg(claude);
-        c
-    } else {
-        Command::new(claude)
-    };
+    let mut c = Command::new(claude);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -257,20 +253,33 @@ fn vorn_kuerzen(t: &mut String, ab: usize, behalten: usize) {
 }
 
 pub fn abbrechen(griff: &Griff) {
-    if let Some(k) = griff.lock().unwrap().as_mut() {
-        // Windows: `claude.cmd` läuft als cmd.exe → node. `kill` träfe nur cmd.exe, node liefe weiter und hielte
-        // die Ausgabe offen – der Zug endete erst mit claude. taskkill /T nimmt den ganzen Prozessbaum.
-        #[cfg(windows)]
-        {
+    // Windows: `claude.cmd` läuft als cmd.exe → node. `kill` träfe nur cmd.exe, node liefe weiter und hielte die
+    // Ausgabe offen – der Zug endete erst mit claude. taskkill /T nimmt den ganzen Prozessbaum, braucht aber
+    // einen Moment (unter Last Sekunden). Stopp und Not-Aus kommen vom Hauptfaden: Darum läuft taskkill auf einem
+    // eigenen Faden und ohne die Sperre – sonst stünden so lange alle Fenster (E302).
+    #[cfg(windows)]
+    {
+        let Some(pid) = griff.lock().unwrap().as_ref().map(|k| k.id()) else { return };
+        let griff = griff.clone();
+        std::thread::spawn(move || {
             use std::os::windows::process::CommandExt;
             let _ = Command::new("taskkill")
-                .args(["/PID", &k.id().to_string(), "/T", "/F"])
+                .args(["/PID", &pid.to_string(), "/T", "/F"])
                 .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .status();
-        }
+            // falls taskkill fehlt oder scheitert: wenigstens den Prozess selbst (nur, wenn es noch derselbe ist)
+            if let Some(k) = griff.lock().unwrap().as_mut() {
+                if k.id() == pid {
+                    let _ = k.kill();
+                }
+            }
+        });
+    }
+    #[cfg(not(windows))]
+    if let Some(k) = griff.lock().unwrap().as_mut() {
         let _ = k.kill();
     }
 }

@@ -22,7 +22,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use dorf::{kennung_ok, Dorf, Netz};
+use dorf::{kennung_ok, todo_kennung_ok, Dorf, Netz};
 use konfig::{Konto, Ordner, Sitzung};
 
 const MAX_VERLAUF: usize = 300;
@@ -68,6 +68,8 @@ struct Innen {
     stand_nr: u64,
     /// Leif hat den laufenden Zug gestoppt → dessen „Abgebrochen.“ ist kein Fehler
     gestoppt: bool,
+    /// steigt mit „Neu anfangen“: Was ein Zug des alten Gesprächs danach noch liefert (Sitzung, Text), wird verworfen
+    gespraech: u64,
 }
 
 pub struct Edgar {
@@ -197,9 +199,11 @@ impl Edgar {
     /// neues Gespräch: Sitzung und Verlauf weg, Gedächtnis bleibt
     pub fn neu_anfangen(&self) {
         self.stopp();
-        let _ = konfig::schreiben(&self.ordner.sitzung(), &Sitzung::default());
         let mut i = self.innen.lock().unwrap();
+        i.gespraech += 1; // vor dem Leeren der Sitzung: ein noch auslaufender Zug schreibt sie nicht zurück
+        let _ = konfig::schreiben(&self.ordner.sitzung(), &Sitzung::default());
         i.verlauf.clear();
+        i.live.clear();
         i.buehne = None;
         i.buehne_nr += 1;
         self.gemeldet(&mut i);
@@ -242,7 +246,11 @@ impl Edgar {
                 });
             }
             let nr = i.stand_nr;
-            let scheibe = rest.min(Duration::from_millis(HAENDE_TAKT_MS));
+            // Die Hände-Dateien ändert nur der MCP-Server (während eines Zugs) oder die Zeit (eine Erlaubnis läuft ab).
+            // Im Leerlauf ohne Antrag und Erlaubnis reicht der Wecker – sonst läse das Fenster rund um die Uhr
+            // fünfmal je Sekunde von der Platte.
+            let haende_ruhen = i.zustand == "bereit" && haende["antrag"].is_null() && haende["erlaubnis"].is_null();
+            let scheibe = if haende_ruhen { rest } else { rest.min(Duration::from_millis(HAENDE_TAKT_MS)) };
             drop(self.fenster.wait_timeout_while(i, scheibe, |i| i.stand_nr == nr).unwrap());
         }
     }
@@ -266,14 +274,20 @@ impl Edgar {
             return;
         }
         let mut sitzung: Option<String> = konfig::lesen::<Sitzung>(&self.ordner.sitzung()).id;
+        let gespraech = self.innen.lock().unwrap().gespraech;
         for versuch in 0..2 {
             let mut geschrieben = false;
-            let r = kopf::lauf(claude, &self.ordner, sitzung.as_deref(), text, &self.griff, &|| self.innen.lock().unwrap().gestoppt, |e| self.ereignis(e, &mut geschrieben));
+            let r = kopf::lauf(claude, &self.ordner, sitzung.as_deref(), text, &self.griff, &|| self.innen.lock().unwrap().gestoppt, |e| self.ereignis(e, gespraech, &mut geschrieben));
             {
                 let mut i = self.innen.lock().unwrap();
                 if !i.live.is_empty() {
                     i.live.clear();
                     self.gemeldet(&mut i);
+                }
+                // Leif hat inzwischen „Neu anfangen“ gedrückt: Dieser Zug gehört zum alten Gespräch – nichts davon
+                // kommt ins neue (keine Sitzung, keine Antwort, keine Fehlerzeile)
+                if i.gespraech != gespraech {
+                    break;
                 }
             }
             // von Leif gestoppt: „Gestoppt.“ steht schon da – keine rote Zeile, egal wie claude daraufhin endet
@@ -308,8 +322,11 @@ impl Edgar {
         self.innen.lock().unwrap().gestoppt = false; // der Merker gilt nur für diesen Zug
     }
 
-    fn ereignis(&self, e: kopf::Ereignis, geschrieben: &mut bool) {
+    fn ereignis(&self, e: kopf::Ereignis, gespraech: u64, geschrieben: &mut bool) {
         use kopf::Ereignis as E;
+        if self.innen.lock().unwrap().gespraech != gespraech {
+            return; // „Neu anfangen“ kam dazwischen – der Rest dieses Zugs gehört nicht ins neue Gespräch
+        }
         match e {
             E::Sitzung(s) => {
                 let _ = konfig::schreiben(&self.ordner.sitzung(), &Sitzung { id: Some(s) });
@@ -421,7 +438,11 @@ pub fn karten_pfad(art: &str, chat: Option<&str>) -> Result<String, String> {
 pub fn aktion_body(art: &str, a: &Value) -> Result<(&'static str, Value), String> {
     let id = || a["id"].as_str().filter(|i| kennung_ok(i)).map(String::from).ok_or("id ungültig".to_string());
     Ok(match art {
-        "todo_erledigt" => ("api/geraet/todos/erledigt", json!({ "id": id()?, "erledigt": a["erledigt"].as_bool().unwrap_or(true) })),
+        "todo_erledigt" => {
+            // die Kennung eines To-dos ist sein Pfad im Vault (mit „/“) – eigene Prüfung
+            let id = a["id"].as_str().filter(|i| todo_kennung_ok(i)).ok_or("id ungültig")?;
+            ("api/geraet/todos/erledigt", json!({ "id": id, "erledigt": a["erledigt"].as_bool().unwrap_or(true) }))
+        }
         "freigabe" => {
             let e = a["entscheidung"].as_str().filter(|e| *e == "ja" || *e == "nein").ok_or("entscheidung ja|nein")?;
             ("api/geraet/freigaben/entscheiden", json!({ "id": id()?, "entscheidung": e }))
@@ -530,7 +551,9 @@ mod tests {
         let d = e.neues(0, Some(&k2), 1500);
         assert!(t.elapsed() < Duration::from_millis(150));
         assert_eq!(d["eintraege"].as_array().unwrap().len(), 1);
-        // die Hände ändert ein anderer Prozess in Dateien – auch das weckt (beim Nachsehen im Takt)
+        // die Hände ändert ein anderer Prozess in Dateien (der MCP-Server, während Edgar arbeitet) – auch das weckt
+        // (beim Nachsehen im Takt; im Leerlauf ruhen die Dateien, E302)
+        e.innen.lock().unwrap().zustand = "arbeitet".into();
         let nr = d["nr"].as_u64().unwrap();
         let o = e.ordner.clone();
         let faden = std::thread::spawn(move || {
@@ -549,12 +572,12 @@ mod tests {
     fn ereignisse_landen_im_verlauf() {
         let e = edgar();
         let mut g = false;
-        e.ereignis(kopf::Ereignis::Text("Mo".into()), &mut g);
+        e.ereignis(kopf::Ereignis::Text("Mo".into()), 0, &mut g);
         assert_eq!(e.neues(0, None, 0)["live"], "Mo");
-        e.ereignis(kopf::Ereignis::Werkzeug { name: "mcp__edgar__todo_anlegen".into(), eingabe: json!({"text": "Tee"}) }, &mut g);
-        e.ereignis(kopf::Ereignis::Werkzeug { name: "mcp__edgar__zeigen".into(), eingabe: json!({"art": "todos", "titel": "Heute"}) }, &mut g);
-        e.ereignis(kopf::Ereignis::Werkzeug { name: "mcp__edgar__zeigen".into(), eingabe: json!({"art": "datei"}) }, &mut g);
-        e.ereignis(kopf::Ereignis::Block("Erledigt.".into()), &mut g);
+        e.ereignis(kopf::Ereignis::Werkzeug { name: "mcp__edgar__todo_anlegen".into(), eingabe: json!({"text": "Tee"}) }, 0, &mut g);
+        e.ereignis(kopf::Ereignis::Werkzeug { name: "mcp__edgar__zeigen".into(), eingabe: json!({"art": "todos", "titel": "Heute"}) }, 0, &mut g);
+        e.ereignis(kopf::Ereignis::Werkzeug { name: "mcp__edgar__zeigen".into(), eingabe: json!({"art": "datei"}) }, 0, &mut g);
+        e.ereignis(kopf::Ereignis::Block("Erledigt.".into()), 0, &mut g);
         assert!(g);
         let n = e.neues(0, None, 0);
         let von: Vec<&str> = n["eintraege"].as_array().unwrap().iter().map(|x| x["von"].as_str().unwrap()).collect();
@@ -572,6 +595,14 @@ mod tests {
         assert!(aktion_body("freigabe", &json!({"id": "f1", "entscheidung": "vielleicht"})).is_err());
         assert_eq!(aktion_body("freigabe", &json!({"id": "f1", "entscheidung": "ja"})).unwrap().0, "api/geraet/freigaben/entscheiden");
         assert!(aktion_body("todo_loeschen", &json!({"id": "t"})).is_err());
+        // To-dos: Die Kennung ist der Pfad im Vault, so wie ihn das Dorf liefert (E302 – vorher „id ungültig“)
+        let (pfad, body) = aktion_body("todo_erledigt", &json!({"id": "Marktplatz/todos/2026-12-17_0810_tee kaufen.md", "erledigt": true})).unwrap();
+        assert_eq!(pfad, "api/geraet/todos/erledigt");
+        assert_eq!(body, json!({"id": "Marktplatz/todos/2026-12-17_0810_tee kaufen.md", "erledigt": true}));
+        assert!(aktion_body("todo_erledigt", &json!({"id": "Marktplatz/../x.md", "erledigt": true})).is_err());
+        assert!(aktion_body("todo_erledigt", &json!({"erledigt": true})).is_err());
+        // Uhren und Freigaben bleiben bei der strengen Kennung
+        assert!(aktion_body("uhr", &json!({"id": "a/b", "aktion": "stopp"})).is_err());
         assert!(karte_aus(&json!({"art": "tafel", "text": " "})).is_none());
         assert_eq!(karte_aus(&json!({"art": "tafel", "titel": "Plan", "text": "# A"})).unwrap()["text"], "# A");
     }
@@ -681,6 +712,70 @@ mod tests {
         assert!(!marke.exists(), "claude darf nach dem Stopp nicht mehr starten");
         assert_eq!(e.neues(0, None, 0)["eintraege"].as_array().unwrap().len(), vorher);
         assert!(!e.innen.lock().unwrap().gestoppt);
+        let _ = std::fs::remove_dir_all(&e.ordner.0);
+    }
+
+    /// E302: „Neu anfangen“ mitten in einem Zug. Was das alte Gespräch danach noch liefert (Sitzung, Antwort), darf
+    /// nicht ins neue geraten – sonst führte die nächste Nachricht das alte Gespräch fort.
+    #[cfg(unix)]
+    #[test]
+    fn neu_anfangen_im_zug_verwirft_das_alte_gespraech() {
+        use std::os::unix::fs::PermissionsExt;
+        let e = edgar();
+        std::fs::create_dir_all(&e.ordner.0).unwrap();
+        let skript = e.ordner.0.join("claude-traege");
+        // fängt das Abbrechen ab und schreibt trotzdem noch Sitzung und Antwort (wie ein claude, das gerade fertig wurde)
+        std::fs::write(
+            &skript,
+            "#!/bin/sh\ncat >/dev/null\nsleep 0.5\n\
+             echo '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"0b7e0a4e-1111-4222-8333-944455556666\"}'\n\
+             echo '{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Alte Antwort\"}]}}'\n\
+             echo '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Alte Antwort\",\"session_id\":\"0b7e0a4e-1111-4222-8333-944455556666\"}'\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&skript, std::fs::Permissions::from_mode(0o755)).unwrap();
+        e.innen.lock().unwrap().zustand = "denkt".into();
+        let e2 = e.clone();
+        let s2 = skript.clone();
+        let faden = std::thread::spawn(move || e2.zug(&s2, "Hi", "jetzt"));
+        let start = std::time::Instant::now();
+        while e.griff.lock().unwrap().is_none() && start.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // „Neu anfangen“ ohne den Prozess zu treffen (er läuft zu Ende, als wäre der Abbruch zu spät gekommen)
+        {
+            let mut i = e.innen.lock().unwrap();
+            i.gespraech += 1;
+            i.verlauf.clear();
+        }
+        let _ = konfig::schreiben(&e.ordner.sitzung(), &Sitzung::default());
+        faden.join().unwrap();
+        assert!(konfig::lesen::<Sitzung>(&e.ordner.sitzung()).id.is_none(), "die alte Sitzung darf nicht zurückkommen");
+        assert!(e.neues(0, None, 0)["eintraege"].as_array().unwrap().is_empty(), "nichts aus dem alten Gespräch im neuen");
+        // ohne „Neu anfangen“ kommt dieselbe Ausgabe ganz normal an
+        e.zug(&skript, "Hi", "jetzt");
+        assert_eq!(konfig::lesen::<Sitzung>(&e.ordner.sitzung()).id.as_deref(), Some("0b7e0a4e-1111-4222-8333-944455556666"));
+        let n = e.neues(0, None, 0);
+        assert_eq!(n["eintraege"].as_array().unwrap().last().unwrap()["text"], "Alte Antwort");
+        let _ = std::fs::remove_dir_all(&e.ordner.0);
+    }
+
+    /// E302: Im Leerlauf (kein Zug, kein Antrag, keine Erlaubnis) wartet `neues` allein auf den Wecker – und wacht
+    /// trotzdem sofort auf, wenn sich etwas tut.
+    #[test]
+    fn neues_wacht_im_leerlauf_sofort_auf() {
+        let e = edgar();
+        let k = e.neues(0, None, 0)["kennung"].as_str().unwrap().to_string();
+        let e2 = e.clone();
+        let faden = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(150));
+            e2.buehne(Some(json!({"art": "todos"})));
+        });
+        let start = std::time::Instant::now();
+        let n = e.neues(0, Some(&k), 2000);
+        faden.join().unwrap();
+        assert!(start.elapsed() < Duration::from_millis(1200), "{:?}", start.elapsed());
+        assert_eq!(n["buehne"]["art"], "todos");
         let _ = std::fs::remove_dir_all(&e.ordner.0);
     }
 }

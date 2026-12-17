@@ -20,6 +20,13 @@ fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(8)).timeout(Duration::from_secs(20)).build()
 }
 
+/// EIN Agent für alle Abrufe dieses Prozesses: Er hält die Verbindung zum Dorf offen. Vorher baute jeder Abruf
+/// (jede Karte im Takt) TCP und TLS neu auf.
+fn gemeinsamer_agent() -> ureq::Agent {
+    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+    AGENT.get_or_init(agent).clone()
+}
+
 /// Fehlertext des Dorfs ({ "fehler": "…" }) oder ein verständlicher Ersatz
 fn fehler(e: ureq::Error) -> String {
     match e {
@@ -35,7 +42,7 @@ fn fehler(e: ureq::Error) -> String {
 impl Dorf {
     pub fn neu(adresse: &str, token: &str) -> Result<Self, String> {
         let basis = Url::parse(adresse).map_err(|e| e.to_string())?;
-        Ok(Dorf { basis, token: token.to_string(), agent: agent() })
+        Ok(Dorf { basis, token: token.to_string(), agent: gemeinsamer_agent() })
     }
 
     fn url(&self, pfad: &str) -> Result<Url, String> {
@@ -85,14 +92,15 @@ impl Netz for Dorf {
 
     fn post(&self, pfad: &str, body: Value) -> Result<Value, String> {
         let u = self.url(pfad)?;
-        self.agent
-            .post(u.as_str())
-            .set("Authorization", &format!("Bearer {}", self.token))
-            .set("X-Vorgang", &vorgang())
-            .send_json(body)
-            .map_err(fehler)?
-            .into_json()
-            .map_err(|e| e.to_string())
+        let vorgang = vorgang();
+        let senden = |a: &ureq::Agent| a.post(u.as_str()).set("Authorization", &format!("Bearer {}", self.token)).set("X-Vorgang", &vorgang).send_json(body.clone()).map_err(Box::new);
+        // Eine offen gehaltene Verbindung kann das Dorf inzwischen geschlossen haben. GET wiederholt ureq dann selbst,
+        // POST nicht – also einmal mit frischer Verbindung und DERSELBEN Vorgangs-ID (das Dorf führt sie nie doppelt aus).
+        let antwort = match senden(&self.agent) {
+            Err(e) if matches!(*e, ureq::Error::Transport(_)) => senden(&agent()),
+            r => r,
+        };
+        antwort.map_err(|e| fehler(*e))?.into_json().map_err(|e| e.to_string())
     }
 }
 
@@ -105,6 +113,17 @@ fn vorgang() -> String {
 /// Kennung eines Chats/To-dos/einer Freigabe aus Eingaben: nur harmlose Zeichen (landet im Pfad)
 pub fn kennung_ok(s: &str) -> bool {
     !s.is_empty() && s.len() <= 120 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.') && !s.contains("..")
+}
+
+/// Kennung eines To-dos = sein Pfad im Vault („Marktplatz/todos/….md“; in Obsidian angelegt auch mit Leerzeichen
+/// und Umlauten). Sie geht nur in den JSON-Körper, nie in die Adresse – und das Dorf prüft den Pfad selbst.
+/// (Bis E302 galt hier `kennung_ok`: Jeder Haken scheiterte an „id ungültig“, weil ein Pfad „/“ enthält.)
+pub fn todo_kennung_ok(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 300
+        && !s.contains('\\')
+        && !s.chars().any(|c| c.is_control())
+        && s.split('/').all(|teil| !teil.is_empty() && teil != "." && teil != ".." && !teil.starts_with('.'))
 }
 
 #[cfg(test)]
@@ -127,6 +146,14 @@ mod tests {
         assert!(!kennung_ok("a/b"));
         assert!(!kennung_ok("a?b=1"));
         assert!(!kennung_ok(""));
+        // To-dos: der Pfad im Vault, wie ihn die Geräte-API liefert
+        assert!(todo_kennung_ok("Marktplatz/todos/2026-12-17_0810_tee-kaufen.md"));
+        assert!(todo_kennung_ok("Marktplatz/todos/Müll rausbringen.md"));
+        assert!(todo_kennung_ok("t1"));
+        for boese in ["", "/etc/passwd", "Marktplatz/../00_Stadtordnung/x.md", "Marktplatz//x.md", "Marktplatz/todos/", "a\\b", "a/.versteckt/b.md", "a\nb", "./x.md"] {
+            assert!(!todo_kennung_ok(boese), "{boese:?}");
+        }
+        assert!(!todo_kennung_ok(&"a".repeat(301)));
     }
 
     #[test]

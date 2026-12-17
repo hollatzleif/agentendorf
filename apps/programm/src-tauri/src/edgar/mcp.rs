@@ -7,7 +7,7 @@
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 
-use super::dorf::{kennung_ok, Dorf, Netz};
+use super::dorf::{kennung_ok, todo_kennung_ok, Dorf, Netz};
 use super::haende::{self, Haende, Pc};
 use super::konfig::{self, Konto, Ordner};
 
@@ -143,7 +143,7 @@ pub fn aufrufen(netz: Option<&dyn Netz>, ordner: &Ordner, name: &str, a: &Value)
             roh(n.post("api/geraet/todos", json!({ "text": t }))?)
         }
         "todo_erledigt" => {
-            let id = kennung(a, "id")?;
+            let id = text(a, "id").filter(|i| todo_kennung_ok(i)).ok_or("id ist ungültig")?;
             let e = a.get("erledigt").and_then(|v| v.as_bool()).ok_or("erledigt fehlt")?;
             n.post("api/geraet/todos/erledigt", json!({ "id": id, "erledigt": e }))?;
             Ok(if e { "Abgehakt." } else { "Wieder offen." }.into())
@@ -346,6 +346,9 @@ mod tests {
         assert!(aufrufen(n, &o, "zeigen", &json!({"art": "tafel"})).is_err());
         assert!(aufrufen(n, &o, "zeigen", &json!({"art": "datei"})).is_err());
         assert!(d.0.borrow().is_empty(), "nichts erreicht das Dorf");
+        // die echte Kennung eines To-dos ist sein Pfad im Vault (E302)
+        assert!(aufrufen(n, &o, "todo_erledigt", &json!({"id": "Marktplatz/todos/2026-12-17_0810_tee.md", "erledigt": true})).is_ok());
+        assert_eq!(d.0.borrow().last().unwrap().2["id"], "Marktplatz/todos/2026-12-17_0810_tee.md");
         // ohne Kopplung: verständliche Meldung, Lokales geht trotzdem
         assert!(aufrufen(None, &o, "dorf_heute", &json!({})).unwrap_err().contains("gekoppelt"));
         assert!(aufrufen(None, &o, "zeigen", &json!({"art": "todos"})).is_ok());

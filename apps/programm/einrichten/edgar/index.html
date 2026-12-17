@@ -104,7 +104,7 @@
         </div>
         <!-- E298: Edgars Vorhaben am PC (Erlauben/Nein) bzw. „Hände am PC“ mit Not-Aus -->
         <div id="hand" class="hand" hidden></div>
-        <div id="verlauf" class="verlauf" role="log" aria-live="polite"></div>
+        <div id="verlauf" class="verlauf" role="log" aria-live="polite" aria-busy="true"></div>
         <div class="unten" id="unten">
           <button id="runter" class="rund runter" type="button" title="Zum Ende" aria-label="Zum Ende des Gesprächs" tabindex="-1"><svg class="ikon"><use href="#i-pfeil-runter" /></svg></button>
           <div id="wartet" class="wartet" hidden></div>
@@ -228,7 +228,7 @@
 
     <!-- eigene Rückfrage statt Browser-Dialog -->
     <div id="dialog" class="decke oben" hidden>
-      <div class="frage" role="alertdialog" aria-modal="true" aria-labelledby="d-titel">
+      <div class="frage" role="alertdialog" aria-modal="true" aria-labelledby="d-titel" aria-describedby="d-text">
         <h3 id="d-titel"></h3>
         <p id="d-text"></p>
         <div class="frage-knoepfe">

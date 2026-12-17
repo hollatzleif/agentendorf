@@ -46,8 +46,8 @@ async function oeffnen(page: Page, stand: Stand) {
     const eintraege: Record<string, unknown>[] = [];
     const neu = (von: string, text: string, karte?: unknown) => eintraege.push({ nr: ++nr, von, text, zeit: Date.now(), karte });
     const todos = [
-      { id: 't1', titel: 'Mathe Übung 3', faellig: '2026-12-17', wichtig: true, erledigt: false, schritte: [] },
-      { id: 't2', titel: 'Tee kaufen', faellig: null, wichtig: false, erledigt: false, schritte: [] },
+      { id: 'Marktplatz/todos/2026-12-17_0810_mathe-uebung-3.md', titel: 'Mathe Übung 3', faellig: '2026-12-17', wichtig: true, erledigt: false, schritte: [] },
+      { id: 'Marktplatz/todos/Tee kaufen.md', titel: 'Tee kaufen', faellig: null, wichtig: false, erledigt: false, schritte: [] },
     ];
     const haende: Record<string, unknown> = { antrag: null, erlaubnis: null, letztes: null };
     w.__haende = haende;
@@ -117,20 +117,41 @@ async function oeffnen(page: Page, stand: Stand) {
             return null;
           }
           case 'edgar_dorf':
-            if (args.art !== 'start') await pause((w.__dorfPause as number | undefined) ?? st.langsamDorf ?? 0);
+            if (args.art !== 'start') {
+              // wie viele Abrufe derselben Karte gleichzeitig unterwegs sind (ein langsames Dorf darf sie nicht stapeln)
+              const offen = (w.__dorfOffen ??= {}) as Record<string, number>;
+              const art = String(args.art);
+              offen[art] = (offen[art] ?? 0) + 1;
+              const hoechst = (w.__dorfOffenMax ??= {}) as Record<string, number>;
+              hoechst[art] = Math.max(hoechst[art] ?? 0, offen[art]!);
+              try {
+                await pause((w.__dorfPause as number | undefined) ?? st.langsamDorf ?? 0);
+              } finally {
+                offen[art] = offen[art]! - 1;
+              }
+            }
             if (args.art !== 'start' && w.__dorfKaputt) throw 'Das Dorf antwortet nicht.';
             if (args.art === 'uhren') {
               // die Uhr des Dorfs geht eine Stunde vor – die Restzeit muss trotzdem stimmen
               const dorfJetzt = Date.now() + 3_600_000;
               w.__uhrEnde = (w.__uhrEnde as number | undefined) ?? dorfJetzt + 600_000;
-              return { jetztMs: dorfJetzt, klingelt: [], laufend: [{ id: 'u1', art: 'timer', titel: 'Tee', endeMs: w.__uhrEnde, pausiert: false }] };
+              // wie die echte Geräte-API: restMs ändert sich mit jeder Antwort; die Stoppuhr hat kein Ende, nur die gemessene Zeit
+              w.__stoppStart = (w.__stoppStart as number | undefined) ?? dorfJetzt - 125_000;
+              return {
+                jetztMs: dorfJetzt,
+                klingelt: [],
+                laufend: [
+                  { id: 'u1', art: 'timer', titel: 'Tee', endeMs: w.__uhrEnde, pausiert: false, restMs: Math.max(0, (w.__uhrEnde as number) - dorfJetzt) },
+                  { id: 'stoppuhr', art: 'stoppuhr', titel: 'Stoppuhr', endeMs: null, pausiert: false, restMs: dorfJetzt - (w.__stoppStart as number) },
+                ],
+              };
             }
             if (args.art === 'post') return { mails: [{ betreff: 'Rückfrage <i>Abgabe</i>', von: 'Tutorin Anna', antwortNoetig: true, zusammenfassung: 'Fehlt 3b absichtlich?' }, { betreff: 'Rechnung', von: 'Stadtwerke', antwortNoetig: false, zusammenfassung: '' }] };
             if (args.art === 'fristen') return { fristen: [{ titel: 'Übungsblatt 7', fach: 'Analysis', faellig: new Date(Date.now() + 86_400_000).toISOString(), erledigt: false }, { titel: 'Quiz', fach: 'LinAlg', faellig: new Date(Date.now() - 3 * 86_400_000).toISOString(), erledigt: false }, { titel: 'Bericht', fach: 'Statistik', faellig: new Date(Date.now() + 9 * 86_400_000).toISOString(), erledigt: false }, { titel: 'Alt', fach: 'X', faellig: new Date(Date.now() - 86_400_000).toISOString(), erledigt: true }] };
             if (args.art === 'gewohnheiten') return { gewohnheiten: [] };
             if (args.art === 'start') return { todosHeute: 2, freigaben: 1, termin: { zeit: '14:00', titel: 'Mathe VO' }, fokus: null, buergermeister: { laeuft: false } };
             if (args.art === 'todos') return { todos };
-            if (args.art === 'heute') return { zeilen: [{ art: 'termin', zeit: '14:00', text: 'Mathe VO' }, { art: 'todo', id: 't1', text: 'Mathe Übung 3', erledigt: todos[0]!.erledigt }, { art: 'frist', text: 'Abgabe Statistik' }] };
+            if (args.art === 'heute') return { zeilen: [{ art: 'termin', zeit: '14:00', text: 'Mathe VO' }, { art: 'todo', id: 'Marktplatz/todos/2026-12-17_0810_mathe-uebung-3.md', text: 'Mathe Übung 3', erledigt: todos[0]!.erledigt }, { art: 'frist', text: 'Abgabe Statistik' }] };
             if (args.art === 'freigaben') return { freigaben: [{ id: 'f1', titel: 'Datei in Uni schreiben', gebaeude: 'Uni', text: 'Notizen ablegen' }] };
             return {};
           case 'edgar_aktion':
@@ -233,7 +254,7 @@ for (const lage of ['quer', 'hochkant'] as const) {
     }
     await page.locator('#buehne-inhalt li').first().locator('button.haken').click();
     await expect(page.locator('#buehne-inhalt li').first()).toHaveClass(/erledigt/);
-    expect((await aufrufe(page)).find((a) => a.befehl === 'edgar_aktion')?.args).toEqual({ art: 'todo_erledigt', daten: { id: 't1', erledigt: true } });
+    expect((await aufrufe(page)).find((a) => a.befehl === 'edgar_aktion')?.args).toEqual({ art: 'todo_erledigt', daten: { id: 'Marktplatz/todos/2026-12-17_0810_mathe-uebung-3.md', erledigt: true } });
     if (process.env.E2E_BILDER) await page.screenshot({ path: `${process.env.E2E_BILDER}/edgar-programm-${lage}.png` });
     // Bühne leeren → Uhr
     await page.locator('#buehne-leeren').click();
@@ -478,7 +499,7 @@ test('E299: Ruhe-Bühne zeigt den Tag; ein Haken springt sofort um und zurück, 
   await expect(zeile).toHaveClass(/erledigt/);
   await expect(zeile.locator('button.haken')).toHaveAttribute('aria-pressed', 'true');
   expect(await page.evaluate(() => (window as unknown as { __aktionFertig?: number }).__aktionFertig ?? 0), 'der Haken wartet nicht aufs Dorf').toBe(0);
-  await expect.poll(async () => (await aufrufe(page)).find((a) => a.befehl === 'edgar_aktion')?.args).toEqual({ art: 'todo_erledigt', daten: { id: 't1', erledigt: true } });
+  await expect.poll(async () => (await aufrufe(page)).find((a) => a.befehl === 'edgar_aktion')?.args).toEqual({ art: 'todo_erledigt', daten: { id: 'Marktplatz/todos/2026-12-17_0810_mathe-uebung-3.md', erledigt: true } });
   // nach dem Neuladen bleibt er erledigt (kommt jetzt aus dem Dorf): erst die Aktion, dann ein neuer Abruf von „Heute“
   const heuteAbrufe = async () => (await aufrufe(page)).filter((a) => a.befehl === 'edgar_dorf' && (a.args as { art?: string }).art === 'heute').length;
   await expect.poll(() => page.evaluate(() => (window as unknown as { __aktionFertig?: number }).__aktionFertig ?? 0)).toBe(1);
@@ -547,7 +568,8 @@ test('E299: Zeitmarke, Adressen als Links, Knopf „Zum Ende“, Pfeil hoch, Nic
   // Zeitmarke nur einmal (die bestätigte Nachricht bringt keine zweite)
   await expect(page.locator('.zeitmarke')).toHaveCount(1);
   await expect(page.locator('.zeitmarke')).toHaveText(/^Heute \d\d:\d\d$/);
-  await expect(page.locator('.nachricht.edgar')).toHaveCount(1);
+  // die Antwort selbst abwarten – die Tipp-Punkte sind auch eine „nachricht edgar“ (unter Last kam sie sonst erst nach den nächsten)
+  await expect(page.locator('.nachricht.edgar:not(.tippt)')).toHaveCount(1);
   await expect(page.locator('.zeitmarke')).toHaveCount(1);
   // Pfeil hoch holt die letzte Nachricht zurück
   await page.locator('#text').press('ArrowUp');
@@ -629,13 +651,20 @@ test('E301: Leifs Hand geht vor – während eine Antwort fließt, lässt sich h
 
 test('E301: langsames Dorf – die Uhren-Karte kommt trotzdem an, wird nicht im Takt neu gebaut, rechnet mit der Uhr des Dorfs; ein Aussetzer steht im Kopf', async ({ page }) => {
   await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
-  type W = { __dorfPause: number; __dorfKaputt: boolean; __TAURI_INTERNALS__: { invoke(b: string, a: unknown): Promise<unknown> } };
+  type W = { __dorfPause: number; __dorfKaputt: boolean; __dorfOffenMax: Record<string, number>; __TAURI_INTERNALS__: { invoke(b: string, a: unknown): Promise<unknown> } };
   const zeigen = (art: string) => page.evaluate((a) => (window as unknown as W).__TAURI_INTERNALS__.invoke('edgar_buehne', { karte: { art: a, titel: null, text: null, chatId: null } }), art);
   // das Dorf braucht länger als der Takt der Karte (3 s): früher wurde dann jede Antwort als überholt verworfen
-  await page.evaluate(() => ((window as unknown as W).__dorfPause = 4000));
+  // beim Start hat die Ruhe-Bühne „Heute“ genau einmal geholt (der Status-Abruf stößt keinen zweiten an)
+  expect(await page.evaluate(() => (window as unknown as W).__dorfOffenMax)).toEqual({ heute: 1 });
+  await page.evaluate(() => { const w = window as unknown as W; w.__dorfPause = 4000; w.__dorfOffenMax = {}; });
   await zeigen('uhren');
-  const rest = page.locator('#buehne-inhalt .uhr-karte .rest');
+  const rest = page.locator('#buehne-inhalt .uhr-karte .rest').first();
+  // die Stoppuhr zählt von der gemessenen Zeit weiter (E302: stand vorher dauerhaft auf 00:00)
+  const stopp = page.locator('#buehne-inhalt .uhr-karte .rest').nth(1);
   await expect(rest).toHaveText(/^(10:00|09:\d\d)$/, { timeout: 12_000 }); // 10 Minuten – nicht 70 (die Uhr des Dorfs geht vor)
+  // der Takt (3 s) stapelt keine Abrufe auf ein Dorf, das 4 s braucht: es ist immer nur einer unterwegs
+  await page.waitForTimeout(7000);
+  expect(await page.evaluate(() => (window as unknown as W).__dorfOffenMax)).toEqual({ uhren: 1 });
   await page.evaluate(() => ((window as unknown as W).__dorfPause = 0));
   // gleiche Daten → derselbe Knoten bleibt stehen (ein Klick träfe sonst ins Leere), die Zeit läuft weiter
   await rest.evaluate((e) => { (e as HTMLElement).dataset.marke = 'x'; });
@@ -645,6 +674,7 @@ test('E301: langsames Dorf – die Uhren-Karte kommt trotzdem an, wird nicht im 
   await expect.poll(rufe, { timeout: 12_000 }).toBeGreaterThan(n + 1); // zweimal neu geholt
   await expect(rest).toHaveAttribute('data-marke', 'x');
   expect(await rest.textContent()).not.toBe(vorher);
+  await expect(stopp).toHaveText(/^02:[0-5]\d$/);
   // das Dorf fällt aus: die Karte bleibt – und im Kopf steht, von wann der Stand ist
   await page.evaluate(() => ((window as unknown as W).__dorfKaputt = true));
   await expect(page.locator('#buehne-alt')).toHaveText(/^Stand von \d\d:\d\d · Dorf nicht erreichbar$/, { timeout: 12_000 });
@@ -808,6 +838,48 @@ test('E299: nimmt die Grafik den Zeichner weg, kommt die Figur zurück – bleib
   await expect(page.locator('#figur')).toBeHidden();
   await expect(page.locator('#figur3d')).toBeVisible();
   await expect.poll(async () => (await stand())?.bilder ?? 0).toBeGreaterThan(0);
+});
+
+test('E302: am Steuer gewinnt das Neuere – Karte über dem Live-Bild, das nächste Bild holt es zurück; ein altes Bild gilt nicht; der Fokus bleibt nach dem Abhaken', async ({ page }) => {
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
+  type W = { __haende: Record<string, unknown>; __eintrag: (von: string, text: string, karte?: unknown) => void; __TAURI_INTERNALS__: { invoke(b: string, a: unknown): Promise<unknown> } };
+  const haende = (fn: string) => page.evaluate((code) => new Function('h', code)((window as unknown as W).__haende), fn);
+  const zeigen = (art: string | null) => page.evaluate((a) => (window as unknown as W).__TAURI_INTERNALS__.invoke('edgar_buehne', { karte: a ? { art: a, titel: null, text: null, chatId: null } : null }), art);
+  const titel = page.locator('#buehne-titel');
+  // ein Foto von gestern liegt noch da: Mit der neuen Erlaubnis ist es NICHT „am Steuer“
+  await haende(`h.letztes = { zeit: Date.now() - 3600000, tat: 'ansehen', text: '', bild: 'alt.jpg' };`);
+  await page.waitForTimeout(300);
+  await haende(`h.erlaubnis = { was: 'Steam öffnen', bis: Date.now() + 30 * 60000, frei: false };`);
+  await expect(titel).toHaveText('Am Steuer');
+  await expect(page.locator('#buehne-inhalt')).toContainText('das erste Bild kommt gleich');
+  await expect(page.locator('#buehne-inhalt .pc-bild')).toHaveCount(0);
+  await haende(`h.letztes = { zeit: Date.now(), tat: 'ansehen', text: '', bild: '1.jpg' };`);
+  await expect(page.locator('#buehne-inhalt .pc-bild img')).toBeVisible();
+  // Edgar zeigt die To-dos: Die Karte kommt, obwohl die Erlaubnis noch läuft
+  await zeigen('todos');
+  await expect(titel).not.toHaveText('Am Steuer');
+  await expect(page.locator('#buehne-inhalt li')).toHaveCount(2);
+  // Tastatur: Haken setzen → die Karte wird neu gebaut, der Fokus bleibt in der Liste
+  const haken = page.locator('#buehne-inhalt li button').first();
+  await haken.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#buehne-inhalt li.erledigt')).toHaveCount(1);
+  await page.waitForTimeout(900);
+  expect(await page.evaluate(() => document.getElementById('buehne-inhalt')!.contains(document.activeElement))).toBe(true);
+  // das nächste Bild holt das Live-Bild zurück
+  await haende(`h.letztes = { zeit: Date.now(), tat: 'klicken', text: 'Klick', bild: '2.jpg' };`);
+  await expect(titel).toHaveText('Am Steuer');
+  // „nochmal“ im Verlauf gilt auch über dem Live-Bild; die Karte wegräumen → wieder zusehen
+  await page.evaluate(() => (window as unknown as W).__eintrag('karte', 'Post', { art: 'post', titel: 'Post', text: null, chatId: null }));
+  await page.locator('.tat button', { hasText: 'nochmal' }).last().click();
+  await expect(titel).toHaveText('Post');
+  await page.locator('#buehne-leeren').click();
+  await expect(titel).toHaveText('Am Steuer');
+  await expect(page.locator('#buehne-inhalt .pc-bild img')).toBeVisible();
+  // der Antrag wird angesagt (role=alert), die laufende Erlaubnis nicht jede Minute
+  await expect(page.locator('#hand')).not.toHaveAttribute('role', 'alert');
+  await haende(`h.erlaubnis = null; h.antrag = { nonce: 'n1', was: 'Rechner öffnen', minuten: 5, zeit: Date.now() };`);
+  await expect(page.locator('#hand')).toHaveAttribute('role', 'alert');
 });
 
 test('E300: Karten – Platzhalter beim ersten Laden, beim zweiten Mal sofort da; Schilder, leere Karte, Code kopieren', async ({ page }) => {

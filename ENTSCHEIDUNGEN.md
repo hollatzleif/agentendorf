@@ -3673,3 +3673,38 @@ Dritte Runde derselben Nacht (Leifs Auftrag: bis zum Morgen weiter verbessern, o
 - **Tests**
   - cargo: `stopp_gilt_auch_mit_endecode_und_vor_dem_start` (nachgebautes claude endet mit Code 1; Stopp vor dem Start lässt claude nicht anlaufen), `kuerzen_schneidet_nie_im_zeichen`.
   - e2e (jetzt 23 Edgar-Tests): Platzhalter/Gedächtnis/Schilder/leere Karte, überholte Antwort, Hochrollen während der Antwort, langsames Dorf mit Uhren-Karte und Aussetzer, Programm antwortet nicht, 3D-Figur kommt nach dem Rückfall wieder, Klammer-Adressen und Kästchen, Fokus nach „Zum Ende“.
+
+## E302 (17.12.): Edgars Fenster – vierte Runde (To-dos abhaken, Uhren, Bühne am Steuer, Stopp ohne Hänger)
+
+Vierte Runde derselben Nacht. Ein drittes unabhängiges Review (nur lesen, 15 Funde) hat die Runde 3 und – neu – die Karten gegen die **echten Antworten der Geräte-API** gelesen. Dabei kamen Fehler heraus, die seit E297 da waren und die kein Test sah, weil der Nachbau im Test andere Daten schickte als das Dorf.
+
+- **To-dos ließen sich aus Edgars Fenster nie abhaken** (seit E297). Die Kennung eines To-dos ist sein Pfad im Vault (`Marktplatz/todos/….md`); das Programm ließ als Kennung aber kein „/“ zu → „id ungültig“, bei jedem Haken (To-do-Karte, Heute, Ruhe-Bühne) und bei Edgars Werkzeug `todo_erledigt`. Die Tests nahmen `t1`.
+  - Neu: `todo_kennung_ok` (≤ 300 Zeichen, kein `..`, kein leeres oder verstecktes Segment, kein Rückstrich, keine Steuerzeichen; Leerzeichen und Umlaute erlaubt – in Obsidian angelegte To-dos heißen so). Die Kennung geht nur in den JSON-Körper, nie in die Adresse; den Pfad prüft das Dorf selbst (`pfadPruefen`). Uhren, Freigaben und Chats bleiben bei der strengen `kennung_ok`.
+  - Der Nachbau im e2e-Test nimmt jetzt echte Pfade als Kennung.
+- **Uhren-Karte:** Das Dorf schickt je laufender Uhr ein `restMs`, das sich mit jeder Antwort ändert. Der Vergleich „hat sich etwas geändert?“ (E301) traf deshalb nie zu – die Karte wurde doch alle 3 s neu gebaut (ein Klick dazwischen ging verloren, der Fokus fiel weg). Jetzt fällt `restMs` laufender Uhren vor dem Vergleich weg (`uhrenNormal`), der Nachbau im Test schickt es mit.
+  - **Stoppuhr** stand dauerhaft auf 00:00 (gerechnet wurde mit einem Feld, das es nicht gibt). Sie bekommt beim Empfang ihren Start in der Uhr des Dorfs und zählt selbst weiter.
+  - Läuft eine Uhr ab, sieht die Karte sofort nach (nicht erst mit dem nächsten Takt).
+  - Vier Uhren nebeneinander stießen mit den Ziffern an den Kartenrand – die Ziffern richten sich jetzt nach der Breite ihrer Karte.
+  - **Bewusst gelassen:** Der Takt der Uhren-Karte bleibt bei 3 s. Uhren lassen sich auch vom Handy, vom Cardputer und über Telegram ändern, und die Geräte-API kann nicht auf Änderungen warten. Mit offener Verbindung (unten) ist der Abruf billig.
+- **Bühne, während Edgar am Steuer ist:** Solange eine Erlaubnis lief (bis 60 min), zeigte die Bühne nur das letzte Bildschirmfoto – „zeig meine To-dos“ stand im Chat, aber nicht auf der Bühne. Jetzt gewinnt das Neuere: die Karte, bis das nächste Bild kommt; Karte wegräumen → wieder zusehen. „nochmal“ im Verlauf gilt auch über Live-Bild und Protokoll. Ein Foto aus einer früheren Erlaubnis gilt nicht als „am Steuer“ (bis zum ersten neuen steht „das erste Bild kommt gleich“).
+- **Stopp und Not-Aus ohne Hänger (Windows):** `taskkill /T` braucht einen Moment, unter Last Sekunden – und lief auf dem Hauptfaden unter der Sperre: So lange standen alle Fenster. Jetzt läuft es auf einem eigenen Faden ohne Sperre; „Gestoppt.“ steht sofort da. **Weiter ungeprüft am echten Windows-PC** (hier lässt sich der Windows-Zweig nicht einmal übersetzen – das prüft die CI).
+  - `claude.cmd` wird nicht mehr über ein eigenes `cmd /C <pfad> …` gestartet, sondern direkt: Die Standardbibliothek startet `.cmd`-Dateien selbst über `cmd.exe` und schreibt Pfade mit Leerzeichen richtig (Benutzername „Max Muster“ brach vorher, sobald zwei Argumente Anführungszeichen brauchten). Vermutung des Reviews, hier nicht nachstellbar.
+- **„Neu anfangen“ mitten in einem Zug:** Was das alte Gespräch danach noch lieferte (Sitzung, Antwort), konnte ins neue geraten – die nächste Nachricht hätte das alte Gespräch fortgeführt. Jetzt zählt `Innen.gespraech`; ein Zug des alten Gesprächs schreibt nichts mehr.
+- **Weniger Arbeit im Leerlauf:**
+  - Ein Agent für alle Abrufe ans Dorf (hält die Verbindung offen). Vorher baute jeder Abruf TCP und TLS neu auf. POST wird bei einem Verbindungsfehler einmal mit frischer Verbindung und derselben Vorgangs-ID wiederholt (GET wiederholt ureq selbst) – das Dorf führt nichts doppelt aus (E124).
+  - Die Hände-Dateien werden nur noch nachgesehen, während Edgar arbeitet oder ein Antrag/eine Erlaubnis offen ist. Im Leerlauf wartet `neues` allein auf den Wecker (vorher: fünfmal je Sekunde von der Platte lesen, rund um die Uhr).
+  - Die fließende Antwort wird höchstens 30-mal je Sekunde neu gesetzt (lange Antworten 15-mal), die Abfrage läuft währenddessen 20-mal je Sekunde statt 50-mal.
+  - Karten ruhen, wenn das Fenster verborgen ist; beim Wiederkommen sind sie sofort frisch.
+  - Nach jeder Tat von Edgar (To-do angelegt, Timer gestellt) frischen Karte, „Heute“ und Marken gleich auf – nicht erst mit dem Takt (To-dos: bis zu 20 s).
+  - Die Ruhe-Bühne holte „Heute“ beim Start zweimal und baute sich neu, sobald der nächste Termin bekannt war. Jetzt ein Abruf, und nur die Termin-Zeile wird geschrieben.
+- **Kleineres:**
+  - Fristen/Termine: Die Wörter („morgen“, „heute abgelaufen“) werden alle 5 min neu gesetzt, auch wenn das Dorf dasselbe schickt – über Nacht stand sonst „morgen“ an einer Abgabe von heute.
+  - Tastatur: Nach dem Abhaken bleibt der Fokus in der Liste (die Karte wird neu gebaut); verschwindet der Stopp-Knopf, geht der Fokus ins Textfeld.
+  - Der Antrag „Edgar möchte an deinen PC“ wird angesagt (`role=alert`), die Rückfrage liest ihren Text vor (`aria-describedby`), der erste Schwung des Verlaufs nicht (`aria-busy`).
+  - „Kontrast erhöhen“ des Systems wird beachtet (Nebentext und Linien kräftiger, Glas deckend).
+  - Ein Aussetzer des Dorfs blendet „Heute“ auf der Ruhe-Bühne nicht mehr aus; Fehler von „Dorf öffnen“/„claude prüfen“ werden gemeldet; ein Neuversuch der 3D-Figur, der nie ein Bild zeichnet, fällt nach 30 s sauber auf die flache zurück.
+- **Tests**
+  - Gegenproben: Für die neuen Tests aus E301 und E302 wurde je die Korrektur herausgenommen und geprüft, dass der Test dann scheitert. Dabei fiel auf, dass „langsames Dorf“ die Sperre gegen gestapelte Abrufe nicht prüfte – nachgezogen (der Nachbau zählt gleichzeitige Abrufe je Karte).
+  - cargo (44): echte To-do-Pfade in `aktion_body` und im Werkzeug, `todo_kennung_ok`, `neu_anfangen_im_zug_verwirft_das_alte_gespraech`, `neues_wacht_im_leerlauf_sofort_auf`.
+  - e2e (24 Edgar-Tests): Uhren mit `restMs` und Stoppuhr wie vom Dorf, „am Steuer gewinnt das Neuere“ mit Fokus nach dem Abhaken und angesagtem Antrag.
+- **Lehre:** Der Nachbau im Test muss die Antworten des Dorfs wörtlich nachbilden (Felder, Kennungen). Beim nächsten Ausbau der Karten zuerst `apps/server/src/geraete.ts` lesen.

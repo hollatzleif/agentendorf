@@ -351,8 +351,9 @@ function figurZeigen(kopf) {
     if (!figur.d3 && z === 'arbeitet') flachGehen(62);
     $('zz').hidden = z !== 'schlaeft';
   }
-  app.dataset.kopf = kopf;
-  $('zustand-text').textContent = steuer ? 'hat die Hände am PC' : z === 'schlaeft' ? 'schläft' : kopf === 'arbeitet' && figurStand.blasenText ? figurStand.blasenText : KOPF_TEXT[kopf] || kopf;
+  if (app.dataset.kopf !== kopf) app.dataset.kopf = kopf;
+  const zt = steuer ? 'hat die Hände am PC' : z === 'schlaeft' ? 'schläft' : kopf === 'arbeitet' && figurStand.blasenText ? figurStand.blasenText : KOPF_TEXT[kopf] || kopf;
+  if ($('zustand-text').textContent !== zt) $('zustand-text').textContent = zt;
   if (z === 'denkt') blase('…', 'denken');
   else if (z === 'arbeitet') blase(steuer ? 'Hände am PC' : figurStand.blasenText || 'Moment …');
   else if (z === 'fehler') blase('Hm?');
@@ -434,6 +435,8 @@ async function figurLaden(nochmal) {
       verloren: () => { figur.d3?.stopp(); flachZeigen(); figurSpaeter(); },
     });
     figur.d3 = d3;
+    // ein Neuversuch, der nie ein erstes Bild zeichnet, bliebe sonst halb hängen (flache Figur sichtbar, aber starr)
+    if (nochmal) setTimeout(() => { if (figur.d3 === d3 && !app.classList.contains('mit3d')) { d3.stopp(); flachZeigen(); figurSpaeter(); } }, 30_000);
     figur.d3.hell(document.documentElement.dataset.farbe === 'hell');
     figur.d3.lage(app.classList.contains('lage-quer') ? 'quer' : 'hoch');
     figur.d3.steuer(app.dataset.steuer === 'an');
@@ -658,7 +661,11 @@ function eintragBauen(e) {
     k = tatZeile('bild', `zeigt: ${e.text || KARTEN_TITEL[e.karte?.art] || 'etwas'}`);
     const b = el('button', '', 'nochmal');
     b.type = 'button';
-    b.addEventListener('click', () => versuche(() => aufruf('edgar_buehne', { karte: e.karte }).then(() => abfragen())));
+    b.addEventListener('click', () => versuche(() => {
+      // Leifs Klick gilt auch, wenn gerade das Live-Bild oder das Protokoll auf der Bühne steht
+      if (buehnenModus !== 'karte') { buehnenModus = 'karte'; pcBildName = ''; karteVorBild = letzterStand.haende?.letztes?.bild || ''; }
+      return aufruf('edgar_buehne', { karte: e.karte }).then(() => abfragen());
+    }));
     k.append(b);
   } else if (e.von === 'fehler') k = el('div', 'nachricht fehler', e.text);
   else k = el('div', 'nachricht hinweis', e.text);
@@ -709,8 +716,12 @@ function liveSchritt() {
   if (!live.knoten) return;
   const offenZeichen = live.ziel.length - live.gezeigt;
   if (offenZeichen <= 0) return;
+  // Jedes Mal wird die ganze entstehende Antwort neu gesetzt – das reicht 30-mal je Sekunde (lange Antworten: 15-mal)
+  const jetzt = performance.now();
+  if (jetzt - (live.zuletzt || 0) < (live.ziel.length > 4000 ? 62 : 30)) { live.rad = requestAnimationFrame(liveSchritt); return; }
+  live.zuletzt = jetzt;
   const warUnten = folgt();
-  live.gezeigt += ruhig.matches ? offenZeichen : Math.max(1, Math.ceil(offenZeichen / 7));
+  live.gezeigt += ruhig.matches ? offenZeichen : Math.max(1, Math.ceil(offenZeichen / 4));
   const inhalt = markdown(live.ziel.slice(0, live.gezeigt));
   (inhalt.lastElementChild || inhalt).append(el('span', 'cursor'));
   live.knoten.replaceChildren(inhalt);
@@ -784,7 +795,7 @@ async function abfragen(warten = 0) {
       }
       if (e.von === 'karte') kurzerZustand('zeigt', 3500);
       if (e.von === 'fehler') kurzerZustand('fehler', 6000);
-      if (e.von === 'werkzeug') figurStand.blasenText = werkzeugText(e.text, e.karte)[1];
+      if (e.von === 'werkzeug') { figurStand.blasenText = werkzeugText(e.text, e.karte)[1]; karteBald(); }
     }
   }
   if (n.nr >= seit || n.neuBegonnen) seit = n.nr;
@@ -797,6 +808,7 @@ async function abfragen(warten = 0) {
   else if (warUnten && tippt) nachUnten(false);
   else if (neues && !warUnten) runterZeigen(true, true);
   leerZeigen();
+  if (!arbeitet && document.activeElement === $('stopp')) textfeld.focus({ preventScroll: true });
   $('stopp').hidden = !arbeitet;
   $('wartet').hidden = !n.wartend;
   $('wartet').textContent = n.wartend ? `Noch ${n.wartend} Nachricht${n.wartend > 1 ? 'en' : ''} in der Schlange` : '';
@@ -805,15 +817,27 @@ async function abfragen(warten = 0) {
   if ((app.dataset.steuer === 'an') !== steuer) {
     app.dataset.steuer = steuer ? 'an' : 'aus';
     figur.d3?.steuer(steuer);
+    steuerSeit = steuer && !erstesMal ? Date.now() : 0;
   }
   // Bühne: Karte · Live-Bild, solange Edgar am Steuer ist · Protokoll (bleibt, bis Leif ✕ tippt)
-  const bildNeu = n.haende?.letztes?.bild && n.haende.letztes.bild !== pcBildName;
-  if (!steuer) pcWegBis = 0;
-  const zusehen = steuer && n.haende.erlaubnis.bis !== pcWegBis;
-  if (zusehen && buehnenModus !== 'protokoll' && (buehnenModus !== 'pc' || bildNeu)) pcBildZeigen(n.haende.letztes, 'pc');
+  const bildName = n.haende?.letztes?.bild || '';
+  if (!steuer) { pcWegBis = 0; karteVorBild = null; }
+  // Zeigt Edgar etwas, während er am Steuer ist, gewinnt das Neuere: die Karte – bis das nächste Bild kommt.
+  // (Vorher blieb das letzte Bildschirmfoto stehen, solange die Erlaubnis lief – bis zu einer Stunde.)
+  const karteNeu = !erstesMal && n.buehneNr !== letzterStand.buehneNr;
+  if (steuer && karteNeu && buehnenModus === 'pc') {
+    if (n.buehne) { karteVorBild = bildName; buehnenModus = 'karte'; pcBildName = ''; }
+  } else if (steuer && karteNeu && !n.buehne) karteVorBild = null; // Karte weggeräumt → wieder zusehen
+  if (karteVorBild !== null && karteVorBild !== bildName) karteVorBild = null;
+  const zusehen = steuer && n.haende.erlaubnis.bis !== pcWegBis && karteVorBild === null;
+  // ein Bild aus einer früheren Erlaubnis ist nicht „am Steuer“: Bis zum ersten neuen steht der Hinweis da
+  const letztes = steuerSeit && n.haende?.letztes?.zeit < steuerSeit - 2000 ? null : n.haende?.letztes;
+  const bildNeu = letztes?.bild && letztes.bild !== pcBildName;
+  if (zusehen && buehnenModus !== 'protokoll' && (buehnenModus !== 'pc' || bildNeu)) pcBildZeigen(letztes, 'pc');
   else if (!steuer && buehnenModus === 'pc') { buehnenModus = 'karte'; pcBildName = ''; buehneZeigen(n.buehne); }
-  else if (buehnenModus === 'karte' && (erstesMal || n.buehneNr !== letzterStand.buehneNr)) buehneZeigen(n.buehne);
+  else if (buehnenModus === 'karte' && (erstesMal || karteNeu)) buehneZeigen(n.buehne);
   letzterStand = n;
+  if (erstesMal) verlauf.removeAttribute('aria-busy'); // der erste Schwung ist da – ab jetzt wird Neues angesagt
   erstesMal = false;
   figurZeigen(n.zustand);
   return geaendert || neues > 0;
@@ -837,7 +861,8 @@ async function schleife() {
     schleifeFehler = 0;
     const gewartet = performance.now() - start >= warten * 0.6;
     // ein Programm mit Kennung wartet selbst – kam die Antwort früh (eine Sofort-Abfrage war schneller), gleich weiter
-    pause = geaendert ? 16 : gewartet ? 0 : abfragen.mitKennung ? 40 : beschaeftigt ? 250 : 1000;
+    // während eine Antwort fließt, weckt jedes Textstück – 20 Abfragen je Sekunde genügen (der Text fließt ohnehin nach)
+    pause = geaendert ? (letzterStand.live ? 50 : 16) : gewartet ? 0 : abfragen.mitKennung ? 40 : beschaeftigt ? 250 : 1000;
   } finally {
     // was auch passiert: die Schleife läuft weiter
     setTimeout(schleife, pause);
@@ -930,6 +955,7 @@ function buehneFrisch() {
   return inhalt;
 }
 let ruheLaden = null; // lädt den „Heute“-Überblick der Ruhe-Bühne neu
+let karteLaden = null; // holt die Karte auf der Bühne sofort neu
 // Zuletzt Gesehenes je Karte: zeigt Edgar sie wieder, steht sie SOFORT da und wird im Hintergrund aufgefrischt.
 // Nur im Speicher dieses Fensters, höchstens 16 Karten.
 const kartenMerk = new Map();
@@ -948,6 +974,24 @@ function geruest() {
 let dorfVersatz = 0; // Uhr des Dorfs minus Uhr dieses PCs (ms), zuletzt gemessen
 // die Uhrzeit des Dorfs ändert sich mit jeder Antwort – sie zählt nicht als Änderung der Karte
 const OHNE_UHRZEIT = (k, v) => (k === 'jetztMs' ? undefined : v);
+// für die Frage „hat sich etwas geändert?“: Auch der Start der Stoppuhr zählt nicht (er wird an Ort und Stelle nachgeführt)
+const OHNE_ZEIT = (k, v) => (k === 'jetztMs' || k === 'startMs' ? undefined : v);
+/** Uhren vom Dorf: Was sich nur mit der Zeit ändert (restMs laufender Uhren), fällt weg – sonst sähe jede Antwort
+ *  anders aus und die Karte würde alle paar Sekunden neu gebaut (ein Klick dazwischen ginge verloren, E302). Die
+ *  laufende Stoppuhr bekommt ihren Start in der Uhr des Dorfs, damit die Karte selbst weiterzählt. */
+function uhrenNormal(d) {
+  for (const u of d?.laufend || []) {
+    if (u.pausiert) continue;
+    if (u.art === 'stoppuhr') {
+      if (u.startMs == null) u.startMs = (d.jetztMs || Date.now() + dorfVersatz) - (u.restMs || 0);
+      delete u.restMs;
+    } else if (u.endeMs) delete u.restMs;
+  }
+  return d;
+}
+// Karten, deren Wörter von der Uhr abhängen („morgen“, „heute abgelaufen“): alle fünf Minuten neu gesetzt, auch wenn
+// das Dorf dasselbe schickt – sonst stünde über Nacht „morgen“ an einer Abgabe von heute
+const ZEITKARTEN = new Set(['fristen', 'termine']);
 /** kleiner Hinweis im Kopf der Bühne, wenn die Karte gerade nicht aufgefrischt werden kann */
 function buehneAlt(text) {
   const a = $('buehne-alt');
@@ -959,6 +1003,7 @@ function buehneAnhalten() {
   clearInterval(buehneTakt);
   buehneTakt = null;
   ruheLaden = null;
+  karteLaden = null;
   buehneLauf++;
 }
 
@@ -977,11 +1022,16 @@ function buehneZeigen(karte) {
     const gross = el('div', 'gross');
     const tag = el('div', 'tag');
     innen.append(gross, tag);
-    if (statusText.termin) {
-      const m = el('div', 'marke');
-      m.append(ikon('kalender'), el('span', '', statusText.termin));
-      innen.append(m);
-    }
+    // der nächste Termin steht unter der Uhr; ändert er sich, wird nur diese Zeile neu geschrieben (nicht die Bühne)
+    const terminM = el('div', 'marke');
+    const terminT = el('span');
+    terminM.append(ikon('kalender'), terminT);
+    const terminZeigen = () => {
+      if (terminT.textContent !== statusText.termin) terminT.textContent = statusText.termin;
+      terminM.hidden = !statusText.termin;
+    };
+    terminZeigen();
+    innen.append(terminM);
     leerK.append(innen);
     const heuteK = el('div', 'ruhe-heute');
     heuteK.hidden = true;
@@ -990,14 +1040,18 @@ function buehneZeigen(karte) {
     let rohHeute = null;
     let heuteNr = 0;
     let heuteGezeigt = 0;
+    let heuteUnterwegs = 0;
     const heuteZeigen = (zeilen) => {
-      if (zeilen.length) heuteK.replaceChildren(el('div', 'ruhe-titel', 'Heute'), KARTE.heute({ zeilen }, () => setTimeout(heuteLaden, 450)));
+      if (zeilen.length) heuteK.replaceChildren(el('div', 'ruhe-titel', 'Heute'), KARTE.heute({ zeilen }, () => setTimeout(() => heuteLaden(true), 450)));
       heuteK.hidden = !zeilen.length;
       ruhe.classList.toggle('mit-heute', zeilen.length > 0);
     };
-    const heuteLaden = async () => {
+    // `gleich`: Leif hat eben etwas abgehakt → sofort neu holen; sonst nie zwei Abrufe zugleich
+    const heuteLaden = async (gleich) => {
       if (stand.gekoppelt === false) return;
+      if (heuteUnterwegs && !gleich) return;
       const meine = ++heuteNr;
+      heuteUnterwegs++;
       try {
         const d = await aufruf('edgar_dorf', { art: 'heute', chatId: null });
         if (lauf !== buehneLauf || meine < heuteGezeigt) return;
@@ -1009,10 +1063,9 @@ function buehneZeigen(karte) {
         karteMerken('ruhe|', neu);
         heuteZeigen(zeilen);
       } catch (err) {
-        if (lauf !== buehneLauf || meine < heuteGezeigt) return;
-        rohHeute = null;
-        heuteK.hidden = true;
-        ruhe.classList.remove('mit-heute');
+        // ein Aussetzer des Dorfs: Der Stand von eben bleibt stehen (die Anordnung springt nicht hin und her)
+      } finally {
+        heuteUnterwegs--;
       }
     };
     // der Tag von eben steht sofort da (kein Aufspringen, wenn eine Karte zugeht)
@@ -1021,7 +1074,7 @@ function buehneZeigen(karte) {
       try { heuteZeigen(JSON.parse(heuteGemerkt)); rohHeute = heuteGemerkt; } catch (err) { kartenMerk.delete('ruhe|'); }
     }
     heuteLaden();
-    ruheLaden = heuteLaden;
+    ruheLaden = () => { terminZeigen(); heuteLaden(); };
     let alt = '';
     const zeichnen = () => {
       const d = new Date();
@@ -1053,6 +1106,7 @@ function buehneZeigen(karte) {
   const art = karte.art === 'todos' && /heute/i.test(karte.titel || '') ? 'todos_heute' : karte.art;
   const schluessel = `${art}|${karte.chatId || ''}`;
   const bauen = (d) => (KARTE[karte.art] || (() => leer('Das kann ich hier nicht zeigen.', 'warnung')))(d, () => laden(true));
+  const vergleich = (d) => JSON.stringify(d, OHNE_ZEIT) + (ZEITKARTEN.has(karte.art) ? `|${Math.floor(Date.now() / 300_000)}` : '');
   // `gleich`: Leif hat eben etwas geändert → sofort neu holen. Der Takt dagegen wartet, bis der letzte Abruf zurück
   // ist – bei einem langsamen Dorf käme sonst nie eine Antwort an, weil jede schon wieder überholt wäre.
   const laden = async (gleich) => {
@@ -1065,18 +1119,26 @@ function buehneZeigen(karte) {
       if (lauf !== buehneLauf || meine < gezeigtNr) return;
       gezeigtNr = meine;
       buehneAlt('');
-      const neu = JSON.stringify(d, OHNE_UHRZEIT);
-      if (neu === roh) { knoten?.uhrzeit?.(d.jetztMs); return; } // nichts geändert → nichts anfassen (kein Flackern, Rollstand bleibt)
+      if (art === 'uhren') uhrenNormal(d);
+      const neu = vergleich(d);
+      standVon = Date.now();
+      if (neu === roh) { knoten?.uhrzeit?.(d.jetztMs, d); return; } // nichts geändert → nichts anfassen (kein Flackern, Rollstand bleibt)
       const erstes = roh === null;
       roh = neu;
-      karteMerken(schluessel, neu);
+      karteMerken(schluessel, JSON.stringify(d, OHNE_UHRZEIT));
       const oben = inhalt.scrollTop;
+      // Tastatur: Der Knopf, auf dem der Fokus lag, ist gleich weg – sein Nachfolger an derselben Stelle bekommt ihn
+      const FOKUS = 'button, a[href], input, summary';
+      const fokusNr = inhalt.contains(document.activeElement) ? [...inhalt.querySelectorAll(FOKUS)].indexOf(document.activeElement) : -1;
       knoten = bauen(d);
       // kam die Karte erst nach dem Einblenden der Bühne (oder nach dem Platzhalter), blendet sie weich ein statt aufzuspringen
       if (erstes && !inhalt.classList.contains('frisch')) knoten.classList.add('weich-ein');
       inhalt.replaceChildren(knoten);
       inhalt.scrollTop = oben;
-      standVon = Date.now();
+      if (fokusNr >= 0) {
+        const ziele = inhalt.querySelectorAll(FOKUS);
+        (ziele[Math.min(fokusNr, ziele.length - 1)] || $('buehne-leeren')).focus({ preventScroll: true });
+      }
     } catch (err) {
       if (lauf !== buehneLauf || meine < gezeigtNr) return;
       // steht schon etwas da (aus dem Gedächtnis oder von vorhin), bleibt es stehen – ein Aussetzer des Dorfs leert
@@ -1096,8 +1158,9 @@ function buehneZeigen(karte) {
   const gemerkt = kartenMerk.get(schluessel);
   if (gemerkt) {
     try {
-      knoten = bauen(JSON.parse(gemerkt));
-      roh = gemerkt;
+      const d = JSON.parse(gemerkt);
+      knoten = bauen(d);
+      roh = vergleich(d);
       inhalt.replaceChildren(knoten);
     } catch (err) {
       kartenMerk.delete(schluessel);
@@ -1106,13 +1169,23 @@ function buehneZeigen(karte) {
   }
   if (!knoten) setTimeout(() => { if (lauf === buehneLauf && roh === null && !inhalt.firstChild) { knoten = geruest(); inhalt.replaceChildren(knoten); } }, 180);
   laden(true);
+  karteLaden = () => laden(true);
   let n = 0;
   buehneTakt = setInterval(() => {
+    if (document.hidden) return; // Fenster verborgen: nichts zeichnen, nichts holen (beim Wiederkommen sofort frisch)
     n++;
     knoten?.tick?.();
     if (n % (karte.art === 'uhren' ? 12 : 80) === 0) laden(false);
   }, 250);
 }
+// Edgar hat eben etwas getan (To-do angelegt, Timer gestellt …): Karte, „Heute“ und die Marken gleich auffrischen,
+// nicht erst mit dem nächsten Takt
+let karteBaldUhr = 0;
+function karteBald() {
+  clearTimeout(karteBaldUhr);
+  karteBaldUhr = setTimeout(() => { karteLaden?.(); statusLaden(); }, 700);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) karteLaden?.(); });
 $('buehne-leeren').addEventListener('click', () => {
   if (buehnenModus !== 'karte') {
     // das Live-Bild wegklicken gilt, bis diese Erlaubnis endet (sonst käme es mit dem nächsten Bild sofort wieder)
@@ -1151,6 +1224,7 @@ function handZeigen(h) {
     was.append(el('b', '', 'Edgar möchte an deinen PC'), el('span', '', `„${h.antrag.was}“ · ${h.antrag.minuten} min`));
     knoepfe.append(knopf('Nein', 'nein', () => entscheiden(h.antrag.nonce, false)), knopf('Erlauben', 'haupt', () => entscheiden(h.antrag.nonce, true)));
     box.className = 'hand';
+    box.setAttribute('role', 'alert'); // der Antrag läuft nach 90 s ab – er wird sofort angesagt
     kurzerZustand('zeigt', 4000, 'Darf ich?');
   } else if (h.erlaubnis) {
     was.append(el('b', '', `Hände am PC bis ${uhrzeitAus(h.erlaubnis.bis)}`), el('span', 'rest', restText));
@@ -1160,6 +1234,7 @@ function handZeigen(h) {
     knoepfe.append(aus);
     // nur der Text hat sich geändert (Minute um) → nicht neu einblenden
     box.className = 'hand aktiv';
+    box.removeAttribute('role');
     if (vorher && JSON.parse(vorher)[1] === h.erlaubnis.bis) box.style.animation = 'none';
     else box.style.animation = '';
   } else {
@@ -1175,6 +1250,7 @@ async function entscheiden(nonce, ja) {
     await aufruf('edgar_erlauben', { nonce, ja });
   } catch (err) {
     eintragZeigen({ von: 'fehler', text: String(err) }, true);
+    nachUnten(true); // auch wenn Leif gerade weiter oben liest
   }
   handSchluessel = '';
   await abfragen();
@@ -1183,6 +1259,8 @@ async function entscheiden(nonce, ja) {
 let buehnenModus = 'karte';
 let pcBildName = '';
 let pcWegBis = 0; // Leif hat das Live-Bild weggeklickt: gilt für die Erlaubnis mit diesem Ende
+let karteVorBild = null; // Name des Bilds, über dem gerade eine neuere Karte liegt (null = keins)
+let steuerSeit = 0; // wann diese Erlaubnis begann (0 = unbekannt, z. B. Fenster erst danach geöffnet)
 async function pcBildZeigen(letztes, modus) {
   const wechsel = buehnenModus !== modus || !pcBildName;
   buehneAnhalten();
@@ -1213,6 +1291,7 @@ async function pcBildZeigen(letztes, modus) {
     w.append(img, el('div', 'leise', unter));
     inhalt.replaceChildren(w);
   } catch (err) {
+    if (pcBildName !== letztes.bild || buehnenModus !== modus) return; // inzwischen steht etwas anderes auf der Bühne
     inhalt.replaceChildren(el('p', 'karten-fehler', String(err)));
   }
 }
@@ -1392,7 +1471,10 @@ const KARTE = {
     // Abstand zur Uhr des Dorfs; ohne Angabe (Karte aus dem Gedächtnis) gilt der zuletzt gemessene, bis die Antwort da ist
     if (d.jetztMs) dorfVersatz = d.jetztMs - Date.now();
     let versatz = dorfVersatz;
+    uhrenNormal(d);
     const ticks = [];
+    const nachId = new Map();
+    let endeGemeldet = false;
     for (const k of d.klingelt || []) {
       const u = el('div', 'uhr-karte klingelt');
       const rest = el('div', 'rest');
@@ -1409,8 +1491,12 @@ const KARTE = {
       const art = el('div', 'art');
       art.append(ikon(u.art === 'wecker' ? 'glocke' : 'timer'), el('span', '', ({ pomodoro: 'Pomodoro', timer: 'Timer', wecker: 'Wecker', stoppuhr: 'Stoppuhr' })[u.art] + (u.phase && u.art === 'pomodoro' ? ' · ' + ({ fokus: 'Fokus', kurz: 'Pause', lang: 'lange Pause' })[u.phase] : '')));
       const rest = el('div', 'rest');
+      nachId.set(u.id, u);
       const zeigen = () => {
-        const ms = u.pausiert ? u.restMs : u.art === 'stoppuhr' ? Date.now() + versatz - (u.startMs || Date.now()) : (u.endeMs || 0) - (Date.now() + versatz);
+        const dorfJetzt = Date.now() + versatz;
+        const ms = u.pausiert ? u.restMs : u.art === 'stoppuhr' ? dorfJetzt - (u.startMs ?? dorfJetzt) : (u.endeMs || 0) - dorfJetzt;
+        // abgelaufen: gleich nachsehen, was das Dorf dazu sagt (es klingelt) – nicht erst mit dem nächsten Takt
+        if (!u.pausiert && u.art !== 'stoppuhr' && u.endeMs && ms <= 0 && !endeGemeldet) { endeGemeldet = true; setTimeout(neu, 500); }
         const t = u.art === 'wecker' && u.endeMs ? new Date(u.endeMs).toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' }) : restText(ms);
         if (rest.textContent !== t) rest.textContent = t;
       };
@@ -1427,7 +1513,14 @@ const KARTE = {
     }
     if (!w.children.length) return leer('Gerade läuft keine Uhr. Sag z. B. „Timer 10 Minuten Tee“.', 'timer');
     w.tick = () => ticks.forEach((t) => t());
-    w.uhrzeit = (jetztMs) => { if (jetztMs) versatz = dorfVersatz = jetztMs - Date.now(); };
+    // gleiche Daten wie eben: nur die Uhr des Dorfs und der Start der Stoppuhr werden nachgeführt
+    w.uhrzeit = (jetztMs, frisch) => {
+      if (jetztMs) versatz = dorfVersatz = jetztMs - Date.now();
+      for (const f of frisch?.laufend || []) {
+        const u = nachId.get(f.id);
+        if (u && f.startMs != null) u.startMs = f.startMs;
+      }
+    };
     return w;
   },
   fristen(d) {
@@ -1535,7 +1628,6 @@ async function statusLaden() {
   else {
     try {
       const d = await aufruf('edgar_dorf', { art: 'start', chatId: null });
-      const vorher = statusText.termin;
       statusText.termin = d.termin ? `Als Nächstes: ${d.termin.zeit} ${d.termin.titel}` : '';
       marken = [];
       if (d.todosHeute) marken.push(['kreis-haken', `${d.todosHeute} To-do${d.todosHeute > 1 ? 's' : ''} heute`]);
@@ -1544,8 +1636,7 @@ async function statusLaden() {
       if (d.freigaben) marken.push(['schloss', `${d.freigaben} Freigabe${d.freigaben > 1 ? 'n' : ''}`]);
       if (d.buergermeister?.laeuft) marken.push(['saeulen', 'Bürgermeister arbeitet']);
       if (!marken.length) marken.push([null, 'Alles ruhig im Dorf']);
-      if (vorher !== statusText.termin && buehnenModus === 'karte' && !letzterStand.buehne) buehneZeigen(null);
-      else ruheLaden?.();
+      ruheLaden?.();
     } catch (err) {
       marken = [['warnung', String(err)]];
     }
@@ -1647,8 +1738,8 @@ document.querySelectorAll('button.frei').forEach((b) => b.addEventListener('clic
 $('knopf-einstellungen').addEventListener('click', () => einrichtungZeigen($('einrichtung').hidden));
 $('e-schliessen').addEventListener('click', () => einrichtungZeigen(false));
 $('einrichtung').addEventListener('pointerdown', (e) => { if (e.target === $('einrichtung')) einrichtungZeigen(false); });
-$('knopf-dorf').addEventListener('click', () => aufruf('edgar_dorf_zeigen'));
-$('claude-pruefen').addEventListener('click', standLaden);
+$('knopf-dorf').addEventListener('click', () => versuche(() => aufruf('edgar_dorf_zeigen')));
+$('claude-pruefen').addEventListener('click', () => versuche(standLaden));
 $('koppeln').addEventListener('submit', async (e) => {
   e.preventDefault();
   $('e-fehler').textContent = '';
