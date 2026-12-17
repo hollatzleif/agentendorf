@@ -3782,3 +3782,16 @@ Siebte Runde derselben Nacht. Der Xeneon Edge ist ein Touchscreen – das Fenste
   - Gleich nach den Edgar-Tests hing der Browser selbst: `browser.newContext` brauchte beim nächsten Test (Dorf-Seite, hat mit Edgar nichts zu tun) über 30 s. Ursache nicht gefunden (Software-Grafik unter Last; lokal nie gesehen). Darum bekommt ein gescheiterter Test **nur in der CI einen zweiten Versuch** in einem frischen Browser (`retries: process.env.CI ? 1 : 0`); er steht dann als „flaky“ in der Zusammenfassung. Lokal bleibt es bei einem Versuch, damit Wackler auffallen. Preis: Ein echter Wackler im Programm macht die CI nicht mehr rot – wer das Protokoll nicht liest, sieht ihn nicht.
   - Gelernt: Der schnelle Test-Weg (nur die Edgar-Datei) prüft keine Typen – nach Änderungen an Tests vor dem vollen Lauf `pnpm typecheck`.
 - **Nicht prüfbar (nur am echten Edge):** Der Test läuft in einem Browser, der einen Touchscreen meldet – ob Windows den Edge als Touchscreen anmeldet (und `any-pointer: coarse` damit zutrifft), zeigt erst das Gerät. Trifft es nicht zu, bleibt alles wie vorher (Maus).
+
+## E306 (17.12.): Edgars Fenster – achte Runde (Wecker in Worten, Funde der Prüfung zu E305)
+
+Achte Runde derselben Nacht. Ein unabhängiger Prüfer hat E305 nur gelesen (nichts geändert). Am Programm fand er keinen Funktionsfehler, aber vier Stellen zum Nachbessern.
+
+- **Wecker zeigt, wie lange es noch dauert.** Die Uhren-Karte zeigte bei einem Wecker nur die Uhrzeit. Darunter steht jetzt „in 8 Std. 5 Min.“ (unter einer Minute „gleich“) – dieselbe Art, in der die Fälligkeit von To-dos seit E303 in Worten steht. Nur bei Weckern; Timer und Pomodoro zeigen den Rest ohnehin groß.
+- **Browser-Menü nur noch auf dem markierten Text selbst.** E305 ließ das Menü zu, sobald IRGENDWO im Fenster Text markiert war – dann auch bei langem Druck auf einen Knopf. Jetzt zählt die Markierung nur, wenn sie die getippte Stelle enthält und nicht nur aus Leerraum besteht.
+- **Fläche des Hakens bleibt in ihrer Zeile.** Die 44-px-Fläche eines Hakens ragte gut einen halben Pixel über seine Listenzeile hinaus. In keiner gemessenen Ansicht gab es dadurch einen Rollbalken, unter Windows (WebView2 rundet anders) wäre er aber möglich gewesen. Die Fläche ist jetzt genau so hoch wie die Zeile (knapp 43 px statt 44). **Berichtigung zu E305:** „mindestens 44 × 44 px“ gilt für alle Knöpfe außer dem Haken in Listen (knapp 43 px hoch, 44 breit) und den dort schon genannten dichten Zeilen.
+- **Schnellknöpfe rollen nicht mehr senkrecht.** Bei Schriftgröße 90 % war die Leiste um 2 px senkrecht rollbar (gemessen: Inhalt 43 px, Leiste 41 px) – mit dem Finger hätte sie gewackelt. `overflow-y: hidden`.
+- **Tests fester:**
+  - Die Höhe der Schnellknöpfe wurde gegen eine feste Zahl geprüft, die von der Schrift des Rechners abhängt – gestrichen (was zählt, prüft der Tipp knapp über dem Knopf).
+  - Vor dem Messen der Lücke Stopp/Senden wartet der Test, bis die Knöpfe fertig eingeblendet sind; der dritte Rad-Ruck in „Leifs Hand geht vor“ geht sicher auf den Verlauf, nicht auf einen Knopf darüber.
+  - Die neue Prüfung „Fläche bleibt in der Zeile“ rechnet aus den berechneten Maßen, nicht aus der Lage am Bildschirm: Solange die Karte weich hereinfährt, sind die Bildschirm-Maße gestaucht (erster Versuch: 0,58 px daneben, obwohl die Fläche passte).

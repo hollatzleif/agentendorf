@@ -257,11 +257,13 @@ document.addEventListener('keydown', (e) => {
   addEventListener('pointermove', zeiger, { capture: true, passive: true });
 }
 // Kein Browser-Menü („Neu laden“, „Drucken“ …) bei Rechtsklick oder langem Fingerdruck – außer dort, wo es nützt:
-// im Textfeld und auf markiertem Text (Kopieren)
+// im Textfeld und AUF markiertem Text (Kopieren). Eine Markierung irgendwo im Fenster reicht nicht: Sie bleibt stehen,
+// und das Menü käme dann auch auf jedem Knopf.
 addEventListener('contextmenu', (e) => {
   const ziel = e.target instanceof Element ? e.target : null;
   if (ziel?.closest('textarea, input')) return;
-  if (String(getSelection() ?? '').trim()) return;
+  const auswahl = getSelection();
+  if (ziel && auswahl && !auswahl.isCollapsed && String(auswahl).trim() && auswahl.containsNode(ziel, true)) return;
   e.preventDefault();
 });
 
@@ -1460,6 +1462,14 @@ function neben(...teile) {
   n.append(...teile.filter(Boolean));
   return n;
 }
+/** wie lange noch, in Worten: „in 8 Std. 5 Min.“, „in 12 Min.“, „gleich“ (für den Wecker – dort steht groß die Uhrzeit) */
+const inWorten = (ms) => {
+  const min = Math.round(Math.max(0, ms) / 60_000);
+  if (min < 1) return 'gleich';
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return 'in ' + (h ? `${h} Std.${m ? ` ${m} Min.` : ''}` : `${m} Min.`);
+};
 const restText = (ms) => {
   const s = Math.max(0, Math.round(ms / 1000));
   const h = Math.floor(s / 3600);
@@ -1632,6 +1642,8 @@ const KARTE = {
       const balken = phaseMs > 0 ? el('div', 'fortschritt' + (u.pausiert ? ' pause' : '')) : null;
       const fuellung = balken ? balken.appendChild(el('div')) : null;
       let anteilGezeigt = -1;
+      // Wecker: groß steht, WANN er läutet – darunter, wie lange das noch hin ist
+      const bald = u.art === 'wecker' && u.endeMs ? el('div', 'bald') : null;
       const zeigen = () => {
         const dorfJetzt = Date.now() + versatz;
         const ms = u.pausiert ? u.restMs : u.art === 'stoppuhr' ? dorfJetzt - (u.startMs ?? dorfJetzt) : (u.endeMs || 0) - dorfJetzt;
@@ -1639,6 +1651,10 @@ const KARTE = {
         if (!u.pausiert && u.art !== 'stoppuhr' && u.endeMs && ms <= 0 && !endeGemeldet) { endeGemeldet = true; setTimeout(neu, 500); }
         const t = u.art === 'wecker' && u.endeMs ? new Date(u.endeMs).toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' }) : restText(ms);
         if (rest.textContent !== t) rest.textContent = t;
+        if (bald) {
+          const b = inWorten(ms);
+          if (bald.textContent !== b) bald.textContent = b;
+        }
         if (fuellung) {
           const anteil = Math.round(Math.min(1, Math.max(0, 1 - ms / phaseMs)) * 500) / 500;
           if (anteil !== anteilGezeigt) { anteilGezeigt = anteil; fuellung.style.transform = `scaleX(${anteil})`; }
@@ -1647,6 +1663,7 @@ const KARTE = {
       zeigen();
       ticks.push(zeigen);
       k.append(art, rest, el('div', 'titel', u.titel || ''));
+      if (bald) k.append(bald);
       if (balken) k.append(balken);
       const kn = el('div', 'knoepfe');
       const tun = (aktion) => async () => { await aufruf('edgar_aktion', { art: 'uhr', daten: { aktion, id: u.id } }); neu(); };

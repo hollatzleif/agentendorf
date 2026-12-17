@@ -349,6 +349,7 @@ section { position: relative; background: var(--flaeche); border-radius: var(--r
 .uhr-karte .art .ikon { color: var(--orange); }
 .uhr-karte .rest { font: 600 clamp(2rem, min(14vh, 23cqi), 6.5rem)/1.1 var(--rund); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; margin: 0.15rem 0; }
 .uhr-karte .titel { color: var(--text2); min-height: 1.3em; }
+.uhr-karte .bald { color: var(--text2); font-size: 0.85rem; font-weight: 500; margin-top: 0.1rem; font-variant-numeric: tabular-nums; }
 /* Pomodoro: wie weit die Phase ist (die Länge der Phase kennt das Dorf; bei Timern schickt es sie nicht mit) */
 .uhr-karte .fortschritt { height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--text) 12%, transparent); margin-top: 0.7rem; width: min(78%, 16rem); flex: none; overflow: hidden; }
 .uhr-karte .fortschritt > div { height: 100%; border-radius: 2px; background: var(--orange); transform-origin: 0 50%; transform: scaleX(0); transition: transform 0.3s linear; }
@@ -489,7 +490,10 @@ img { -webkit-user-drag: none; }
   .eingabe button::before { width: calc(100% + 0.3rem); }
   .tat button::before { height: calc(100% + 0.5rem); }
   .protokoll .eintrag button::before { height: calc(100% + 0.9rem); }
+  /* der Haken sitzt in einer Zeile mit 0,7rem Polster: Die Fläche bleibt genau in der Zeile (sonst wird die Liste um
+     einen Pixel rollbar und zeigt unter Windows einen Rollbalken) */
+  .liste li .haken::before { height: calc(100% + 1.4rem); }
   /* die Leiste der Schnellknöpfe rollt seitwärts und schneidet darum oben ab → sie bekommt selbst Luft */
-  .schnell { padding-top: 7px; margin-top: -7px; }
+  .schnell { padding-top: 7px; margin-top: -7px; overflow-y: hidden; }
   .schnell button { padding-block: 0.45rem; }
 }

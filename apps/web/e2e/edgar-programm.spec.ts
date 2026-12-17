@@ -142,6 +142,7 @@ async function oeffnen(page: Page, stand: Stand) {
               w.__uhrEnde = (w.__uhrEnde as number | undefined) ?? dorfJetzt + 600_000;
               // wie die echte Geräte-API: restMs ändert sich mit jeder Antwort; die Stoppuhr hat kein Ende, nur die gemessene Zeit
               w.__stoppStart = (w.__stoppStart as number | undefined) ?? dorfJetzt - 125_000;
+              w.__weckerEnde = (w.__weckerEnde as number | undefined) ?? dorfJetzt + 29_120_000; // 8 h 5 min 20 s
               return {
                 jetztMs: dorfJetzt,
                 klingelt: (w.__klingelt as unknown[] | undefined) ?? [], // wie das Dorf: der Titel beginnt mit einem Zeichen
@@ -150,6 +151,8 @@ async function oeffnen(page: Page, stand: Stand) {
                   { id: 'stoppuhr', art: 'stoppuhr', titel: 'Stoppuhr', endeMs: null, pausiert: false, restMs: dorfJetzt - (w.__stoppStart as number) },
                   // auf Wunsch ein Pomodoro: 15 von 25 Minuten Fokus sind um (die Länge der Phase steht in den Einstellungen)
                   ...(w.__pomodoro ? [{ id: 'pomodoro', art: 'pomodoro', titel: 'Mathe', phase: 'fokus', endeMs: dorfJetzt + 600_000, pausiert: false, restMs: 600_000, runde: 1 }] : []),
+                  // auf Wunsch ein Wecker in gut acht Stunden (wie die Geräte-API: das Ende als Zeitpunkt)
+                  ...(w.__wecker ? [{ id: 'w1', art: 'wecker', titel: 'Aufstehen', endeMs: w.__weckerEnde as number, pausiert: false, restMs: Math.max(0, (w.__weckerEnde as number) - dorfJetzt) }] : []),
                 ],
                 pomodoro: { fokus: 25, kurz: 5, lang: 15, langNach: 4 },
               };
@@ -709,6 +712,7 @@ test('E301: Leifs Hand geht vor – während eine Antwort fließt, lässt sich h
   expect(ruck.length, 'Proben in Leifs 1,5 Sekunden').toBeGreaterThan(0);
   expect(Math.min(...ruck.map((p) => p.abstand)), 'nach dem Ruck zieht nichts zurück').toBeGreaterThan(20);
   // „Zum Ende“ → er folgt wieder, bis die Antwort fertig ist (vorher steht Leif sicher weit weg vom Ende)
+  await page.mouse.move(v.x + v.width / 2, v.y + v.height / 2); // die Maus stand noch auf dem Knopf „Zum Ende“
   await page.mouse.wheel(0, -500);
   await expect(page.locator('#runter')).toHaveClass(/da/, { timeout: 8000 });
   await page.locator('#runter').click();
@@ -1072,6 +1076,10 @@ test('E303: eben Abgehaktes bleibt stehen und lässt sich zurücknehmen, obwohl 
   expect(anteil).toBeGreaterThan(0.55);
   expect(anteil).toBeLessThan(0.65);
   await expect(page.locator('#buehne-inhalt .uhr-karte .fortschritt')).toHaveCount(1);
+  // der Wecker zeigt groß, WANN er läutet – und darunter, wie lange das noch hin ist (nur er: Timer zählen selbst herunter)
+  await page.evaluate(() => ((window as unknown as { __wecker: boolean }).__wecker = true));
+  await expect(page.locator('#buehne-inhalt .uhr-karte', { hasText: 'Wecker' }).locator('.bald')).toHaveText('in 8 Std. 5 Min.', { timeout: 8000 });
+  await expect(page.locator('#buehne-inhalt .uhr-karte .bald')).toHaveCount(1);
   // Edgar tut etwas im Dorf: Die Karte frischt gleich auf (Ankündigung der Tat) – und noch einmal, wenn die Tat durch
   // ist (der nächste Eintrag). Vorher blieb nach einer langsamen Tat der alte Stand bis zum nächsten Takt stehen.
   type WE = { __eintrag: (von: string, text: string, karte?: unknown) => void; __live: (t: string) => void; __antwort: (t: string) => void };
@@ -1116,12 +1124,12 @@ test('E305: mit dem Finger – Trefferflächen ab 44 px, kein hängendes „Maus
   const haken = page.locator('#buehne-inhalt .haken').first();
   await expect(haken).toBeVisible();
   for (const f of await flaechen()) {
-    expect(f.h, `Höhe der Trefferfläche von „${f.wer}“`).toBeGreaterThanOrEqual(43.5);
+    expect(f.h, `Höhe der Trefferfläche von „${f.wer}“`).toBeGreaterThanOrEqual(42); // der Haken füllt genau seine Zeile (knapp 43 px), alles andere 44
     expect(f.b, `Breite der Trefferfläche von „${f.wer}“`).toBeGreaterThanOrEqual(Math.min(f.eigen, 37));
   }
   // die Schnellknöpfe stehen in einer Leiste, die seitwärts rollt (und darum abschneidet): auch knapp darüber getroffen
   const schnell = (await page.locator('#schnell button').first().boundingBox())!;
-  expect(schnell.height, 'Schnellknopf mit dem Finger etwas höher').toBeGreaterThanOrEqual(30);
+  // (die Höhe des Knopfs selbst hängt an der Schrift des Rechners – geprüft wird darum nur, wo ein Tipp landet)
   expect(await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('#schnell button'), { x: schnell.x + schnell.width / 2, y: schnell.y - 5 })).toBe(true);
   // der Haken ist 22 px klein – ein Tipp 9 px daneben trifft ihn trotzdem
   const h = (await haken.boundingBox())!;
@@ -1132,6 +1140,7 @@ test('E305: mit dem Finger – Trefferflächen ab 44 px, kein hängendes „Maus
   // … Stopp und Senden stehen dicht beieinander: Die Flächen überlappen nicht
   await page.evaluate(() => (window as unknown as { __live(t: string): void }).__live('Moment …'));
   await expect(page.locator('#stopp')).toBeVisible();
+  await page.locator('#stopp').evaluate((k) => Promise.all(k.getAnimations().map((a) => a.finished))); // er fährt weich herein – gemessen wird, wenn er steht
   const [st, se] = [await box(page, '#stopp'), await box(page, '#senden')];
   const mitte = (st.x + st.width + se.x) / 2;
   const trifft = (x: number, y: number) => page.evaluate((p) => document.elementFromPoint(p.x, p.y)?.closest('button')?.id ?? '', { x, y });
@@ -1154,6 +1163,15 @@ test('E305: mit dem Finger – Trefferflächen ab 44 px, kein hängendes „Maus
   expect(await menue('#text'), 'im Textfeld bleibt das Menü (Einfügen)').toBe(false);
   await page.evaluate(() => { const r = document.createRange(); r.selectNodeContents(document.querySelector('#verlauf .nachricht.edgar')!); getSelection()!.removeAllRanges(); getSelection()!.addRange(r); });
   expect(await menue('#verlauf'), 'auf markiertem Text bleibt das Menü (Kopieren)').toBe(false);
+  expect(await menue('#knopf-dorf'), 'eine Markierung anderswo holt das Menü nicht auf einen Knopf').toBe(true);
+  // die Fläche des Hakens bleibt in ihrer Zeile – sonst würde die Liste um einen Pixel rollbar (Rollbalken unter Windows)
+  await zeigen('todos');
+  await expect(haken).toBeVisible();
+  // (aus den berechneten Maßen, nicht aus der Lage am Bildschirm: Die Karte fährt gerade weich herein und wird dabei neu gebaut)
+  await expect.poll(() => haken.evaluate((k) => {
+    const zeile = getComputedStyle(k.closest('li')!);
+    return parseFloat(getComputedStyle(k, '::before').height) - (parseFloat(getComputedStyle(k).height) + parseFloat(zeile.paddingTop) + parseFloat(zeile.paddingBottom));
+  })).toBeLessThanOrEqual(0.01);
   expect(seitenFehler).toEqual([]);
   await kontext.close();
 });
