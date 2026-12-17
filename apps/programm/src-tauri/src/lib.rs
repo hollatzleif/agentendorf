@@ -37,8 +37,10 @@ const LEISTE: &str = "leiste";
 /// E296: zweites Fenster für den Xeneon Edge (Seite /edge mit Edgar)
 const EDGE: &str = "edge";
 pub const SCHNELL_KUERZEL: &str = "CommandOrControl+Shift+Space";
-/// E298: Not-Aus für Edgars Hände (überall, auch wenn Edgars Fenster nicht vorn ist)
-pub const NOTAUS_KUERZEL: &str = "CommandOrControl+Alt+Space";
+/// E298: Not-Aus für Edgars Hände (überall, auch wenn Edgars Fenster nicht vorn ist).
+/// E304: mit Umschalt – Strg+Alt allein ist unter Windows dasselbe wie AltGr: Wer nach „}“ oder „@“ ein Leerzeichen
+/// tippt und AltGr noch hält, hätte den Not-Aus ausgelöst (und das Leerzeichen verloren).
+pub const NOTAUS_KUERZEL: &str = "CommandOrControl+Shift+Alt+Space";
 
 #[derive(Default)]
 struct Zustand {

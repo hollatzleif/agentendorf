@@ -236,7 +236,18 @@ pub fn starten(p: &Programm) -> Result<(), String> {
             c
         }
         (Ziel::Adresse(a), "windows") => {
+            if a.contains('"') {
+                return Err("Diese Adresse starte ich nicht.".into());
+            }
             let mut c = Command::new("explorer.exe");
+            // explorer liest „=“ und „,“ als Trenner seiner eigenen Schalter: Eine Adresse wie „…?action=launch&silent=true“
+            // (Epic) muss in Anführungszeichen stehen – Rust setzt sie nur bei Leerzeichen.
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                c.raw_arg(format!("\"{a}\""));
+            }
+            #[cfg(not(windows))]
             c.arg(a);
             c
         }

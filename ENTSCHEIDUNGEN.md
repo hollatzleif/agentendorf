@@ -3541,7 +3541,7 @@ Leif hat den Plan für Etappe 2 freigegeben, und zwar mit meinen Vorschlägen: k
   - `pc_vorhaben` wartet bis zu 90 s (`MCP_TOOL_TIMEOUT` 180 s). Danach endet Edgars Zug. Entscheidet Leif später, stößt die App ihn mit einer Nachricht an („Leif hat … erlaubt – mach weiter“).
   - **Freie Hand** 15, 30 oder 60 Minuten gibt es nur über ⚙ und mit Rückfrage.
 - **Not-Aus**
-  - Auslöser: das Kürzel **Strg+Alt+Leertaste** (global, `NOTAUS_KUERZEL`), der Knopf ■ im Fenster oder die Maus in der **Ecke oben links** des Hauptbildschirms. Edgar selbst darf dort nicht hinklicken.
+  - Auslöser: das Kürzel **Strg+Alt+Leertaste** (seit E304: Strg+Umschalt+Alt+Leertaste; global, `NOTAUS_KUERZEL`), der Knopf ■ im Fenster oder die Maus in der **Ecke oben links** des Hauptbildschirms. Edgar selbst darf dort nicht hinklicken.
   - Wirkung: `notaus.json` bekommt einen Zeitstempel. Jede ältere Erlaubnis und jeder ältere Antrag gilt nicht mehr, der claude-Lauf wird beendet. `pc_tippen` prüft das alle 25 Zeichen, `pc_warten` jede Viertelsekunde.
   - Stopp und „Neu anfangen“ sind ebenfalls Not-Aus.
 - **Sperrliste** (`SPERRLISTE` + Leifs `sperrliste.txt`, Teilwort in Fenstertitel oder Programmname, `=` heißt genau)
@@ -3742,3 +3742,24 @@ Fünfte Runde derselben Nacht. Nach der Lehre aus E302 habe ich die übrigen Kar
   - „Karten – Platzhalter“: Das 900-ms-Fenster für den Platzhalter war am langsamen Rechner vorbei. Das nachgebaute Dorf antwortet jetzt erst nach Freigabe durch den Test (`__dorfHalten`).
   - Dazu: Nicken im Augenblick des Aufrufs festgehalten (`__nickte`), „nach der Aktion neu geholt“ über `__aktionFertigNr` statt über Zähler vorher/nachher.
   - **Testhilfe `EDGAR_LANGSAM=<n>`** drosselt den Browser im Edgar-Test (CDP, n-fach langsamerer Prozessor) – so lässt sich der CI-Rechner hier nachstellen. Alle 25 Tests bestehen mit 4 und mit 8.
+
+## E304 (17.12.): Edgars Fenster – sechste Runde (Schreibtisch-Prüfung für Windows, Not-Aus-Kürzel, Pomodoro-Balken)
+
+Sechste Runde derselben Nacht. Edgar ist nie auf einem echten Windows-PC gelaufen – die CI übersetzt den Code nur. Darum hat ein vierter, unabhängiger Durchgang (nur gelesen) gefragt: Was geht NUR unter Windows schief? Im Chat-Weg (claude finden, starten, lesen, MCP-Server, Stopp) fand er keinen Blocker; die Funde betreffen die PC-Hände. Alle selbst am Code und an den Quellen der Bibliotheken nachgeprüft.
+
+- **Klicks lagen bei Windows-Skalierung daneben.** Der MCP-Prozess (`--edgar-mcp`) baut keine Ereignisschleife und war deshalb „DPI-unaware“: Bei 125/150 % rechnet Windows dann Mausziel und -ort um, das Bildschirmfoto (xcap) kommt aber in echten Pixeln – der Klick wäre beim 1,5-Fachen der Koordinate gelandet, und die Sperrliste hätte das falsche Fenster geprüft. Jetzt setzt der MCP-Prozess als Erstes `enigo::set_dpi_awareness()` (per Monitor). Der Satz aus E298 „das passt zu enigo“ galt nur bei 100 %.
+- **Not-Aus-Kürzel: jetzt Strg+Umschalt+Alt+Leertaste** (vorher Strg+Alt+Leertaste). Strg+Alt ist unter Windows dasselbe wie AltGr. Wer auf deutscher Tastatur `{ }` oder `@ ` tippt und AltGr beim Leerzeichen noch hält, hätte in jedem Programm den Not-Aus ausgelöst: laufender Zug weg, Erlaubnis weg, „Gestoppt.“ im Verlauf, und das Leerzeichen kam nicht an (ein globales Kürzel schluckt die Taste). Mit Umschalt dazu tippt das niemand aus Versehen. Maus in die Ecke und ■ bleiben.
+  - Abgewogen: Pause-Taste (fehlt auf vielen Tastaturen), Strg+Alt+F12 (Kürzel mancher Grafiktreiber), Strg+Alt+Esc (unklar, ob Windows es hergibt – ein Not-Aus, der sich still nicht anmelden lässt, ist keiner). Das Kürzel nur anzumelden, solange Edgar die Hände hat, wäre die feinere Lösung, braucht aber Zustand zwischen zwei Prozessen – eigene Etappe.
+  - Im Leerlauf ohne Erlaubnis schreibt der Not-Aus keinen Eintrag mehr (es gab nichts zu stoppen).
+- **Nach „Erlauben“ war alles gesperrt.** Die Sperrliste prüft das vorderste Fenster – und das ist nach Leifs Tipp auf „Erlauben“ Edgars eigenes Fenster (steht auf der Liste, damit Edgar sich nichts selbst erlaubt). Der erste Klick wäre mit „Gesperrt“ gescheitert, bis Leif woanders hinklickt. Enge Ausnahme, sonst bleibt die Regel aus E298:
+  - Ist **Edgars eigenes Fenster** vorn, darf ein **Klick in ein anderes Fenster** sein (er holt es nach vorn). Ins eigene Fenster klickt Edgar weiterhin nie – jetzt sogar unabhängig davon, was laut Fensterliste darüber liegt.
+  - Tasten und Tippen bleiben gesperrt, solange Edgars Fenster vorn ist (sie gingen in sein eigenes Textfeld); die Meldung sagt dem Modell, dass es erst ins Zielfenster klicken soll.
+  - Jedes andere gesperrte Fenster vorn (auch das Dorf-Fenster) sperrt wie bisher alles. Tests in `klicken_rechnet_um_und_sperrliste_greift`.
+- **Epic-Spiele:** `explorer.exe` liest „=“ und „,“ als Trenner seiner eigenen Schalter; die Epic-Adresse (`…?action=launch&silent=true`) steht darum jetzt in Anführungszeichen (`raw_arg`; Rust setzt sie nur bei Leerzeichen). Aus der Erinnerung an dieses Verhalten, nicht nachgemessen – Steam-Adressen und Verknüpfungen waren nicht betroffen.
+- **Ausgabe von claude lesen:** `lines()` hört beim ersten Byte auf, das kein UTF-8 ist. Meldungen von cmd.exe kommen in der OEM-Codepage (Umlaute!) – der Grund eines Fehlstarts ging verloren; auf stdout hätte der Zug gehangen, solange claude lebt (der einzige Weg, auf dem auch der Stopp hängen konnte). Jetzt `read_until` + verlustfreies Ersetzen (`zeilen`), Test mit einem OEM-„ä“.
+- **Fenster**
+  - Pomodoro mit Balken: wie weit die Phase ist (ihre Länge steht in den Einstellungen, die das Dorf mitschickt). Timer bekommen keinen – das Dorf nennt ihre Länge nicht, und ein geratener Balken wäre falsch.
+  - Die Knöpfe aller Uhren-Karten stehen auf einer Höhe.
+  - Erledigtes: durchgestrichen wird nur der Titel; die Zeile darunter (Serie der Gewohnheit, Fach der Frist) bleibt lesbar.
+  - Der rote Rahmen („Edgar ist am PC“) hatte noch ein Emoji und das alte Kürzel.
+- **Am echten PC zuerst ansehen** (hier nicht prüfbar): ob `claude -p` unter Windows ohne Git Bash startet; ob die CLI `--mcp-config <Windows-Pfad>` annimmt (lief bisher nur gegen die Attrappe); Klicks bei 150 % Skalierung und auf dem zweiten Bildschirm; das neue Kürzel.

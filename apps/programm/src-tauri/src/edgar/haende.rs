@@ -178,6 +178,11 @@ fn ist_rahmen(w: &Fenster) -> bool {
     w.titel == RAHMEN_TITEL
 }
 
+/// Edgars eigenes Fenster (Titel aus edgar_fenster.rs). Dort tippt Leif auf „Erlauben“ – danach ist es vorn.
+fn ist_edgar(w: &Fenster) -> bool {
+    w.titel.trim().eq_ignore_ascii_case("edgar")
+}
+
 /// Wörter, bei denen Edgar nichts tippt (Anmeldeseiten)
 const KEIN_TIPPEN: &[&str] = &["anmelden", "login", "log in", "sign in", "einloggen", "passwort", "password", "kennwort", "pin"];
 
@@ -723,6 +728,17 @@ impl Haende<'_> {
         let mut f = self.pc.fenster().map_err(|e| format!("Ich sehe nicht, welche Fenster offen sind ({e}) – darum fasse ich nichts an."))?;
         f.retain(|w| !ist_rahmen(w));
         let vorn = f.iter().find(|w| w.vorn);
+        // Edgars eigenes Fenster ist vorn, weil Leif dort eben „Erlauben“ getippt hat (E304):
+        if let Some(w) = vorn.filter(|w| ist_edgar(w)) {
+            match punkt {
+                // Tasten gingen in Edgars eigenes Textfeld – erst muss das richtige Fenster nach vorn
+                None => return Err("Vorn ist gerade Edgars eigenes Fenster – dorthin tippst du nicht. Klick erst in das Fenster, in dem du arbeiten willst (pc_klicken), dann weiter.".into()),
+                // ein Klick anderswohin ist in Ordnung (er holt das Zielfenster nach vorn) – ins eigene Fenster nie, egal was darüber liegt
+                Some((x, y)) if f.iter().any(|e| ist_edgar(e) && e.enthaelt(x, y)) => return Err(format!("Gesperrt („{}“): Edgars eigenes Fenster fasst du nicht an.", w.titel)),
+                Some(_) => {}
+            }
+        }
+        let vorn = vorn.filter(|w| !(punkt.is_some() && ist_edgar(w)));
         let unter = punkt.and_then(|(x, y)| f.iter().filter(|w| w.enthaelt(x, y)).max_by_key(|w| w.z));
         for w in vorn.into_iter().chain(unter) {
             if let Some(g) = gesperrt(&w.titel, &w.app, &eigene) {
@@ -1158,6 +1174,21 @@ pub mod tests {
         pc.fenster = vec![fenster("Neuer Tab – Google Chrome", "chrome", true, 5)];
         h(&mut pc, &o).aufrufen("pc_tippen", &json!({"text": "wetter konstanz", "ansehen": false})).unwrap();
         assert!(pc.log.borrow().iter().any(|l| l == "tippen wetter konstanz"));
+        // E304: Edgars eigenes Fenster ist vorn (Leif hat dort eben „Erlauben“ getippt) – ein Klick in ein anderes Fenster
+        // geht, ins eigene nie; Tasten und Tippen gehen erst, wenn ein anderes Fenster vorn ist
+        let edgar = Fenster { titel: "Edgar".into(), app: "agentendorf".into(), x: 1280, y: 0, breite: 1280, hoehe: 1440, z: 9, vorn: true, minimiert: false };
+        pc.fenster = vec![fenster("Dokument – Editor", "Notepad", false, 5), edgar.clone()];
+        h(&mut pc, &o).aufrufen("pc_klicken", &json!({"x": 100, "y": 100, "ansehen": false})).unwrap();
+        assert!(h(&mut pc, &o).aufrufen("pc_klicken", &json!({"x": 500, "y": 100})).unwrap_err().contains("eigenes Fenster"));
+        assert!(h(&mut pc, &o).aufrufen("pc_tippen", &json!({"text": "hallo"})).unwrap_err().contains("Klick erst"));
+        assert!(h(&mut pc, &o).aufrufen("pc_taste", &json!({"tasten": "enter"})).unwrap_err().contains("Klick erst"));
+        // liegt ein anderes Fenster über Edgars (laut Reihenfolge), bleibt der Klick dorthin trotzdem gesperrt
+        pc.fenster = vec![Fenster { titel: "Dokument – Editor".into(), app: "Notepad".into(), x: 0, y: 0, breite: 2560, hoehe: 1440, z: 20, vorn: false, minimiert: false }, edgar.clone()];
+        assert!(h(&mut pc, &o).aufrufen("pc_klicken", &json!({"x": 500, "y": 100})).unwrap_err().contains("eigenes Fenster"));
+        // das Dorf-Fenster vorn sperrt weiter alles (Leif arbeitet dort gerade selbst)
+        pc.fenster = vec![fenster("Agentendorf", "agentendorf", true, 5)];
+        assert!(h(&mut pc, &o).aufrufen("pc_klicken", &json!({"x": 100, "y": 100})).unwrap_err().contains("Gesperrt"));
+        pc.fenster = vec![fenster("Neuer Tab – Google Chrome", "chrome", true, 5)];
         // eigene Sperrliste
         sperrliste_speichern(&o, "# meine\nchrome\n").unwrap();
         assert!(h(&mut pc, &o).aufrufen("pc_tippen", &json!({"text": "x"})).unwrap_err().contains("chrome"));

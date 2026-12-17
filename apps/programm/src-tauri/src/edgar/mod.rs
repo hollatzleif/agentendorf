@@ -161,17 +161,25 @@ impl Edgar {
 
     /// Not-Aus: Warteschlange leeren, laufenden Zug abbrechen, Erlaubnis für den PC weg (E298)
     pub fn stopp(&self) {
+        let hatte_haende = {
+            let s = haende::stand(&self.ordner, jetzt());
+            !s["antrag"].is_null() || !s["erlaubnis"].is_null()
+        };
         haende::notaus(&self.ordner, jetzt());
-        let n = {
+        let (n, lief) = {
             let mut i = self.innen.lock().unwrap();
             let n = i.schlange.len();
             i.schlange.clear();
-            i.gestoppt = i.zustand != "bereit";
+            let lief = i.zustand != "bereit";
+            i.gestoppt = lief;
             self.gemeldet(&mut i);
-            n
+            (n, lief)
         };
         kopf::abbrechen(&self.griff);
-        self.eintragen("hinweis", if n > 0 { format!("Gestoppt (und {n} wartende Nachrichten verworfen).") } else { "Gestoppt.".into() }, None);
+        // im Leerlauf ohne Erlaubnis gab es nichts zu stoppen – das Kürzel kann auch aus Versehen kommen, dann kein Eintrag
+        if n > 0 || lief || hatte_haende {
+            self.eintragen("hinweis", if n > 0 { format!("Gestoppt (und {n} wartende Nachrichten verworfen).") } else { "Gestoppt.".into() }, None);
+        }
     }
 
     /// Leifs Klick auf „Erlauben“/„Nein“; war Edgars Zug schon vorbei, bekommt er eine Nachricht und macht weiter
@@ -632,6 +640,24 @@ mod tests {
         assert_eq!(konfig::lesen::<Sitzung>(&e.ordner.sitzung()).id.as_deref(), Some("0b7e0a4e-1111-4222-8333-944455556666"));
         assert!(std::fs::read_to_string(e.ordner.system()).unwrap().contains("Du bist Edgar"));
         assert!(std::fs::read_to_string(e.ordner.mcp()).unwrap().contains("--edgar-mcp"));
+        let _ = std::fs::remove_dir_all(&e.ordner.0);
+    }
+
+    /// E304: Der Not-Aus im Leerlauf (das Kürzel kann aus Versehen kommen) schreibt nichts in den Verlauf –
+    /// mit laufender Erlaubnis für den PC schon, und die Erlaubnis ist danach weg
+    #[test]
+    fn notaus_im_leerlauf_schreibt_nichts() {
+        let e = edgar();
+        std::fs::create_dir_all(&e.ordner.0).unwrap();
+        e.stopp();
+        assert!(e.neues(0, None, 0)["eintraege"].as_array().unwrap().is_empty());
+        haende::freie_hand(&e.ordner, 10, jetzt()).unwrap();
+        assert!(!haende::stand(&e.ordner, jetzt())["erlaubnis"].is_null());
+        e.stopp();
+        let n = e.neues(0, None, 0);
+        let texte: Vec<&str> = n["eintraege"].as_array().unwrap().iter().map(|x| x["text"].as_str().unwrap()).collect();
+        assert_eq!(texte, ["Gestoppt."]);
+        assert!(haende::stand(&e.ordner, jetzt())["erlaubnis"].is_null());
         let _ = std::fs::remove_dir_all(&e.ordner.0);
     }
 

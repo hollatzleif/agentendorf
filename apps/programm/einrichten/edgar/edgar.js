@@ -1607,6 +1607,11 @@ const KARTE = {
       art.append(ikon(u.art === 'wecker' ? 'glocke' : 'timer'), el('span', '', ({ pomodoro: 'Pomodoro', timer: 'Timer', wecker: 'Wecker', stoppuhr: 'Stoppuhr' })[u.art] + (u.phase && u.art === 'pomodoro' ? ' · ' + ({ fokus: 'Fokus', kurz: 'Pause', lang: 'lange Pause' })[u.phase] : '')));
       const rest = el('div', 'rest');
       nachId.set(u.id, u);
+      // Pomodoro: Balken für die laufende Phase (ihre Länge steht in den Einstellungen, die das Dorf mitschickt)
+      const phaseMs = u.art === 'pomodoro' ? Number(d.pomodoro?.[u.phase]) * 60_000 : 0;
+      const balken = phaseMs > 0 ? el('div', 'fortschritt' + (u.pausiert ? ' pause' : '')) : null;
+      const fuellung = balken ? balken.appendChild(el('div')) : null;
+      let anteilGezeigt = -1;
       const zeigen = () => {
         const dorfJetzt = Date.now() + versatz;
         const ms = u.pausiert ? u.restMs : u.art === 'stoppuhr' ? dorfJetzt - (u.startMs ?? dorfJetzt) : (u.endeMs || 0) - dorfJetzt;
@@ -1614,10 +1619,15 @@ const KARTE = {
         if (!u.pausiert && u.art !== 'stoppuhr' && u.endeMs && ms <= 0 && !endeGemeldet) { endeGemeldet = true; setTimeout(neu, 500); }
         const t = u.art === 'wecker' && u.endeMs ? new Date(u.endeMs).toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' }) : restText(ms);
         if (rest.textContent !== t) rest.textContent = t;
+        if (fuellung) {
+          const anteil = Math.round(Math.min(1, Math.max(0, 1 - ms / phaseMs)) * 500) / 500;
+          if (anteil !== anteilGezeigt) { anteilGezeigt = anteil; fuellung.style.transform = `scaleX(${anteil})`; }
+        }
       };
       zeigen();
       ticks.push(zeigen);
       k.append(art, rest, el('div', 'titel', u.titel || ''));
+      if (balken) k.append(balken);
       const kn = el('div', 'knoepfe');
       const tun = (aktion) => async () => { await aufruf('edgar_aktion', { art: 'uhr', daten: { aktion, id: u.id } }); neu(); };
       if (u.art !== 'wecker') kn.append(u.pausiert ? symbolKnopf('start', 'Weiter', '', tun('weiter')) : symbolKnopf('pause', 'Pause', '', tun('pause')));
@@ -1797,7 +1807,7 @@ async function sperrlisteLaden(text) {
     const s = await aufruf('edgar_sperrliste', { text: text ?? null });
     $('sperr-eigene').value = s.eigene;
     $('sperr-eingebaut').textContent = 'Eingebaut: ' + s.eingebaut.map((x) => x.replace(/^=/, '')).join(', ');
-    $('notaus-kuerzel').textContent = s.kuerzel.replace('CommandOrControl', stand.betriebssystem === 'macos' ? '⌘' : 'Strg').replace('Space', 'Leertaste').replace('Alt', stand.betriebssystem === 'macos' ? '⌥' : 'Alt');
+    $('notaus-kuerzel').textContent = s.kuerzel.replace('CommandOrControl', stand.betriebssystem === 'macos' ? '⌘' : 'Strg').replace('Shift', stand.betriebssystem === 'macos' ? '⇧' : 'Umschalt').replace('Space', 'Leertaste').replace('Alt', stand.betriebssystem === 'macos' ? '⌥' : 'Alt');
   } catch (err) {
     $('e-fehler').textContent = String(err);
   }

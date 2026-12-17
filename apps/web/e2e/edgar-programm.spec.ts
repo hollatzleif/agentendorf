@@ -148,7 +148,10 @@ async function oeffnen(page: Page, stand: Stand) {
                 laufend: [
                   { id: 'u1', art: 'timer', titel: 'Tee', endeMs: w.__uhrEnde, pausiert: false, restMs: Math.max(0, (w.__uhrEnde as number) - dorfJetzt) },
                   { id: 'stoppuhr', art: 'stoppuhr', titel: 'Stoppuhr', endeMs: null, pausiert: false, restMs: dorfJetzt - (w.__stoppStart as number) },
+                  // auf Wunsch ein Pomodoro: 15 von 25 Minuten Fokus sind um (die Länge der Phase steht in den Einstellungen)
+                  ...(w.__pomodoro ? [{ id: 'pomodoro', art: 'pomodoro', titel: 'Mathe', phase: 'fokus', endeMs: dorfJetzt + 600_000, pausiert: false, restMs: 600_000, runde: 1 }] : []),
                 ],
+                pomodoro: { fokus: 25, kurz: 5, lang: 15, langNach: 4 },
               };
             }
             if (args.art === 'post') return { mails: [{ betreff: 'Rückfrage <i>Abgabe</i>', von: 'Tutorin Anna', antwortNoetig: true, zusammenfassung: 'Fehlt 3b absichtlich?' }, { betreff: 'Rechnung', von: 'Stadtwerke', antwortNoetig: false, zusammenfassung: '' }] };
@@ -205,7 +208,7 @@ async function oeffnen(page: Page, stand: Stand) {
           case 'edgar_protokoll':
             return [{ zeit: Date.now(), tat: 'klicken', text: 'Klick bei 10/20.', bild: '1.jpg' }];
           case 'edgar_sperrliste':
-            return { eigene: '', eingebaut: ['bitwarden', '=edgar'], kuerzel: 'CommandOrControl+Alt+Space' };
+            return { eigene: '', eingebaut: ['bitwarden', '=edgar'], kuerzel: 'CommandOrControl+Shift+Alt+Space' };
           case 'edgar_buehne':
             buehne = args.karte ?? null;
             buehneNr++;
@@ -344,7 +347,7 @@ test('E298: Nein, freie Hand nur nach Rückfrage, Protokoll', async ({ page }) =
   await expect(page.locator('#hand')).toBeHidden();
   expect((await aufrufe(page)).find((a) => a.befehl === 'edgar_erlauben')?.args).toEqual({ nonce: 'n2', ja: false });
   await page.locator('#knopf-einstellungen').click();
-  await expect(page.locator('#notaus-kuerzel')).toHaveText('Strg+Alt+Leertaste');
+  await expect(page.locator('#notaus-kuerzel')).toHaveText('Strg+Umschalt+Alt+Leertaste');
   await page.getByRole('button', { name: '30 min' }).click();
   await expect(page.locator('#dialog')).toContainText('30 Minuten freie Hand?');
   await page.keyboard.press('Escape'); // Escape = nein
@@ -701,7 +704,7 @@ test('E301: langsames Dorf – die Uhren-Karte kommt trotzdem an, wird nicht im 
   type W = { __dorfPause: number; __dorfKaputt: boolean; __dorfOffenMax: Record<string, number>; __TAURI_INTERNALS__: { invoke(b: string, a: unknown): Promise<unknown> } };
   const zeigen = (art: string) => page.evaluate((a) => (window as unknown as W).__TAURI_INTERNALS__.invoke('edgar_buehne', { karte: { art: a, titel: null, text: null, chatId: null } }), art);
   // das Dorf braucht länger als der Takt der Karte (3 s): früher wurde dann jede Antwort als überholt verworfen
-  // beim Start hat die Ruhe-Bühne „Heute“ genau einmal geholt (der Status-Abruf stößt keinen zweiten an)
+  // beim Start hat die Ruhe-Bühne „Heute“ nie zweimal zugleich geholt (der Status-Abruf stößt keinen zweiten Abruf daneben an)
   expect(await page.evaluate(() => (window as unknown as W).__dorfOffenMax)).toEqual({ heute: 1 });
   await page.evaluate(() => { const w = window as unknown as W; w.__dorfPause = 4000; w.__dorfOffenMax = {}; });
   await zeigen('uhren');
@@ -1040,6 +1043,14 @@ test('E303: eben Abgehaktes bleibt stehen und lässt sich zurücknehmen, obwohl 
   await expect(page.locator('#buehne-inhalt .uhr-karte.klingelt .titel')).toHaveText('Tee');
   await page.locator('#buehne-inhalt .uhr-karte.klingelt').getByRole('button', { name: 'Leise' }).click();
   await expect.poll(aktionen).toContainEqual({ art: 'uhr', daten: { aktion: 'leise', id: 'k1' } });
+  // der Pomodoro zeigt, wie weit die Phase ist (15 von 25 Minuten) – ein Timer hat keinen Balken (das Dorf nennt seine Länge nicht)
+  await page.evaluate(() => { const w = window as unknown as { __pomodoro: boolean; __klingelt: unknown[] }; w.__pomodoro = true; w.__klingelt = []; });
+  const pomodoro = page.locator('#buehne-inhalt .uhr-karte', { hasText: 'Pomodoro' });
+  await expect(pomodoro.locator('.fortschritt > div')).toHaveCount(1, { timeout: 8000 });
+  const anteil = await pomodoro.locator('.fortschritt > div').evaluate((k) => Number(/scaleX\(([\d.]+)\)/.exec((k as HTMLElement).style.transform)?.[1]));
+  expect(anteil).toBeGreaterThan(0.55);
+  expect(anteil).toBeLessThan(0.65);
+  await expect(page.locator('#buehne-inhalt .uhr-karte .fortschritt')).toHaveCount(1);
   // Edgar tut etwas im Dorf: Die Karte frischt gleich auf (Ankündigung der Tat) – und noch einmal, wenn die Tat durch
   // ist (der nächste Eintrag). Vorher blieb nach einer langsamen Tat der alte Stand bis zum nächsten Takt stehen.
   type WE = { __eintrag: (von: string, text: string, karte?: unknown) => void; __live: (t: string) => void; __antwort: (t: string) => void };

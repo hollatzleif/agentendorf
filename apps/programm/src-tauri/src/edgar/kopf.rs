@@ -5,7 +5,7 @@
 //! und `--setting-sources user`, damit nichts aus Projektordnern hineinkommt. Die Nachricht geht über stdin,
 //! nie als Argument (Länge, Anführungszeichen unter Windows). Das Gespräch geht mit `--resume <sitzung>` weiter.
 use serde_json::Value;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -199,7 +199,7 @@ pub fn lauf(claude: &Path, ordner: &Ordner, sitzung: Option<&str>, nachricht: &s
     // stderr nebenher lesen (sonst kann der Puffer volllaufen); nur das Ende behalten
     let fehlertext = std::thread::spawn(move || {
         let mut t = String::new();
-        for z in BufReader::new(err).lines().map_while(Result::ok) {
+        for z in zeilen(err) {
             t.push_str(&z);
             t.push('\n');
             vorn_kuerzen(&mut t, 4000, 2000);
@@ -209,7 +209,7 @@ pub fn lauf(claude: &Path, ordner: &Ordner, sitzung: Option<&str>, nachricht: &s
     let _ = ein.write_all(nachricht.as_bytes());
     drop(ein);
     let mut ende = None;
-    for z in BufReader::new(aus).lines().map_while(Result::ok) {
+    for z in zeilen(aus) {
         for e in zeile(&z) {
             if matches!(e, Ereignis::Ende { .. }) {
                 ende = Some(e.clone());
@@ -233,6 +233,19 @@ pub fn lauf(claude: &Path, ordner: &Ordner, sitzung: Option<&str>, nachricht: &s
             }
         }
     }
+}
+
+/// Zeilen bis zum echten Ende lesen. `lines()` hört beim ersten Byte auf, das kein UTF-8 ist (cmd.exe meldet in der
+/// OEM-Codepage): Bei stderr ging so der Grund verloren, bei stdout hätte der Zug gehangen, solange claude lebt.
+fn zeilen(r: impl Read) -> impl Iterator<Item = String> {
+    let mut r = BufReader::new(r);
+    std::iter::from_fn(move || {
+        let mut puffer = Vec::new();
+        match r.read_until(b'\n', &mut puffer) {
+            Ok(n) if n > 0 => Some(String::from_utf8_lossy(&puffer).trim_end_matches(['\r', '\n']).to_string()),
+            _ => None,
+        }
+    })
 }
 
 /// die letzten `bytes` eines Textes – nie mitten in einem Zeichen geschnitten (sonst stürzt das Programm bei Umlauten ab)
@@ -286,6 +299,14 @@ pub fn abbrechen(griff: &Griff) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zeilen_lesen_uebersteht_fremde_bytes() {
+        // „ä“ in der OEM-Codepage (0x84) ist kein UTF-8 – die Zeile kommt trotzdem an, und die nächste auch
+        let v: Vec<String> = zeilen(&b"Der Befehl \x84 ist falsch\r\n{\"type\":\"result\"}\nohne Ende"[..]).collect();
+        assert_eq!(v, ["Der Befehl \u{fffd} ist falsch", "{\"type\":\"result\"}", "ohne Ende"]);
+        assert_eq!(zeilen(&b""[..]).count(), 0);
+    }
 
     #[test]
     fn ende_schneidet_nie_im_zeichen() {

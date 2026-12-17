@@ -255,6 +255,11 @@ pub fn bedienen(netz: Option<&dyn Netz>, pc: &mut dyn Pc, ordner: &Ordner, ein: 
 
 /// Einstieg `--edgar-mcp`
 pub fn starten() {
+    // Windows: Dieser Prozess baut keine Ereignisschleife (die setzt sonst die DPI-Wahrnehmung). Ohne sie rechnet
+    // Windows Mausziele und -ort bei 125/150 % Skalierung um, das Bildschirmfoto aber nicht – Klicks lägen daneben.
+    // Muss vor dem ersten Foto und der ersten Mausbewegung stehen; schon gesetzt = Fehler, den wir übergehen.
+    #[cfg(windows)]
+    let _ = enigo::set_dpi_awareness();
     let Some(o) = std::env::var_os("EDGAR_ORDNER").map(|p| Ordner(p.into())) else {
         eprintln!("EDGAR_ORDNER fehlt");
         std::process::exit(2);

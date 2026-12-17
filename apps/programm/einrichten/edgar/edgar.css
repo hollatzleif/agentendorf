@@ -321,7 +321,9 @@ section { position: relative; background: var(--flaeche); border-radius: var(--r
 .liste li .neben { color: var(--text2); font-size: 0.85rem; margin-top: 0.12rem; display: flex; gap: 0.3rem; align-items: center; flex-wrap: wrap; }
 .liste li .neben .ikon { width: 1em; height: 1em; color: var(--orange); }
 .liste li .neben .wann.rot { color: var(--rot); font-weight: 500; } .liste li .neben .wann.orange { color: var(--orange); font-weight: 500; }
-.liste li.erledigt .haupttext { color: var(--text3); text-decoration: line-through; }
+/* durchgestrichen wird nur der Titel – die Zeile darunter (Serie, Fach, Uhrzeit) bleibt lesbar */
+.liste li.erledigt .haupttext { color: var(--text3); }
+.liste li.erledigt .haupttext > :first-child { text-decoration: line-through; }
 .liste li.vorbei .haupttext, .liste li.vorbei .zeit { color: var(--text3); }
 .liste li .zeit { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 3.3em; color: var(--blau); }
 .liste li .zeit .ikon { width: 1.2em; height: 1.2em; }
@@ -341,12 +343,18 @@ section { position: relative; background: var(--flaeche); border-radius: var(--r
 .klein-rund { width: 1.9rem; height: 1.9rem; padding: 0; display: grid; place-items: center; }
 .uhren { display: grid; gap: 0.8rem; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); }
 /* die Ziffern richten sich nach der Breite ihrer Karte (vier Uhren nebeneinander stießen sonst an den Rand) */
-.uhr-karte { background: var(--flaeche2); border-radius: 22px; padding: 1.1rem 1rem 1rem; text-align: center; container-type: inline-size; }
+.uhr-karte { background: var(--flaeche2); border-radius: 22px; padding: 1.1rem 1rem 1rem; text-align: center; container-type: inline-size; display: flex; flex-direction: column; align-items: center; }
 .uhr-karte .art { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--text2); font-size: 0.88rem; font-weight: 500; }
 .uhr-karte .art .ikon { color: var(--orange); }
 .uhr-karte .rest { font: 600 clamp(2rem, min(14vh, 23cqi), 6.5rem)/1.1 var(--rund); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; margin: 0.15rem 0; }
 .uhr-karte .titel { color: var(--text2); min-height: 1.3em; }
-.uhr-karte .knoepfe { display: flex; gap: 0.6rem; justify-content: center; margin-top: 0.8rem; }
+/* Pomodoro: wie weit die Phase ist (die Länge der Phase kennt das Dorf; bei Timern schickt es sie nicht mit) */
+.uhr-karte .fortschritt { height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--text) 12%, transparent); margin-top: 0.7rem; width: min(78%, 16rem); flex: none; overflow: hidden; }
+.uhr-karte .fortschritt > div { height: 100%; border-radius: 2px; background: var(--orange); transform-origin: 0 50%; transform: scaleX(0); transition: transform 0.3s linear; }
+.uhr-karte .fortschritt.pause > div { background: var(--text3); }
+@media (prefers-reduced-motion: reduce) { .uhr-karte .fortschritt > div { transition: none; } }
+/* die Knöpfe stehen in allen Karten auf einer Höhe – auch wenn eine den Balken hat */
+.uhr-karte .knoepfe { display: flex; gap: 0.6rem; justify-content: center; margin-top: auto; padding-top: 0.8rem; }
 .uhr-karte .knoepfe button { width: 2.9rem; height: 2.9rem; padding: 0; display: grid; place-items: center; color: var(--text); }
 .uhr-karte .knoepfe button .ikon { width: 1.35rem; height: 1.35rem; }
 .uhr-karte .knoepfe button.gefahr { color: var(--rot); background: color-mix(in srgb, var(--rot) 18%, transparent); }
