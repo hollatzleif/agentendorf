@@ -56,6 +56,7 @@
         <symbol id="i-winkel" viewBox="0 0 24 24"><path d="M9 5.5l6.5 6.5L9 18.5" /></symbol>
         <symbol id="i-tuer" viewBox="0 0 24 24"><path d="M6 20.5V5a1.5 1.5 0 0 1 1.5-1.5h9A1.5 1.5 0 0 1 18 5v15.5M4 20.5h16M14.5 12.5h.01" /></symbol>
         <symbol id="i-flieger" viewBox="0 0 24 24"><path d="M20.5 4 3.5 11l6 2.5 2.5 6.5zM9.5 13.5 20.5 4" /></symbol>
+        <symbol id="i-mikro" viewBox="0 0 24 24"><rect x="9" y="3.5" width="6" height="11" rx="3" /><path d="M5.8 11.5a6.2 6.2 0 0 0 12.4 0M12 17.7v2.8" /></symbol>
         <symbol id="i-mond" viewBox="0 0 24 24"><path d="M19.5 14.5A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10z" /></symbol>
       </defs>
     </svg>
@@ -112,7 +113,12 @@
         <div id="verlauf" class="verlauf" role="log" aria-live="polite" aria-busy="true"></div>
         <div class="unten" id="unten">
           <button id="runter" class="rund runter" type="button" title="Zum Ende" aria-label="Zum Ende des Gesprächs" tabindex="-1"><svg class="ikon"><use href="#i-pfeil-runter" /></svg></button>
+          <!-- E311: Edgar meldet sich von selbst – höchstens drei Hinweise, sie verschwinden wieder -->
+          <div id="hinweise" class="hinweise" role="status" aria-live="polite" hidden></div>
           <div id="wartet" class="wartet" hidden></div>
+          <!-- E311: Kopiertes (Kürzel) wartet als Chip, Sprechen zeigt ein Band -->
+          <div id="ablage" class="chip-band" hidden><svg class="ikon"><use href="#i-kopie" /></svg><span id="ablage-text"></span><button id="ablage-weg" class="rund" type="button" title="Nicht mitschicken" aria-label="Kopiertes nicht mitschicken"><svg class="ikon"><use href="#i-x" /></svg></button></div>
+          <div id="sprechen" class="chip-band sprechen" role="status" hidden><span class="pegel" aria-hidden="true"><i></i><i></i><i></i></span><span id="sprechen-text"></span><button id="sprechen-los" type="button" hidden>Senden</button><button id="sprechen-weg" class="rund" type="button" title="Verwerfen" aria-label="Aufnahme verwerfen"><svg class="ikon"><use href="#i-x" /></svg></button></div>
           <div class="schnell" id="schnell">
             <button type="button" data-text="Was steht heute an?">Heute</button>
             <button type="button" data-text="Zeig mir meine offenen To-dos.">To-dos</button>
@@ -121,6 +127,7 @@
           </div>
           <form id="eingabe" class="eingabe">
             <textarea id="text" rows="1" placeholder="Nachricht an Edgar" spellcheck="true" enterkeyhint="send" aria-label="Nachricht an Edgar"></textarea>
+            <button id="mikro" class="mikro" type="button" title="Sprechen" aria-label="Mit Edgar sprechen" aria-pressed="false" hidden><svg class="ikon"><use href="#i-mikro" /></svg></button>
             <button id="stopp" class="stopp" type="button" title="Stopp (Not-Aus)" aria-label="Stopp" hidden><svg class="ikon"><use href="#i-stopp" /></svg></button>
             <button id="senden" class="senden" type="submit" title="Senden (Enter)" aria-label="Senden" disabled><svg class="ikon"><use href="#i-pfeil-hoch" /></svg></button>
           </form>
@@ -176,6 +183,7 @@
           <div class="gruppe">
             <div class="schritt">
               <p class="leise">Programme und Spiele startet Edgar direkt. Ansehen, Klicken und Tippen nur, wenn du sein Vorhaben erlaubst. Not-Aus: <b id="notaus-kuerzel">Strg+Umschalt+Alt+Leertaste</b>, Maus in die Ecke oben links oder Stopp.</p>
+              <p class="leise">Von überall: <b id="holen-kuerzel">Strg+Umschalt+Alt+E</b> holt Edgar nach vorn und gibt ihm mit, was du gerade kopiert hast (nur dann liest er die Zwischenablage). <span id="sprechen-hilfe"><b id="sprechen-kuerzel">Strg+Umschalt+Alt+S</b> – sprechen, noch einmal drücken zum Senden.</span></p>
             </div>
             <div class="reihe">
               <span>Freie Hand</span>

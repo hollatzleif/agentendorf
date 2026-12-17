@@ -73,8 +73,14 @@ geraet() { curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: applicati
 geraet "$DORF/api/geraet/edgar/dateien" | grep -q "$MARKE" || { echo "FEHLER: memory.md im Vault hat Edgars Fassung nicht"; exit 1; }
 geraet -X POST -d '{}' "$DORF/api/geraet/edgar/post" | grep -q '"weg":true' || { echo "FEHLER: das Dorf hält Leif nicht für weg"; exit 1; }
 [ -s "$KONF/app.agentendorf.edgar/edgar/persoenlichkeit.md" ] || { echo "FEHLER: personality.md kam nicht auf den PC"; exit 1; }
+# E311: ein Auftrag an den Bürgermeister (wie über Edgars Werkzeug) – ist er fertig, meldet Edgar es als Hinweis
+BM=$(geraet -X POST -H "X-Vorgang: selbsttest-bm-$MARKE" -d '{"text":"Selbsttest: sag kurz Hallo"}' "$DORF/api/geraet/buergermeister" | python3 -c 'import json,sys; print(json.load(sys.stdin)["chatId"])')
+for _ in $(seq 1 50); do geraet "$DORF/api/geraet/buergermeister/$BM" | grep -q '"status":"laeuft"' || break; sleep 0.2; done
+printf '{"chats":[["%s",%s]]}\n' "$BM" "$(date +%s%3N)" > "$KONF/app.agentendorf.edgar/edgar/auftraege.json"
 # zurück am PC (keine Leerlauf-Angabe) → das Dorf erfährt es
 AUS=$(lauf Edgar)
+echo "$AUS" | grep -q 'SELBSTTEST hinweise 1' || { echo "FEHLER: Edgar hat den fertigen Auftrag nicht als Hinweis bekommen"; echo "$AUS" | tail -30; exit 1; }
+grep -q "$BM" "$KONF/app.agentendorf.edgar/edgar/hinweise-gesehen.json" || { echo "FEHLER: der Hinweis wurde nicht als gesehen gemerkt"; exit 1; }
 echo "$AUS" | grep -q 'SELBSTTEST weg gemeldet false' || { echo "FEHLER: die Rückkehr wurde dem Dorf nicht gemeldet"; echo "$AUS" | tail -30; exit 1; }
 geraet -X POST -d '{}' "$DORF/api/geraet/edgar/post" | grep -q '"weg":false' || { echo "FEHLER: das Dorf hält Leif noch für weg"; exit 1; }
 echo "Selbsttest bestanden: erlaubt nur, was freigegeben ist."

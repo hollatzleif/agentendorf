@@ -259,6 +259,41 @@ section { position: relative; background: var(--flaeche); border-radius: var(--r
 .weg-band .ikon { flex: none; width: 1.1em; height: 1.1em; color: var(--blau); }
 .weg-band button { flex: none; font-size: 0.78rem; padding: 0.2rem 0.75rem; }
 #knopf-weg[aria-pressed="true"] { background: var(--blau); color: #fff; }
+/* E311: Hinweise über der Eingabe – leise, höchstens drei */
+.hinweise { display: flex; flex-direction: column; gap: 0.3rem; margin: 0 0.6rem 0.4rem; }
+.hinweise[hidden] { display: none; }
+.hinweis-zeile { display: flex; align-items: center; gap: 0.5rem; padding: 0.3rem 0.35rem 0.3rem 0.7rem; border-radius: 0.9rem; font-size: 0.82rem;
+  background: var(--glas); border: 0.5px solid var(--glas-rand); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6); }
+.hinweis-zeile.neu { animation: herein 0.35s var(--feder-spring); }
+.hinweis-zeile > .ikon { flex: none; width: 1.1em; height: 1.1em; color: var(--blau); }
+.hinweis-zeile[data-art="frist"] > .ikon, .hinweis-zeile[data-art="termin"] > .ikon { color: var(--orange); }
+.hinweis-zeile[data-art="buergermeister"] > .ikon { color: var(--gruen); }
+.hinweis-zeile .was { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hinweis-zeile .was b { font-weight: 600; margin-right: 0.35em; }
+.hinweis-zeile .was span { color: var(--text2); }
+.hinweis-zeile button { flex: none; font-size: 0.78rem; padding: 0.2rem 0.7rem; }
+.hinweis-zeile button.rund, .chip-band button.rund { width: 1.7rem; height: 1.7rem; padding: 0; display: grid; place-items: center; background: transparent; color: var(--text2); }
+.hinweis-zeile button.rund .ikon, .chip-band button.rund .ikon { width: 0.95em; height: 0.95em; }
+.chip-band { display: flex; align-items: center; gap: 0.5rem; margin: 0 0.6rem 0.4rem; padding: 0.3rem 0.35rem 0.3rem 0.75rem; border-radius: 0.9rem; font-size: 0.82rem;
+  background: color-mix(in srgb, var(--blau) 12%, var(--flaeche)); }
+.chip-band[hidden] { display: none; }
+.chip-band > .ikon { flex: none; width: 1.05em; height: 1.05em; color: var(--blau); }
+.chip-band > span:not(.pegel) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip-band > button:not(.rund) { flex: none; font-size: 0.78rem; padding: 0.2rem 0.75rem; background: var(--blau); color: #fff; }
+.chip-band.sprechen[data-art="fehler"] { background: color-mix(in srgb, var(--rot) 14%, var(--flaeche)); }
+.pegel { flex: none; display: inline-flex; gap: 2px; align-items: center; height: 1em; }
+.pegel i { width: 3px; height: 40%; border-radius: 2px; background: var(--rot); }
+.chip-band.sprechen[data-art="hoert"] .pegel i { animation: pegel 0.9s ease-in-out infinite; }
+.chip-band.sprechen[data-art="hoert"] .pegel i:nth-child(2) { animation-delay: 0.15s; }
+.chip-band.sprechen[data-art="hoert"] .pegel i:nth-child(3) { animation-delay: 0.3s; }
+.chip-band.sprechen[data-art="schreibt"] .pegel i { background: var(--blau); animation: pegel 1.4s ease-in-out infinite; }
+.chip-band.sprechen[data-art="fehler"] .pegel { display: none; }
+@keyframes pegel { 0%, 100% { height: 30%; } 50% { height: 100%; } }
+@media (prefers-reduced-motion: reduce) { .pegel i { animation: none !important; height: 70%; } }
+.mikro { width: 2.1rem; height: 2.1rem; padding: 0; flex: none; display: grid; place-items: center; background: transparent; color: var(--text2); }
+.mikro[aria-pressed="true"] { background: var(--rot); color: #fff; }
+.mikro:hover:where(.maus *) { background: var(--fuellung2); }
+.mikro[aria-pressed="true"]:hover:where(.maus *) { background: color-mix(in srgb, var(--rot) 88%, #fff); }
 .quelle { display: flex; align-items: center; gap: 0.25em; font-size: 0.7rem; opacity: 0.82; margin-top: 0.15rem; white-space: nowrap; }
 .quelle .ikon { width: 1em; height: 1em; }
 .nachricht.hinweis.telegram { color: color-mix(in srgb, var(--blau) 70%, var(--text2)); }
@@ -499,6 +534,7 @@ img { -webkit-user-drag: none; }
   button::before { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); }
   .kopfzeile button::before { width: calc(100% + 0.45rem); }
   .eingabe button::before { width: calc(100% + 0.3rem); }
+  .hinweis-zeile button::before, .chip-band button::before { width: calc(100% + 0.4rem); }
   .tat button::before { height: calc(100% + 0.5rem); }
   .protokoll .eintrag button::before { height: calc(100% + 0.9rem); }
   /* der Haken sitzt in einer Zeile mit 0,7rem Polster: Die Fläche bleibt genau in der Zeile (sonst wird die Liste um

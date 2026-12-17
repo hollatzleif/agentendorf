@@ -8,6 +8,8 @@ import type { Uhr } from './uhr.js';
 import { tokenHash } from './auth/sitzungen.js';
 import type { Drossel } from './auth/drossel.js';
 import { edgarGeraetRouten } from './edgar.js';
+import { istHochgeladen } from './agenten/leine.js';
+import { istFremdinhalt } from './agenten/werkzeuge.js';
 import { DorfFehler } from './fehler.js';
 import type { Einmalig } from './idempotenz.js';
 import { terminAusAngaben } from './kalender-google.js';
@@ -559,6 +561,67 @@ export function geraeteRouten(app: FastifyInstance, a: Abhaengigkeiten, o: { ger
     return { status: laufStatus(d.status), nachrichten };
   });
 
+  // ---- E311: Edgar meldet sich von selbst – was GERADE zählt, vom Code zusammengesucht (keine KI, nichts gespeichert).
+  // Jeder Hinweis hat einen festen Schlüssel; das Programm merkt sich, was es schon gezeigt hat. chats = Bürgermeister-
+  // Aufträge, die Edgar selbst gegeben hat (nur deren Ergebnis meldet er – alles andere sieht Leif im Dorf).
+  app.get('/api/geraet/edgar/hinweise', async (req) => {
+    const { chats } = z.object({ chats: z.string().max(1100).default('') }).parse(req.query);
+    const jetzt = uhr.jetzt();
+    const heute = tagIn(jetzt);
+    const hinweise: EdgarHinweis[] = [];
+    for (const t of await tagesTermine(heute).catch(() => [])) {
+      if (t.art === 'termin' && !t.ganztags && t.start > jetzt && t.start - jetzt <= HINWEIS_TERMIN_MS)
+        hinweise.push({ schluessel: `termin:${t.id ?? t.text}:${t.start}`, art: 'termin', titel: kurz(t.text, 80), text: `beginnt um ${uhrzeitIn(t.start)}`, bisMs: t.start + 5 * 60_000 });
+      if (t.art === 'frist' && !t.erledigt && t.start > jetzt)
+        hinweise.push({ schluessel: `frist:${t.id ?? t.text}:${heute}`, art: 'frist', titel: kurz(t.text, 80), text: `heute fällig, bis ${uhrzeitIn(t.start)}`, bisMs: t.start });
+    }
+    for (const f of a.agenten.freigaben.liste('offen').slice(0, 10))
+      hinweise.push({ schluessel: `freigabe:${f.id}`, art: 'freigabe', titel: kurz(f.titel, 80), text: `wartet auf dich (${f.gebaeude})`, bisMs: null });
+    const ab = mitternacht(heute);
+    for (const m of a.postbote.uebersicht().mails) {
+      if (Date.parse(m.datum) < ab) break; // neueste zuerst
+      if (m.antwortNoetig) hinweise.push({ schluessel: `post:${m.id}`, art: 'post', titel: kurz(m.betreff, 80), text: `von ${kurz(m.von, 60)} – braucht eine Antwort`, bisMs: null });
+    }
+    const ids = [...new Set(chats.split(',').map((x) => x.trim()).filter((x) => /^[A-Za-z0-9_-]{1,100}$/.test(x)))].slice(0, 10);
+    for (const id of ids) {
+      let d: ReturnType<typeof a.agenten.chatDetail>;
+      try {
+        if (a.agenten.chatZeile(id).rolle !== 'buergermeister') continue;
+        d = a.agenten.chatDetail(id);
+      } catch {
+        continue; // gelöscht oder nie da gewesen
+      }
+      const status = laufStatus(d.status);
+      if (status === 'laeuft') continue;
+      const letzte = [...d.nachrichten].reverse().find((n) => n.rolle === 'agent');
+      const ohne = (letzte?.text ?? '').split(/^##\s*Zusammenfassung/m)[0]!.trim() || letzte?.text || '';
+      hinweise.push({
+        schluessel: `bm:${id}:${status}:${letzte?.id ?? ''}`,
+        art: 'buergermeister',
+        titel: kurz(d.titel.replace(/^Bürgermeister:\s*/, ''), 80),
+        text: status === 'fertig' ? 'ist fertig' : status === 'wartet' ? 'wartet auf deine Freigabe' : 'hat einen Fehler gemeldet',
+        bisMs: null,
+        chatId: id,
+        ergebnis: kuerzen(ohneMarkdown(ohne), 1200),
+      });
+    }
+    return { jetztMs: jetzt, hinweise };
+  });
+
+  // ---- E311: Edgar liest im Vault (nur lesen; Textdateien, gekürzt). Fremdes markiert, das Programm hüllt es ein. ----
+  app.get('/api/geraet/vault/suche', async (req) => {
+    const { q } = z.object({ q: z.string().trim().min(1, 'Suchbegriff fehlt').max(200) }).parse(req.query);
+    return { treffer: a.suche.suchen(q, 15).map((t) => ({ pfad: t.pfad, titel: t.titel, ausschnitt: kurz(t.ausschnitt.replace(/[«»]/g, ''), 240) })) };
+  });
+  app.get('/api/geraet/vault/datei', async (req) => {
+    const { pfad } = z.object({ pfad: z.string().trim().min(1).max(500) }).parse(req.query);
+    const ext = pfad.toLowerCase().match(/\.[a-z0-9]+$/)?.[0] ?? '';
+    if (!VAULT_TEXT.includes(ext)) throw new DorfFehler(415, `Edgar liest nur Textdateien (${VAULT_TEXT.join(', ')}) – für PDFs und Word hilft der Bürgermeister.`);
+    const d = await a.vault.lesen(pfad);
+    const gekuerzt = d.inhalt.length > VAULT_MAX_ZEICHEN;
+    return { pfad: d.pfad, inhalt: gekuerzt ? d.inhalt.slice(0, VAULT_MAX_ZEICHEN) : d.inhalt, gekuerzt, laenge: d.inhalt.length, fremd: istFremdinhalt(d.inhalt) || istHochgeladen(d.pfad) };
+  });
+
   // ---- Freigaben ----
   app.get('/api/geraet/freigaben', async () => ({
     freigaben: a.agenten.freigaben
@@ -713,6 +776,22 @@ export async function spracheErkennen(rr: Abhaengigkeiten['agenten']['rechenraum
 
 /** E289: Diktat in der App – höchstens ≈ 10 min (16 kHz, 16 Bit, mono = 32 KB/s; der Browser rechnet vorher um) */
 export const DIKTAT_MAX_BYTES = 20 * 1024 * 1024;
+
+/** E311: ein Hinweis für Edgar (bisMs = danach nicht mehr zeigen) */
+export interface EdgarHinweis {
+  schluessel: string;
+  art: 'termin' | 'frist' | 'freigabe' | 'post' | 'buergermeister';
+  titel: string;
+  text: string;
+  bisMs: number | null;
+  chatId?: string;
+  ergebnis?: string;
+}
+/** so früh meldet Edgar einen Termin */
+export const HINWEIS_TERMIN_MS = 10 * 60_000;
+const VAULT_TEXT = ['.md', '.txt', '.csv', '.json', '.markdown', '.yaml', '.yml'];
+/** so viel Text gibt das Dorf Edgar je Datei (er fasst zusammen, kein ganzes Buch) */
+export const VAULT_MAX_ZEICHEN = 20_000;
 
 /** E194: höchstens ≈ 60 s Sprache (16 kHz, 16 Bit, mono = 32 KB/s) */
 export const SPRACHE_MAX_BYTES = 2 * 1024 * 1024;

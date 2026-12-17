@@ -228,6 +228,10 @@ function modalSetzen() {
 }
 const meldung = (titel, text) => frage(titel, text, { nein: null });
 /** führt etwas aus, das Leif angestoßen hat – geht es schief, erfährt er es (nie still) */
+/** ein Teil der Anzeige, der scheitert, hält den Rest nicht auf (E300) */
+function still(tun) {
+  try { tun(); } catch (err) { console.error(err); }
+}
 async function versuche(tun, titel = 'Das hat nicht geklappt') {
   try {
     return await tun();
@@ -683,12 +687,22 @@ function kuerzen() {
   letztesTop = verlauf.scrollTop; // das Wegschneiden oben ist kein Rollen von Leif
 }
 
+// woher Leifs Nachricht kam – E310: per Telegram (Leif war weg), E311: gesprochen bzw. mit Kopiertem
+const QUELLE = { telegram: ['flieger', 'per Telegram'], sprache: ['mikro', 'gesprochen'], ablage: ['kopie', 'mit Kopiertem'] };
+function quelleMarke(quelle) {
+  const [symbol, text] = QUELLE[quelle] || [];
+  if (!symbol) return null;
+  const q = el('div', 'quelle');
+  q.append(ikon(symbol), el('span', '', text));
+  return q;
+}
+
 function eintragBauen(e) {
   let k;
   if (e.von === 'leif') {
     k = el('div', 'nachricht leif', e.text);
-    // E310: kam per Telegram (Leif war weg)
-    if (e.quelle === 'telegram') { const q = el('div', 'quelle'); q.append(ikon('flieger'), el('span', '', 'per Telegram')); k.append(q); }
+    const q = quelleMarke(e.quelle);
+    if (q) k.append(q);
   }
   else if (e.von === 'edgar') { k = el('div', 'nachricht edgar'); k.append(markdown(e.text)); }
   else if (e.von === 'werkzeug') k = tatZeile(...werkzeugText(e.text, e.karte));
@@ -713,7 +727,10 @@ function eintragZeigen(e, neu) {
   if (e.von === 'leif') {
     const i = offen.findIndex((o) => o.text === e.text);
     if (i >= 0) {
-      offen.splice(i, 1)[0].knoten.classList.remove('offen');
+      const k = offen.splice(i, 1)[0].knoten;
+      k.classList.remove('offen');
+      const q = quelleMarke(e.quelle);
+      if (q && !k.querySelector('.quelle')) k.append(q);
       return;
     }
   }
@@ -853,6 +870,9 @@ async function abfragen(warten = 0) {
   $('wartet').hidden = !n.wartend;
   $('wartet').textContent = n.wartend ? `Noch ${n.wartend} Nachricht${n.wartend > 1 ? 'en' : ''} in der Schlange` : '';
   wegZeigen(n.weg);
+  still(() => hinweiseZeigen(n.hinweise || []));
+  still(() => ablageZeigen(n.ablage || null));
+  still(() => sprechenZeigen(n));
   handZeigen(n.haende || {});
   const steuer = !!n.haende?.erlaubnis;
   if ((app.dataset.steuer === 'an') !== steuer) {
@@ -912,6 +932,85 @@ async function wegSetzen(weg) {
   }
 }
 
+// E311: Hinweise über der Eingabe – Edgar meldet sich von selbst (Termin gleich, Frist heute, Freigabe, wichtige
+// Mail, Bürgermeister fertig). Höchstens drei, Leif klickt sie weg oder lässt sie ablaufen. Text nur als Text.
+const HINWEIS_SYMBOL = { termin: 'kalender', frist: 'hut', freigabe: 'schloss', post: 'brief', buergermeister: 'saeulen' };
+const HINWEIS_KARTE = { termin: 'termine', frist: 'fristen', freigabe: 'freigaben', post: 'post', buergermeister: 'buergermeister' };
+const hinweiseGesehen = new Set();
+let hinweiseRoh = '';
+function karteVonLeif(karte) {
+  // Leifs Klick gilt auch, wenn gerade das Live-Bild oder das Protokoll auf der Bühne steht
+  if (buehnenModus !== 'karte') { buehnenModus = 'karte'; pcBildName = ''; karteVorBild = letzterStand.haende?.letztes?.bild || ''; }
+  return aufruf('edgar_buehne', { karte }).then(() => abfragen());
+}
+function hinweiseZeigen(liste) {
+  const roh = JSON.stringify(liste.map((h) => [h.schluessel, h.titel, h.text]));
+  if (roh === hinweiseRoh) return;
+  hinweiseRoh = roh;
+  const neu = liste.filter((h) => !hinweiseGesehen.has(h.schluessel));
+  const zeilen = liste.map((h) => {
+    const z = el('div', 'hinweis-zeile');
+    z.dataset.art = h.art;
+    if (!erstesMal && neu.includes(h)) z.classList.add('neu');
+    const was = el('span', 'was');
+    was.append(el('b', '', h.titel), el('span', '', h.text));
+    was.title = `${h.titel} – ${h.text}`;
+    const weg = () => { z.remove(); if (!$('hinweise').childElementCount) $('hinweise').hidden = true; return aufruf('edgar_hinweis_weg', { schluessel: h.schluessel }); };
+    const zeigen = knopf('Zeigen', '', async () => {
+      // nur der Auftrag hat einen eigenen Titel – Termine, Fristen … zeigt die Bühne als ganze Liste
+      const karte = h.art === 'buergermeister' ? { art: 'buergermeister', titel: h.titel, chatId: h.chat_id } : { art: HINWEIS_KARTE[h.art] || 'heute', titel: null };
+      await karteVonLeif(karte);
+      await weg();
+    });
+    z.append(ikon(HINWEIS_SYMBOL[h.art] || 'glocke'), was, zeigen, symbolKnopf('x', 'Ausblenden', 'rund', weg));
+    return z;
+  });
+  $('hinweise').replaceChildren(...zeilen);
+  $('hinweise').hidden = !zeilen.length;
+  for (const h of liste) hinweiseGesehen.add(h.schluessel);
+  // Edgar winkt einmal und sagt, worum es geht – nicht beim ersten Bild (das ist kein „neu“)
+  if (!erstesMal && neu.length) {
+    kurzerZustand('zeigt', 4000, neu[0].titel);
+    figur.d3?.winken();
+    figurZeigen(letzterStand.zustand || 'bereit');
+  }
+}
+
+// E311: Kopiertes (Kürzel „Edgar holen“) – wartet als Chip, geht mit der nächsten Nachricht mit
+let ablageDa = false;
+function ablageZeigen(a) {
+  ablageDa = !!a;
+  $('ablage').hidden = !a;
+  $('ablage-text').textContent = a ? `Kopiertes mitschicken: „${a.vorschau.replace(/\s+/g, ' ').trim()}${a.laenge > a.vorschau.length ? ' …' : ''}“` : '';
+  hoeheAnpassen();
+}
+$('ablage-weg').addEventListener('click', () => versuche(() => { ablageZeigen(null); return aufruf('edgar_ablage_weg').then(() => abfragen()); }));
+
+// E311: Sprechen – Knopf oder Kürzel: drücken, sprechen, noch einmal drücken
+let sprechenFaehig = false;
+let sprechenZustand = '';
+function sprechenZeigen(n) {
+  sprechenFaehig = !!n.faehig?.sprechen;
+  sprechenZustand = n.sprechen || '';
+  const fehler = n.sprechenFehler || '';
+  const band = $('sprechen');
+  band.hidden = !sprechenZustand && !fehler;
+  band.dataset.art = sprechenZustand || (fehler ? 'fehler' : '');
+  $('sprechen-text').textContent = sprechenZustand === 'hoert' ? 'Ich höre zu …' : sprechenZustand === 'schreibt' ? 'Ich schreibe mit …' : fehler;
+  $('sprechen-los').hidden = sprechenZustand !== 'hoert';
+  $('sprechen-weg').hidden = sprechenZustand === 'schreibt';
+  $('mikro').setAttribute('aria-pressed', String(sprechenZustand === 'hoert'));
+  $('mikro').setAttribute('aria-label', sprechenZustand === 'hoert' ? 'Senden, was ich gesagt habe' : 'Mit Edgar sprechen');
+  hoeheAnpassen();
+}
+const sprechenUmschalten = () => versuche(() => aufruf('edgar_sprechen').then(() => abfragen()));
+$('mikro').addEventListener('click', sprechenUmschalten);
+$('sprechen-los').addEventListener('click', sprechenUmschalten);
+$('sprechen-weg').addEventListener('click', () => versuche(() => aufruf('edgar_sprechen_abbrechen').then(() => abfragen())));
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && sprechenZustand === 'hoert' && !frageOffen && $('einrichtung').hidden) versuche(() => aufruf('edgar_sprechen_abbrechen').then(() => abfragen()));
+});
+
 // Schleife: das Programm antwortet, sobald sich etwas ändert (E299). Antwortet es sofort (älteres Programm,
 // Nachbau im Test), macht die Seite selbst eine kurze Pause.
 let schleifeFehler = 0;
@@ -944,7 +1043,10 @@ const textfeld = $('text');
 function hoeheAnpassen() {
   textfeld.style.height = 'auto';
   textfeld.style.height = Math.min(textfeld.scrollHeight, 160) + 'px';
-  $('senden').disabled = !textfeld.value.trim();
+  const leer = !textfeld.value.trim();
+  $('senden').disabled = leer && !ablageDa;
+  // E311: das Mikro steht da, wo sonst „Senden“ gebraucht würde – nur bei leerem Feld (und während es zuhört)
+  $('mikro').hidden = !sprechenFaehig || ((!leer || ablageDa) && sprechenZustand !== 'hoert');
 }
 function blickAufsFeld() {
   if (!figur.d3) return;
@@ -977,7 +1079,10 @@ new ResizeObserver(() => {
 }).observe($('unten'));
 
 async function senden(vorgabe) {
-  const text = (vorgabe ?? textfeld.value).trim();
+  const eingetippt = (vorgabe ?? textfeld.value).trim();
+  // E311: mit Kopiertem auch ohne eigenen Text (nicht bei den Schnellknöpfen)
+  const ablage = vorgabe === undefined && ablageDa;
+  const text = eingetippt || (ablage ? '(Kopiertes)' : '');
   if (!text) return;
   const zeit = new Date().toLocaleString('de-AT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   // sofort zeigen – bestätigt wird, wenn das Programm die Nachricht hat
@@ -993,7 +1098,8 @@ async function senden(vorgabe) {
   if (vorgabe === undefined) { letzteEingabe = text; textfeld.value = ''; hoeheAnpassen(); blickAufsFeld(); }
   figurStand.letzteTat = Date.now();
   try {
-    await aufruf('edgar_senden', { text, zeit });
+    await aufruf('edgar_senden', { text: eingetippt, zeit, ablage });
+    if (ablage) ablageZeigen(null);
     abfragen();
   } catch (err) {
     const i = offen.indexOf(eintrag);
@@ -1877,10 +1983,20 @@ async function sperrlisteLaden(text) {
     const s = await aufruf('edgar_sperrliste', { text: text ?? null });
     $('sperr-eigene').value = s.eigene;
     $('sperr-eingebaut').textContent = 'Eingebaut: ' + s.eingebaut.map((x) => x.replace(/^=/, '')).join(', ');
-    $('notaus-kuerzel').textContent = s.kuerzel.replace('CommandOrControl', stand.betriebssystem === 'macos' ? '⌘' : 'Strg').replace('Shift', stand.betriebssystem === 'macos' ? '⇧' : 'Umschalt').replace('Space', 'Leertaste').replace('Alt', stand.betriebssystem === 'macos' ? '⌥' : 'Alt');
+    $('notaus-kuerzel').textContent = kuerzelText(s.kuerzel);
+    if (stand.kuerzel) {
+      $('holen-kuerzel').textContent = kuerzelText(stand.kuerzel.holen);
+      $('sprechen-kuerzel').textContent = kuerzelText(stand.kuerzel.sprechen);
+    }
+    $('sprechen-hilfe').hidden = stand.betriebssystem !== 'windows';
   } catch (err) {
     $('e-fehler').textContent = String(err);
   }
+}
+
+function kuerzelText(k) {
+  const mac = stand.betriebssystem === 'macos';
+  return String(k).replace('CommandOrControl', mac ? '⌘' : 'Strg').replace('Shift', mac ? '⇧' : 'Umschalt').replace('Space', 'Leertaste').replace('Alt', mac ? '⌥' : 'Alt');
 }
 
 // Darstellung (hell/dunkel) und Größe – je Gerät (start.js setzt sie vor dem ersten Bild)

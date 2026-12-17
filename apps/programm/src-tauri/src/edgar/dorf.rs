@@ -78,6 +78,24 @@ impl Dorf {
     }
 }
 
+impl Dorf {
+    /// E311: Aufnahme (WAV) → Text über die Spracherkennung des Dorfs. Eigene, längere Zeitgrenze: Der Rechenraum
+    /// braucht für eine Minute Sprache ein paar Sekunden. Keine Wiederholung – lieber sagt Edgar, dass es nicht ging.
+    pub fn sprache(&self, wav: &[u8]) -> Result<String, String> {
+        let u = self.url("api/geraet/sprache")?;
+        let a = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(8)).timeout(Duration::from_secs(120)).build();
+        let v: Value = a
+            .post(u.as_str())
+            .set("Authorization", &format!("Bearer {}", self.token))
+            .set("Content-Type", "audio/wav")
+            .send_bytes(wav)
+            .map_err(fehler)?
+            .into_json()
+            .map_err(|e| e.to_string())?;
+        Ok(v["text"].as_str().unwrap_or_default().trim().to_string())
+    }
+}
+
 impl Netz for Dorf {
     fn get(&self, pfad: &str) -> Result<Value, String> {
         let u = self.url(pfad)?;

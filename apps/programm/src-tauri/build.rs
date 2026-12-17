@@ -32,6 +32,11 @@ fn main() {
         "edgar_sperrliste",
         // E310: Weg-Modus („Ich gehe“ / „Bin da“)
         "edgar_weg",
+        // E311: Hinweise, Kopiertes, Sprechen
+        "edgar_hinweis_weg",
+        "edgar_ablage_weg",
+        "edgar_sprechen",
+        "edgar_sprechen_abbrechen",
     ])))
     .expect("tauri-build");
 }

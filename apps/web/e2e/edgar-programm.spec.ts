@@ -60,6 +60,15 @@ async function oeffnen(page: Page, stand: Stand) {
     // E310: ein Auftrag, der per Telegram kam
     w.__telegram = (text: string) => eintraege.push({ nr: ++nr, von: 'leif', text, zeit: Date.now(), quelle: 'telegram' });
     w.__aufrufe = aufrufe;
+    // E311: Hinweise, Kopiertes (Kürzel), Sprechen – wie im Programm
+    let hinweise: Record<string, unknown>[] = [];
+    let ablage: { vorschau: string; laenge: number } | null = null;
+    let sprechen = '';
+    let sprechenFehler: string | null = null;
+    w.__hinweis = (h: Record<string, unknown>) => { hinweise = [h, ...hinweise.filter((x) => x.schluessel !== h.schluessel)].slice(0, 3); };
+    w.__ablage = (t: string) => { ablage = { vorschau: t.slice(0, 140), laenge: t.length }; };
+    w.__sprechenFehler = (f: string) => { sprechenFehler = f; };
+    w.__aufrufe = aufrufe;
     // Testhilfe: Edgar „schreibt“ gerade (entstehende Antwort) bzw. ist fertig
     w.__live = (text: string) => { live = text; zustand = text ? 'denkt' : zustand; };
     w.__antwort = (text: string) => { live = ''; neu('edgar', text); zustand = 'bereit'; };
@@ -69,7 +78,7 @@ async function oeffnen(page: Page, stand: Stand) {
     let standNr = 0;
     let letztesBild = '';
     const kennung = () => {
-      const bild = JSON.stringify([nr, zustand, live, buehneNr, haende, weg]);
+      const bild = JSON.stringify([nr, zustand, live, buehneNr, haende, weg, hinweise, ablage, sprechen, sprechenFehler]);
       if (bild !== letztesBild) { letztesBild = bild; standNr++; }
       return `${standNr}-${bild.length}`;
     };
@@ -79,7 +88,7 @@ async function oeffnen(page: Page, stand: Stand) {
         aufrufe.push({ befehl, args });
         switch (befehl) {
           case 'edgar_stand':
-            return { ...st, dorf: 'https://dorf.example/', edge: false, version: '0.1.0', betriebssystem: 'windows' };
+            return { ...st, dorf: 'https://dorf.example/', edge: false, version: '0.1.0', betriebssystem: 'windows', kuerzel: { notaus: 'CommandOrControl+Shift+Alt+Space', holen: 'CommandOrControl+Shift+Alt+E', sprechen: 'CommandOrControl+Shift+Alt+S' } };
           case 'edgar_neues': {
             w.__neuesRufe = ((w.__neuesRufe as number) ?? 0) + 1;
             if (w.__neuesKaputt) throw 'Das Programm antwortet nicht.';
@@ -97,7 +106,7 @@ async function oeffnen(page: Page, stand: Stand) {
               // eine offene Abfrage, die eine Änderung beendet hat (nicht die Wartezeit)
               if (gewartet && Date.now() < ende) w.__geweckt = ((w.__geweckt as number) ?? 0) + 1;
             }
-            const antwort: Record<string, unknown> = { eintraege: eintraege.filter((e) => (e.nr as number) > seit), neuBegonnen: false, nr, zustand, live, wartend: 0, buehne, buehneNr, haende, weg };
+            const antwort: Record<string, unknown> = { eintraege: eintraege.filter((e) => (e.nr as number) > seit), neuBegonnen: false, nr, zustand, live, wartend: 0, buehne, buehneNr, haende, weg, hinweise, ablage, sprechen, sprechenFehler, faehig: { sprechen: true } };
             if (!st.alt) antwort.kennung = kennung();
             // Testhilfe: diese (dann schon veraltete) Antwort kommt erst später an
             if (w.__halten) {
@@ -112,6 +121,14 @@ async function oeffnen(page: Page, stand: Stand) {
           case 'edgar_senden': {
             if (st.langsamSenden) await pause(st.langsamSenden);
             if (String(args.text).includes('[kaputt]')) throw 'Edgar hat schon zehn Sachen vor sich – kurz warten.';
+            if (args.ablage) {
+              if (!ablage) throw 'Das Kopierte ist nicht mehr da – Kürzel noch einmal drücken.';
+              ablage = null;
+              eintraege.push({ nr: ++nr, von: 'leif', text: String(args.text) || '(Kopiertes)', zeit: Date.now(), quelle: 'ablage' });
+              zustand = 'denkt';
+              setTimeout(() => { neu('edgar', 'Das ist ein Absatz über Tee.'); zustand = 'bereit'; }, 300);
+              return null;
+            }
             neu('leif', String(args.text));
             zustand = 'denkt';
             setTimeout(() => {
@@ -210,6 +227,22 @@ async function oeffnen(page: Page, stand: Stand) {
           case 'edgar_weg':
             if (w.__wegKaputt) throw 'Das Dorf antwortet nicht.';
             weg = args.weg ? { weg: true, knopf: true, grund: 'du hast „Ich gehe“ gedrückt', seit: Date.now() } : { weg: false, knopf: false, grund: '', seit: null };
+            return null;
+          case 'edgar_hinweis_weg':
+            hinweise = hinweise.filter((h) => h.schluessel !== args.schluessel);
+            return null;
+          case 'edgar_ablage_weg':
+            ablage = null;
+            return null;
+          case 'edgar_sprechen':
+            if (sprechen === 'hoert') {
+              sprechen = 'schreibt';
+              setTimeout(() => { sprechen = ''; eintraege.push({ nr: ++nr, von: 'leif', text: 'Stell einen Timer auf fünf Minuten', zeit: Date.now(), quelle: 'sprache' }); }, 400);
+            } else if (!sprechen) sprechen = 'hoert';
+            return null;
+          case 'edgar_sprechen_abbrechen':
+            if (sprechen === 'hoert') sprechen = '';
+            sprechenFehler = null;
             return null;
           case 'edgar_notaus':
             haende.erlaubnis = null;
@@ -1234,6 +1267,77 @@ test('E310: „Ich gehe“ / „Bin da“ – Band, Knopf, Aufträge per Telegra
   await knopf.click();
   await expect(knopf).toHaveAttribute('aria-pressed', 'false');
   await expect(band).toBeHidden();
+});
+
+test('E311: Edgar meldet sich von selbst, nimmt Kopiertes mit und hört zu – alles als Text, alles wegklickbar', async ({ page }) => {
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
+  // Testhilfe im Nachbau aufrufen (window.__<name>)
+  const w = (name: string, ...a: unknown[]) => page.evaluate(([n, args]) => (window as unknown as Record<string, (...x: unknown[]) => void>)[n as string]!(...(args as unknown[])), [name, a] as const);
+  // Hinweise: leise über der Eingabe, der Text bleibt Text
+  await expect(page.locator('#hinweise')).toBeHidden();
+  await w('__hinweis', { schluessel: 'termin:e1:1', art: 'termin', titel: 'Mathe VO', text: 'beginnt um 14:00', bis: Date.now() + 600_000 });
+  await w('__hinweis', { schluessel: 'bm:c1:fertig:n1', art: 'buergermeister', titel: 'Kapitel 3 <b>fett</b>', text: 'ist fertig', bis: Date.now() + 600_000, chat_id: 'c1', ergebnis: 'Zusammenfassung' });
+  const zeilen = page.locator('#hinweise .hinweis-zeile');
+  await expect(zeilen).toHaveCount(2);
+  await expect(zeilen.first()).toContainText('Kapitel 3 <b>fett</b>');
+  await expect(zeilen.first().locator('.was b b')).toHaveCount(0);
+  await expect(page.locator('#blase')).toContainText('Kapitel 3', { timeout: 15_000 }); // Edgar sagt, worum es geht
+  // „Zeigen“ holt die passende Karte auf die Bühne und räumt den Hinweis weg
+  await zeilen.first().getByRole('button', { name: 'Zeigen' }).click();
+  await expect(zeilen).toHaveCount(1);
+  const befehle = async (b: string) => (await aufrufe(page)).filter((a) => a.befehl === b).map((a) => a.args);
+  expect(await befehle('edgar_buehne')).toContainEqual({ karte: { art: 'buergermeister', titel: 'Kapitel 3 <b>fett</b>', chatId: 'c1' } });
+  expect(await befehle('edgar_hinweis_weg')).toEqual([{ schluessel: 'bm:c1:fertig:n1' }]);
+  await zeilen.first().getByRole('button', { name: 'Ausblenden' }).click();
+  await expect(page.locator('#hinweise')).toBeHidden();
+
+  // Kopiertes: Chip über der Eingabe, Senden auch ohne eigenen Text, danach ist der Chip weg
+  await expect(page.locator('#mikro')).toBeVisible();
+  await expect(page.locator('#senden')).toBeDisabled();
+  await w('__ablage', 'Kopierter <i>Text</i> aus dem Browser');
+  await expect(page.locator('#ablage')).toBeVisible();
+  await expect(page.locator('#ablage-text')).toContainText('Kopierter <i>Text</i>');
+  await expect(page.locator('#senden')).toBeEnabled();
+  await expect(page.locator('#mikro')).toBeHidden(); // mit Chip zählt „Senden“
+  await page.locator('#text').press('Enter');
+  const kopiert = page.locator('#verlauf .nachricht.leif').last();
+  await expect(kopiert).toContainText('(Kopiertes)');
+  await expect(kopiert.locator('.quelle')).toContainText('mit Kopiertem');
+  await expect(page.locator('#ablage')).toBeHidden();
+  expect(await befehle('edgar_senden')).toContainEqual(expect.objectContaining({ text: '', ablage: true }));
+  await expect(page.locator('#verlauf .nachricht.edgar').last()).toContainText('Tee');
+  // wegnehmen statt mitschicken
+  await w('__ablage', 'noch etwas');
+  await page.locator('#ablage-weg').click();
+  await expect(page.locator('#ablage')).toBeHidden();
+  expect(await befehle('edgar_ablage_weg')).toHaveLength(1);
+
+  // Sprechen: Mikro → „Ich höre zu“, Esc verwirft; nochmal, „Senden“ → Text kommt als Leifs Nachricht (gesprochen)
+  await expect(page.locator('#mikro')).toBeVisible();
+  await page.locator('#mikro').click();
+  await expect(page.locator('#sprechen')).toBeVisible();
+  await expect(page.locator('#sprechen-text')).toHaveText('Ich höre zu …');
+  await expect(page.locator('#mikro')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#sprechen')).toBeHidden();
+  expect(await befehle('edgar_sprechen_abbrechen')).toHaveLength(1);
+  await page.locator('#mikro').click();
+  await page.locator('#sprechen-los').click();
+  const gesprochen = page.locator('#verlauf .nachricht.leif').last();
+  await expect(gesprochen).toContainText('Stell einen Timer auf fünf Minuten');
+  await expect(gesprochen.locator('.quelle')).toContainText('gesprochen');
+  await expect(page.locator('#sprechen')).toBeHidden();
+  await expect(page.locator('#mikro')).toHaveAttribute('aria-pressed', 'false');
+  // ohne Mikrofon: ehrlich gesagt, wegklickbar
+  await w('__sprechenFehler', 'Kein Mikrofon gefunden.');
+  await expect(page.locator('#sprechen')).toHaveAttribute('data-art', 'fehler');
+  await expect(page.locator('#sprechen-text')).toHaveText('Kein Mikrofon gefunden.');
+  await page.locator('#sprechen-weg').click();
+  await expect(page.locator('#sprechen')).toBeHidden();
+  // in den Einstellungen stehen die Kürzel
+  await page.locator('#knopf-einstellungen').click();
+  await expect(page.locator('#holen-kuerzel')).toHaveText('Strg+Umschalt+Alt+E');
+  await expect(page.locator('#sprechen-kuerzel')).toHaveText('Strg+Umschalt+Alt+S');
 });
 
 test('E299: three.js liegt unverändert bei (Bytes wie im Paket)', () => {

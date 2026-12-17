@@ -47,6 +47,10 @@ pub const SCHNELL_KUERZEL: &str = "CommandOrControl+Shift+Space";
 /// E304: mit Umschalt – Strg+Alt allein ist unter Windows dasselbe wie AltGr: Wer nach „}“ oder „@“ ein Leerzeichen
 /// tippt und AltGr noch hält, hätte den Not-Aus ausgelöst (und das Leerzeichen verloren).
 pub const NOTAUS_KUERZEL: &str = "CommandOrControl+Shift+Alt+Space";
+/// E311 (nur Programm Edgar): Edgar nach vorn holen + das Kopierte mitgeben / mit Edgar sprechen (drücken, sprechen,
+/// noch einmal drücken). Wie beim Not-Aus mit Umschalt – Strg+Alt allein ist unter Windows AltGr.
+pub const HOLEN_KUERZEL: &str = "CommandOrControl+Shift+Alt+E";
+pub const SPRECHEN_KUERZEL: &str = "CommandOrControl+Shift+Alt+S";
 
 #[derive(Default)]
 struct Zustand {
@@ -363,6 +367,10 @@ const SELBSTTEST_JS: &str = r#"
     // E310: „Ich gehe“ meldet Leif im Dorf als weg – nur Edgars Fenster
     await darf('edgar_weg', { weg: true }),
     await darf('edgar_pc_bild', { name: '1.jpg' }),
+    // E311: Sprechen und Hinweise nur in Edgars Fenster
+    await darf('edgar_sprechen'),
+    await darf('edgar_hinweis_weg', { schluessel: 'x' }),
+    await darf('edgar_ablage_weg'),
   ];
   await i.invoke('zaehler_setzen', { anzahl: verboten.some(Boolean) ? 666 : 777 });
 })();
@@ -557,6 +565,8 @@ fn edgar_starten(h: &AppHandle, autostart_lauf: bool) -> tauri::Result<()> {
     }
     leiste_edgar(h)?;
     kuerzel(h, NOTAUS_KUERZEL);
+    kuerzel(h, HOLEN_KUERZEL);
+    kuerzel(h, SPRECHEN_KUERZEL);
     autostart_einmal(h);
     // beim Anmelden nur dann gleich da, wenn der Edge dran ist – sonst wartet Edgar in der Leiste
     if !autostart_lauf || edgar_fenster::edge_bildschirm(h).is_some() {
@@ -637,13 +647,23 @@ pub fn run() {
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, kuerzel, ereignis| {
                     if ereignis.state() == tauri_plugin_global_shortcut::ShortcutState::Pressed {
-                        let notaus: Option<tauri_plugin_global_shortcut::Shortcut> = NOTAUS_KUERZEL.parse().ok();
-                        if notaus.is_some_and(|n| n.id() == kuerzel.id()) {
-                            if let Some(e) = app.try_state::<std::sync::Arc<edgar::Edgar>>() {
-                                e.stopp();
+                        let ist = |k: &str| k.parse::<tauri_plugin_global_shortcut::Shortcut>().is_ok_and(|n| n.id() == kuerzel.id());
+                        let edgar = app.try_state::<std::sync::Arc<edgar::Edgar>>();
+                        match edgar {
+                            Some(e) if ist(NOTAUS_KUERZEL) => e.stopp(),
+                            Some(_) if ist(HOLEN_KUERZEL) => edgar_fenster::holen(app),
+                            Some(e) => {
+                                if ist(SPRECHEN_KUERZEL) {
+                                    // das Mikrofon zu öffnen kann dauern – nicht im Faden der Tastatur
+                                    let e = e.inner().clone();
+                                    std::thread::spawn(move || e.sprechen_umschalten());
+                                }
                             }
-                        } else {
-                            schnell_umschalten(app);
+                            None => {
+                                if !ist(NOTAUS_KUERZEL) {
+                                    schnell_umschalten(app);
+                                }
+                            }
                         }
                     }
                 })
@@ -657,7 +677,8 @@ pub fn run() {
             edgar_fenster::edgar_neu, edgar_fenster::edgar_buehne, edgar_fenster::edgar_koppeln, edgar_fenster::edgar_entkoppeln,
             edgar_fenster::edgar_dorf, edgar_fenster::edgar_aktion, edgar_fenster::edgar_dorf_zeigen,
             edgar_fenster::edgar_erlauben, edgar_fenster::edgar_freie_hand, edgar_fenster::edgar_notaus, edgar_fenster::edgar_protokoll,
-            edgar_fenster::edgar_pc_bild, edgar_fenster::edgar_sperrliste, edgar_fenster::edgar_weg])
+            edgar_fenster::edgar_pc_bild, edgar_fenster::edgar_sperrliste, edgar_fenster::edgar_weg,
+            edgar_fenster::edgar_hinweis_weg, edgar_fenster::edgar_ablage_weg, edgar_fenster::edgar_sprechen, edgar_fenster::edgar_sprechen_abbrechen])
         .setup(move |app| {
             let h = app.handle().clone();
             geschwister::pfad_merken(&h);

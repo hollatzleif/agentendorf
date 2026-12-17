@@ -149,6 +149,12 @@ export function Anleitung() {
           <b>Wenn du weg bist</b> (abgemeldet, PC gesperrt, länger keine Eingabe oder „Ich gehe“ in seinem Fenster), meldet er sich in Telegram. Schreib ihm dann mit <code>/edgar …</code> oder antworte auf seine Nachricht; will er dafür etwas am PC tun, bekommst du „Erlauben/Nein“ (10 Minuten gültig). Zurück am PC zeigt er dir, was er erledigt hat.
         </li>
         <li>
+          <b>Er meldet sich von selbst</b>, aber leise: ein Termin in zehn Minuten, eine Frist heute, eine neue Freigabe, eine Mail, die eine Antwort braucht, oder ein fertiger Auftrag ans Rathaus stehen als kurze Zeile über seinem Eingabefeld (höchstens drei, „Zeigen“ oder ✕). In deinem Vault sucht und liest er selbst.
+        </li>
+        <li>
+          <b>Von überall</b>: <code>Strg+Umschalt+Alt+E</code> holt ihn nach vorn und gibt ihm mit, was du gerade kopiert hast. <code>Strg+Umschalt+Alt+S</code> – sprechen, noch einmal drücken zum Senden (oder das Mikro im leeren Eingabefeld).
+        </li>
+        <li>
           Sein Gedächtnis pflegt er in <code>Rathaus/edgar/memory.md</code>; wie er sein soll, schreibst du in <code>Rathaus/edgar/personality.md</code>.
         </li>
       </ul>

@@ -159,6 +159,9 @@ apps/server     Node + Fastify + SQLite (better-sqlite3). Einstieg: src/start.ts
                        edgar_post: weg, Telegram-Post mit Quittung, Anträge für seine Hände 10 min, genau einmal, ≤ 30 Meldungen/h).
                        Telegram: /edgar, Antwort auf Edgars Nachricht (telegram_verlauf 'edgar'), Knöpfe ea:<nonce>:j|n:<HMAC>, Schalter edgar.
                        Der Browser-Edgar (E296: /edge, Werkzeuge zeigen/rathaus_auftrag/edgar_merken) ist seit E309 weg
+                       E311 (in geraete.ts): GET /api/geraet/edgar/hinweise (Termin ≤ 10 min, Frist heute, Freigaben, Post mit
+                       antwortNoetig, Bürgermeister-Chats aus ?chats=; zustandslos, Schlüssel je Hinweis), /api/geraet/vault/suche|datei
+                       (nur Text, ≤ 20 000 Zeichen, fremd-Merker)
   src/kirchturm.ts     E74: Wecker/Timer/Pomodoro/Stoppuhr auf dem Server (Takt 1 s), Klingeln = Live-Ereignis; Glocke nur im Programm
   src/saxo.ts          E73: Saxo OpenAPI nur lesen (Code-Flow, Refresh-Token-Rotation in dorf_stand, nur 4 GET-Pfade); E222 Tagesstände + bewegung(tag), depot_* für Agenten
   src/uni/todo-bruecke.ts E71: Uni-Fristen → To-dos, Abhaken in beide Richtungen (uni_todos); Teilschritte aus Vorlage (E130)
@@ -290,10 +293,14 @@ apps/programm  Etappe 6 (E66): Tauri-v2-Hülle für Mac/Windows. src-tauri/src/l
                 gedaechtnis.konflikt.md; personality.md nur lesen; Leerlauf GetLastInputInfo bzw. EDGAR_LEERLAUF_MS; Post lesen),
                 Edgar::weg_schleife (Faden: Post alle 5 s weg / 30 s da, Abgleich alle 10 min), Befehl edgar_weg (Knopf „Ich gehe“).
                 Telegram schickt nur das Dorf – das Programm kennt kein Bot-Token.
+                E311: edgar/hinweise.rs (Hinweise genau einmal: hinweise-gesehen.json; Bürgermeister-Aufträge: auftraege.json, vom MCP-
+                Prozess gemerkt; Ergebnisse gehen in der Hülle mit Leifs nächster Nachricht an Edgar), edgar/sprache.rs (cpal NUR unter
+                Windows, eigener Faden, ≤ 55 s, WAV 16 kHz → Dorf::sprache), Werkzeuge vault_suchen/vault_lesen (nur lesen),
+                Kürzel HOLEN_KUERZEL (Zwischenablage NUR hier über arboard – nie ein Werkzeug dafür) und SPRECHEN_KUERZEL in lib.rs.
                 E297 Edgar im Programm: edgar/kopf.rs (unveränderte claude-CLI mit Leifs Abo, Argumente ohne Bash/Edit/Write, stream-json,
                 --resume), edgar/mcp.rs (das Programm selbst als MCP-Server `--edgar-mcp`, abgefangen in main.rs), edgar/dorf.rs (NUR Geräte-API,
                 gekoppelt wie der Cardputer), edgar/mod.rs (Warteschlange, Arbeiter, Verlauf/Gedächtnis in <Konfig>/edgar/), edgar_fenster.rs
-                (lokales Fenster „edgar“ + 18 Befehle, NUR capabilities/edgar.json); Oberfläche einrichten/edgar/ (Figur, Chat, Bühne, reines JS).
+                (lokales Fenster „edgar“ + 22 Befehle, NUR capabilities/edgar.json); Oberfläche einrichten/edgar/ (Figur, Chat, Bühne, reines JS).
                 E298 Hände am PC: edgar/haende.rs (pc_* – xcap/enigo; Erlaubnis NUR von der App in erlaubnis.json, Antrag/Not-Aus/
                 Sperrliste/Protokoll im Edgar-Ordner; ohne Fensterliste nichts anfassen), edgar/programme.rs (Starten nur aus der selbst
                 gesuchten Liste: Steam, Epic, Startmenü, Mac-Apps, .desktop), roter Rahmen „edgar-rahmen“ (zählt nie als Fenster),
@@ -443,6 +450,7 @@ Lokal: `COOKIE_SICHER=false` setzen, wenn ohne HTTPS getestet wird (Dev-Server �
 - [x] E213 (22.11.): Handschrift kann Mathe – Formeln ($…$ oder schlicht), Rechenwege am „=“ ausgerichtet, Brüche/Wurzeln/∑∫, Markdown-Tabellen mit Handgitter (handformel.py + Hershey); „=“ wird nicht mehr zu „-“
 - [x] E214 (22.11.): Handschrift realistischer – gerade Linien wie GoodNotes (Tabellen, Bruchstriche), ruhigere Formeln, gleichmäßiger Stift, Logik-Zeichen (∧ ∨ ¬ ↔ ⊢ ⊨ ⊤ ⊥ □), Wahrheitstafeln mittig
 - [x] E215 (22.11.): Handschrift `stil: einheitlich` (Standard) – EINE Hand für Text, Formeln und Tabellen (Schreiber-Profil je Dokument, jedes Zeichen einmalig verformt, Wortgrundlinien, Unterschneiden); `stil: ki` = KI-Modell für freien Fließtext
+- [x] E311 (17.12.): Edgar nützlicher ohne Zumüllen – Hinweise über der Eingabe (Termin gleich, Frist heute, Freigabe, wichtige Mail, Bürgermeister fertig; je einmal, höchstens drei, ohne KI), Vault suchen/lesen, Kürzel Strg+Umschalt+Alt+E (Edgar holen + Kopiertes mitgeben) und Strg+Umschalt+Alt+S (sprechen, Spracherkennung des Dorfs) – Programm-Update nötig, Mikrofon und Zwischenablage am echten Windows-PC abzunehmen
 - [x] E310 (17.12.): Edgars Weg-Modus – „Ich gehe“ oder 10 min Leerlauf → Edgar meldet sich per Telegram, Aufträge per `/edgar` oder Antwort, PC-Erlaubnis per signiertem Knopf (10 min, genau einmal), memory.md/personality.md aus `Rathaus/edgar/` abgeglichen – Programm-Update nötig, Leerlauf und echter Bot am PC abzunehmen
 - [x] E309 (17.12.): Edgar ist ein eigenes Programm (Edgar.exe, eigener Installer, läuft neben dem Agentendorf, übernimmt Kopplung und Verlauf), Browser-Edgar entfernt, Gedächtnis/Persönlichkeit über die Geräte-API – Installer kommt mit der CI, Abnahme an Leifs PC steht aus
 - [x] E308 (17.12.): Edgar zu finden – Knopf „Edgar“ mit Aufschrift, Einstellungen „Edgar & Geräte“ mit Schritten und Code, `Rathaus/edgar/memory.md` + `personality.md` (Umbenennung von gedaechtnis.md), Dorf-Edgar verweist bei PC-Wünschen auf den Programm-Edgar, Status-Spalte bei wenig Höhe repariert; als Nächstes E309 Edgar als eigenes Programm, dann E310 Weg-Modus

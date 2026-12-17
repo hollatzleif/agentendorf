@@ -98,6 +98,7 @@ pub fn edgar_stand(app: AppHandle, e: State<'_, Arc<Edgar>>) -> Value {
         "dorf": k.dorf.or_else(|| adresse_vermutet(&app)),
         "claude": claude.map(|p| p.to_string_lossy().into_owned()),
         "edge": edge_bildschirm(&app).is_some(),
+        "kuerzel": { "notaus": crate::NOTAUS_KUERZEL, "holen": crate::HOLEN_KUERZEL, "sprechen": crate::SPRECHEN_KUERZEL },
         "version": env!("CARGO_PKG_VERSION"),
         "betriebssystem": std::env::consts::OS,
     })
@@ -118,9 +119,58 @@ pub async fn edgar_neues(seit: u64, kennung: Option<String>, warten: Option<u64>
     blockierend(move || Ok(e.neues(seit, kennung.as_deref(), warten.unwrap_or(0)))).await
 }
 
+/// E311: `ablage` = mit dem Kopierten, das als Chip über der Eingabe wartet
 #[tauri::command]
-pub fn edgar_senden(text: String, zeit: String, e: State<'_, Arc<Edgar>>) -> Result<(), String> {
-    e.senden(&text, &zeit)
+pub fn edgar_senden(text: String, zeit: String, ablage: Option<bool>, e: State<'_, Arc<Edgar>>) -> Result<(), String> {
+    if ablage == Some(true) {
+        e.senden_mit_ablage(&text, &zeit)
+    } else {
+        e.senden(&text, &zeit)
+    }
+}
+
+/// E311: einen Hinweis über der Eingabe wegklicken
+#[tauri::command]
+pub fn edgar_hinweis_weg(schluessel: String, e: State<'_, Arc<Edgar>>) {
+    e.hinweis_weg(&schluessel);
+}
+
+/// E311: den Chip mit dem Kopierten wegnehmen
+#[tauri::command]
+pub fn edgar_ablage_weg(e: State<'_, Arc<Edgar>>) {
+    e.ablage_weg();
+}
+
+/// E311: Mikro-Knopf – Aufnahme starten bzw. beenden und abschicken (wie das Kürzel)
+#[tauri::command]
+pub async fn edgar_sprechen(e: State<'_, Arc<Edgar>>) -> Result<(), String> {
+    let e = e.inner().clone();
+    blockierend(move || {
+        e.sprechen_umschalten();
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn edgar_sprechen_abbrechen(e: State<'_, Arc<Edgar>>) {
+    e.sprechen_abbrechen();
+}
+
+/// E311: Kürzel „Edgar holen“ – Fenster nach vorn und, was Leif gerade kopiert hat, als Chip mitgeben. Die
+/// Zwischenablage liest das Programm NUR hier, auf Leifs Tastendruck (nie Edgar selbst, nie im Takt).
+pub fn holen(app: &AppHandle) {
+    let h = app.clone();
+    std::thread::spawn(move || {
+        let text = arboard::Clipboard::new().and_then(|mut c| c.get_text()).unwrap_or_default();
+        if let Some(e) = h.try_state::<Arc<Edgar>>() {
+            e.ablage_setzen(&text);
+        }
+        let h2 = h.clone();
+        let _ = h.run_on_main_thread(move || {
+            let _ = oeffnen(&h2);
+        });
+    });
 }
 
 #[tauri::command]

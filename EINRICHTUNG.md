@@ -222,6 +222,7 @@ Edgar läuft neben dem Agentendorf-Programm, auch wenn das Dorf zu ist (E309). A
 3. **Koppeln:** In der App „Code holen“, in Edgar Dorf-Adresse und Code eintragen. Lief Edgar vorher im Agentendorf-Programm, übernimmt er Kopplung und Verlauf beim ersten Start von selbst.
 4. **Edge:** Läuft der Xeneon Edge als erweiterter Bildschirm, legt sich Edgar beim Start randlos darauf. Er startet beim Anmelden von selbst (abschaltbar über sein Symbol in der Taskleiste).
 5. **Weg-Modus mit Telegram (E310):** Bist du weg, meldet sich Edgar in Telegram; du schreibst ihm mit `/edgar …` oder antwortest auf seine Nachricht. Abschalten: Rathaus → Reiter „Agenten“ → Telegram-Schalter „Edgar am PC“.
+6. **Kürzel (E311):** `Strg+Umschalt+Alt+E` holt Edgar nach vorn und gibt ihm mit, was du gerade kopiert hast. `Strg+Umschalt+Alt+S` – sprechen, noch einmal drücken zum Senden. Fürs Sprechen braucht Edgar das Mikrofon: Windows-Einstellungen → Datenschutz und Sicherheit → Mikrofon → „Desktop-Apps den Zugriff auf das Mikrofon erlauben“.
 
 ### Etappe 7: Einkaufsladen, Bank, Corpshaus, Börse
 
