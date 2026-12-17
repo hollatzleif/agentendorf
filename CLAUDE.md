@@ -182,7 +182,8 @@ apps/server     Node + Fastify + SQLite (better-sqlite3). Einstieg: src/start.ts
   src/intern.ts   interner Port 3001 (nur Docker-Netz): Werkzeugaufrufe der Werkstatt per Lauf-Token
   src/geraete.ts  E182: Geräte koppeln (6-stelliger Code, 5 min, einmalig) + Geräte-API /api/geraet/* für den Cardputer (Vertrag
                   apps/cardputer/API.md): NUR Bearer-Schlüssel (sha256 in DB), kein Cookie/Origin; ruft nur vorhandene Dienste
-  src/idempotenz.ts  E124/E182: gleiche Vorgangs-ID → gespeicherte Antwort (x-dorf-id der App, X-Vorgang der Geräte)
+  src/idempotenz.ts  E124/E182: gleiche Vorgangs-ID → gespeicherte Antwort (x-dorf-id der App, X-Vorgang der Geräte); E303: eine Wiederholung
+                     während des ersten Versuchs wartet auf dessen Ergebnis
   src/live.ts     WebSocket-Hub: Ereignisse an alle Geräte
   src/dorfplan.ts Etappe 5: Layout des Dorfs (DB, Version, 409 bei Konflikt, neue Gebäude automatisch platzieren) + Status (Rauch/Baustelle/Brief/Frist/Figuren)
   src/cli.ts      Verwaltung (passwort, totp-aus, sitzungen-beenden, db-sichern, vault-ergaenzen)
@@ -299,6 +300,11 @@ apps/programm  Etappe 6 (E66): Tauri-v2-Hülle für Mac/Windows. src-tauri/src/l
                 E300: Edgars Fenster lädt nur `/edgar/` (edgar_seite in edgar_fenster.rs); Links nur https über den Systembrowser.
                 In edgar.js: jeder Eintrag einzeln abgesichert, die Abfrage-Schleife endet nie (finally); Leifs Klicks nie still
                 scheitern lassen (versuche()/knopf()); Haken über hakenKnopf (springt sofort um, bei Fehler zurück).
+                E303: `ebenErledigt`/`mitEben` (edgar.js) – eben hier abgehakte To-dos bleiben 3 min stehen, obwohl das Dorf sie
+                nicht mehr nennt (Schlüssel je Ansicht); `ebenSchluessel(ansicht)` gehört in jeden Karten-Vergleich, der sie zeigt.
+                `post()` (edgar/dorf.rs) wiederholt nur nach abgerissener Verbindung, nie nach Zeitüberschreitung. Edgar-Tests am
+                langsamen Rechner nachstellen: `EDGAR_LANGSAM=4` (drosselt den Browser) – nie auf feste Wartezeiten bauen. KARTE.heute gruppiert nach Art
+                (Gruppe = div, nie `section`: das ist der Stil der drei großen Flächen). `tagNaehe` = Fälligkeit in Worten.
                 E302: To-do-Kennungen sind Vault-Pfade (`todo_kennung_ok`, nur im JSON-Körper) – alles andere bleibt bei `kennung_ok`.
                 Der Nachbau in edgar-programm.spec.ts bildet die Geräte-API wörtlich nach (restMs, Pfad-Kennungen): vor neuen
                 Karten `apps/server/src/geraete.ts` lesen. Karten vergleichen ohne laufende Zeit (uhrenNormal, OHNE_ZEIT);
@@ -425,6 +431,7 @@ Lokal: `COOKIE_SICHER=false` setzen, wenn ohne HTTPS getestet wird (Dev-Server �
 - [x] E213 (22.11.): Handschrift kann Mathe – Formeln ($…$ oder schlicht), Rechenwege am „=“ ausgerichtet, Brüche/Wurzeln/∑∫, Markdown-Tabellen mit Handgitter (handformel.py + Hershey); „=“ wird nicht mehr zu „-“
 - [x] E214 (22.11.): Handschrift realistischer – gerade Linien wie GoodNotes (Tabellen, Bruchstriche), ruhigere Formeln, gleichmäßiger Stift, Logik-Zeichen (∧ ∨ ¬ ↔ ⊢ ⊨ ⊤ ⊥ □), Wahrheitstafeln mittig
 - [x] E215 (22.11.): Handschrift `stil: einheitlich` (Standard) – EINE Hand für Text, Formeln und Tabellen (Schreiber-Profil je Dokument, jedes Zeichen einmalig verformt, Wortgrundlinien, Unterschneiden); `stil: ki` = KI-Modell für freien Fließtext
+- [x] E303 (17.12.): Edgars Fenster, fünfte Runde – „Heute“ in Abschnitten (Termine · To-dos · Gewohnheiten, Gewohnheit abhaken), eben Abgehaktes bleibt 3 min stehen und lässt sich zurücknehmen (das Dorf nennt nur offene To-dos), Fälligkeit in Worten statt als Datum, vergangene Termine blass, Klingel-Titel ohne Zeichen; alle Karten gegen `geraete.ts` gelesen; 8 Funde eines dritten Reviews (u. a. keine doppelte Ausführung nach einer Zeitüberschreitung – Programm und Dorf) – Programm-Update nötig
 - [x] E302 (17.12.): Edgars Fenster, vierte Runde – To-dos lassen sich abhaken (die Kennung ist der Vault-Pfad; vorher immer „id ungültig“), Uhren-Karte ohne ständigen Neuaufbau, Stoppuhr zählt, Karte gewinnt gegen das Live-Bild, Stopp/Not-Aus ohne Hänger unter Windows (eigener Faden, `claude.cmd` direkt – ungeprüft am echten PC), „Neu anfangen“ mitten im Zug, eine offene Verbindung zum Dorf, Ruhe im Leerlauf; 15 Funde eines dritten Reviews – Programm-Update nötig
 - [x] E301 (17.12.): Edgars Fenster, dritte Runde – Karten stehen sofort da (Gedächtnis, Platzhalter, Schilder), Leif kann hochrollen, während eine Antwort fließt, Stopp ohne Fehlerzeile auch unter Windows (`taskkill /T`, ungeprüft am echten PC), langsames Dorf, 18 Funde eines zweiten Reviews; Schonung der Figur + geduldigere Tests, weil die CI zu E299 einmal an einem langsamen Rechner scheiterte (E300 lief grün) – Programm-Update nötig
 - [x] E300 (17.12.): Edgars Fenster, zweite Runde – Ruhe-Bühne mit Uhr und „Heute“, kleine Fenster, Haken springen sofort um, Zeitmarken, „Zum Ende“, Adressen als Links, Code kopieren, Figur nickt; 18 Funde eines unabhängigen Reviews behoben (Abfrage-Schleife kann nicht mehr stehen bleiben, Markdown-Endlosschleife, Schonung, WebGL-Verlust, modale Blätter, Fenster lädt nur `/edgar/`) – Programm-Update nötig

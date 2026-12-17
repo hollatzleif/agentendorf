@@ -95,13 +95,23 @@ impl Netz for Dorf {
         let vorgang = vorgang();
         let senden = |a: &ureq::Agent| a.post(u.as_str()).set("Authorization", &format!("Bearer {}", self.token)).set("X-Vorgang", &vorgang).send_json(body.clone()).map_err(Box::new);
         // Eine offen gehaltene Verbindung kann das Dorf inzwischen geschlossen haben. GET wiederholt ureq dann selbst,
-        // POST nicht – also einmal mit frischer Verbindung und DERSELBEN Vorgangs-ID (das Dorf führt sie nie doppelt aus).
+        // POST nicht – also einmal mit frischer Verbindung und DERSELBEN Vorgangs-ID. Aber nur, wenn die Verbindung
+        // abgerissen ist: Nach einer Zeitüberschreitung arbeitet das Dorf vielleicht noch an der ersten Anfrage.
         let antwort = match senden(&self.agent) {
-            Err(e) if matches!(*e, ureq::Error::Transport(_)) => senden(&agent()),
+            Err(e) if abgerissen(&e) => senden(&agent()),
             r => r,
         };
         antwort.map_err(|e| fehler(*e))?.into_json().map_err(|e| e.to_string())
     }
+}
+
+/// Hat die Gegenseite die Verbindung geschlossen oder zurückgesetzt (wie `connection_closed` in ureq)? Dann kam die
+/// Anfrage auf einer abgelaufenen Verbindung nie an. Eine Zeitüberschreitung zählt NICHT dazu.
+fn abgerissen(e: &ureq::Error) -> bool {
+    use std::io::ErrorKind::{BrokenPipe, ConnectionAborted, ConnectionReset};
+    let ureq::Error::Transport(t) = e else { return false };
+    let quelle = std::error::Error::source(t).and_then(|q| q.downcast_ref::<std::io::Error>());
+    t.kind() == ureq::ErrorKind::Io && matches!(quelle.map(|q| q.kind()), Some(BrokenPipe | ConnectionAborted | ConnectionReset))
 }
 
 /// Vorgangs-ID gegen doppelte Ausführung bei Wiederholung (8–64 Zeichen, API.md)
@@ -154,6 +164,75 @@ mod tests {
             assert!(!todo_kennung_ok(boese), "{boese:?}");
         }
         assert!(!todo_kennung_ok(&"a".repeat(301)));
+    }
+
+    /// liest eine ganze Anfrage (Kopf + Körper nach Content-Length) und gibt die Vorgangs-ID zurück
+    fn anfrage_lesen(s: &mut std::net::TcpStream) -> String {
+        use std::io::Read;
+        let mut alles = Vec::new();
+        let mut puffer = [0u8; 1024];
+        loop {
+            let text = String::from_utf8_lossy(&alles).to_lowercase();
+            if let Some(kopf_ende) = text.find("\r\n\r\n") {
+                let laenge = text.lines().find_map(|z| z.strip_prefix("content-length:")).and_then(|z| z.trim().parse::<usize>().ok()).unwrap_or(0);
+                if alles.len() >= kopf_ende + 4 + laenge {
+                    return text.lines().find_map(|z| z.strip_prefix("x-vorgang:")).unwrap_or_default().trim().to_string();
+                }
+            }
+            match s.read(&mut puffer) {
+                Ok(n) if n > 0 => alles.extend_from_slice(&puffer[..n]),
+                _ => return String::new(),
+            }
+        }
+    }
+
+    fn dorf_an(port: u16, zeitgrenze_ms: u64) -> Dorf {
+        let agent = ureq::AgentBuilder::new().timeout(Duration::from_millis(zeitgrenze_ms)).build();
+        Dorf { basis: Url::parse(&format!("http://127.0.0.1:{port}/")).unwrap(), token: "ab".into(), agent }
+    }
+
+    #[test]
+    fn post_wiederholt_nach_abgerissener_verbindung_mit_derselben_vorgangs_id() {
+        use std::io::Write;
+        let horcher = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = horcher.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            // erste Verbindung: Anfrage lesen und ohne Antwort schließen (so sieht eine abgelaufene Verbindung aus)
+            let (mut a, _) = horcher.accept().unwrap();
+            let erste = anfrage_lesen(&mut a);
+            drop(a);
+            let (mut b, _) = horcher.accept().unwrap();
+            let zweite = anfrage_lesen(&mut b);
+            let _ = b.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"ok\":true}");
+            (erste, zweite)
+        });
+        let antwort = dorf_an(port, 5000).post("api/geraet/todos", json!({ "text": "Tee" })).unwrap();
+        assert_eq!(antwort["ok"], true);
+        let (erste, zweite) = server.join().unwrap();
+        assert!(erste.starts_with("edgar-"), "{erste:?}");
+        assert_eq!(erste, zweite);
+    }
+
+    #[test]
+    fn post_wiederholt_nicht_nach_zeitueberschreitung() {
+        let horcher = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        horcher.set_nonblocking(true).unwrap();
+        let port = horcher.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            // zählt 1,5 s lang die Verbindungen; die Anfragen bleiben ohne Antwort offen (das Dorf „arbeitet noch“)
+            let start = std::time::Instant::now();
+            let mut offen = Vec::new();
+            while start.elapsed() < Duration::from_millis(1500) {
+                if let Ok((s, _)) = horcher.accept() {
+                    offen.push(s);
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            offen.len()
+        });
+        let fehler = dorf_an(port, 300).post("api/geraet/todos", json!({ "text": "Tee" })).unwrap_err();
+        assert!(fehler.contains("nicht erreichbar"), "{fehler}");
+        assert_eq!(server.join().unwrap(), 1);
     }
 
     #[test]

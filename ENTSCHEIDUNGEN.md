@@ -3696,7 +3696,7 @@ Vierte Runde derselben Nacht. Ein drittes unabhängiges Review (nur lesen, 15 Fu
   - Die fließende Antwort wird höchstens 30-mal je Sekunde neu gesetzt (lange Antworten 15-mal), die Abfrage läuft währenddessen 20-mal je Sekunde statt 50-mal.
   - Karten ruhen, wenn das Fenster verborgen ist; beim Wiederkommen sind sie sofort frisch.
   - Nach jeder Tat von Edgar (To-do angelegt, Timer gestellt) frischen Karte, „Heute“ und Marken gleich auf – nicht erst mit dem Takt (To-dos: bis zu 20 s).
-  - Die Ruhe-Bühne holte „Heute“ beim Start zweimal und baute sich neu, sobald der nächste Termin bekannt war. Jetzt ein Abruf, und nur die Termin-Zeile wird geschrieben.
+  - Die Ruhe-Bühne holte „Heute“ beim Start zweimal zugleich und baute sich neu, sobald der nächste Termin bekannt war. Jetzt nie zwei Abrufe zugleich, und nur die Termin-Zeile wird geschrieben.
 - **Kleineres:**
   - Fristen/Termine: Die Wörter („morgen“, „heute abgelaufen“) werden alle 5 min neu gesetzt, auch wenn das Dorf dasselbe schickt – über Nacht stand sonst „morgen“ an einer Abgabe von heute.
   - Tastatur: Nach dem Abhaken bleibt der Fokus in der Liste (die Karte wird neu gebaut); verschwindet der Stopp-Knopf, geht der Fokus ins Textfeld.
@@ -3708,3 +3708,37 @@ Vierte Runde derselben Nacht. Ein drittes unabhängiges Review (nur lesen, 15 Fu
   - cargo (44): echte To-do-Pfade in `aktion_body` und im Werkzeug, `todo_kennung_ok`, `neu_anfangen_im_zug_verwirft_das_alte_gespraech`, `neues_wacht_im_leerlauf_sofort_auf`.
   - e2e (24 Edgar-Tests): Uhren mit `restMs` und Stoppuhr wie vom Dorf, „am Steuer gewinnt das Neuere“ mit Fokus nach dem Abhaken und angesagtem Antrag.
 - **Lehre:** Der Nachbau im Test muss die Antworten des Dorfs wörtlich nachbilden (Felder, Kennungen). Beim nächsten Ausbau der Karten zuerst `apps/server/src/geraete.ts` lesen.
+
+## E303 (17.12.): Edgars Fenster – fünfte Runde („Heute“ in Abschnitten, Abgehaktes bleibt stehen, Fälligkeit in Worten)
+
+Fünfte Runde derselben Nacht. Nach der Lehre aus E302 habe ich die übrigen Karten Feld für Feld gegen `apps/server/src/geraete.ts` gelesen (Termine, Fristen, Post, Freigaben, Gewohnheiten, Bürgermeister, Status, Uhren passen) und den Nachbau im Test weiter angeglichen. Dabei fielen drei Dinge auf, die mit echten Daten anders aussehen als im Test:
+
+- **Ein abgehaktes To-do war sofort weg.** Das Dorf nennt in „offen“ und in „Heute“ nur offene To-dos. Nach dem Haken wurde die Karte neu geholt – die Zeile verschwand nach einer halben Sekunde, ein Fehlgriff ließ sich im Fenster nicht mehr zurücknehmen. (Der Nachbau behielt erledigte To-dos in der Liste, darum fiel es nie auf.)
+  - Jetzt bleibt eine eben hier abgehakte Zeile **3 Minuten** durchgestrichen an ihrer Stelle stehen (`ebenErledigt`, nur in diesem Fenster, nur im Speicher); der Haken öffnet das To-do wieder. Danach räumt die Karte auf.
+  - 3 Minuten: lang genug für „oh, das falsche“, kurz genug, dass die Liste auf dem Nebenbildschirm nicht voller Erledigtem steht. Was Edgar selbst oder ein anderes Gerät abhakt, verschwindet wie bisher sofort.
+- **„Heute“ war eine gemischte Liste** (Uhrzeit, Haken, Sanduhr, Kreispfeil durcheinander). Jetzt in Abschnitten: **Termine** (samt Fristen, nach Uhrzeit – so schickt sie das Dorf) · **To-dos** · **Gewohnheiten**; quer nebeneinander, hochkant untereinander, auch auf der Ruhe-Bühne. Gibt es nur eine Art, bleibt es eine schlichte Liste ohne Überschrift.
+  - **Gewohnheiten lassen sich in „Heute“ abhaken** (die Aktion gab es schon, nur die eigene Karte nutzte sie).
+  - Eine Frist steht mit ihrer Uhrzeit und dem Wort „Frist“ da (das Dorf schickt die Uhrzeit immer mit – der Nachbau tat es nicht).
+  - Ein Termin, der vorbei ist, wird blass statt durchgestrichen – durchgestrichen sah er aus wie abgesagt.
+- **Fälligkeit der To-dos als nacktes Datum** („2026-12-17“). Jetzt in Worten: „heute“ (orange), „morgen“, „Freitag“, „25. Dez.“, „seit gestern überfällig“ (rot). Die Wörter werden wie bei den Fristen alle 5 min neu gesetzt.
+- **Klingelnde Uhr:** Das Dorf stellt dem Titel ein Zeichen voran (🔔 ⏰ ⏳, gedacht für Telegram und den Cardputer). In Edgars Fenster steht dafür die eigene Glocke – das Zeichen fällt weg (keine Emoji in der Oberfläche, E299).
+- **Geprüft, nichts geändert:** Die Argumente, mit denen Edgar `claude` startet (`--tools`, `--allowedTools`, `--strict-mcp-config`, `--mcp-config`, `--permission-mode dontAsk`, `--setting-sources`, `--disable-slash-commands`, `--append-system-prompt-file`, `--max-turns`, `--include-partial-messages`, `--resume`), kennt die CLI 2.1.351 (nur die Optionen geprüft, kein Lauf – ein echter Lauf mit Leifs Abo steht weiter aus).
+- **Tests**
+  - Nachbau wie die Geräte-API: „offen“ nennt nur offene To-dos; „Heute“ in der Reihenfolge und mit den Feldern des Dorfs (vergangener Termin, Frist mit Uhrzeit und Kennung, To-dos, Gewohnheit mit Stand); Fälligkeit als Tag; klingelnde Uhr mit Zeichen.
+  - Neuer Test E303 (Uhr im Test vorgestellt): Zeile bleibt stehen, Haken nimmt zurück, nach 4 min ist sie weg; Gewohnheit abhaken; Frist; Klingel-Titel. Gegenproben: ohne das Einfügen bzw. ohne das Ablaufen scheitert er.
+  - Ein Test aus E300 wartete auf „eine Nachricht von Edgar“ und bekam unter Last die Tipp-Punkte (gleiche Klasse) – er wartet jetzt auf die Antwort selbst (mit E302 ausgeliefert).
+- **Drittes unabhängiges Review (Runden 4 und 5, nur gelesen): 8 Funde, alle selbst nachgeprüft**
+  - **Doppelte Ausführung nach Zeitüberschreitung (aus E302):** `post()` wiederholte bei jedem Verbindungsfehler – auch nach 20 s ohne Antwort, während das Dorf noch arbeitete. Das Dorf merkt eine Vorgangs-ID erst nach dem Ende; die Wiederholung lief also ein zweites Mal (ein Termin über Google hätte doppelt im Kalender gestanden).
+    - Programm: wiederholt wird nur noch, wenn die Verbindung abgerissen ist (`abgerissen` in `dorf.rs`, dieselbe Regel wie in ureq für GET) – nie nach einer Zeitüberschreitung. Zwei Tests gegen einen kleinen Horcher (abgerissen → zweiter Versuch mit derselben Vorgangs-ID; keine Antwort → genau eine Anfrage).
+    - Dorf: `einmalig` merkt sich laufende Vorgänge; eine Wiederholung während des ersten Versuchs wartet auf dessen Ergebnis (`idempotenz.ts`, Test `idempotenz.test.ts`). Das schützt auch die Offline-Schlange des Cardputers und der App.
+  - **Stopp unter Windows:** Der Hilfsfaden las die Prozessnummer, gab die Sperre frei und rief `taskkill` später – endete der Zug genau dazwischen, hätte Windows die Nummer neu vergeben können. Der Faden hält die Sperre jetzt, bis `taskkill` fertig ist (das Kind liegt so lange im Griff, die Nummer bleibt vergeben); der Hauptfaden sperrt dabei nie. Weiter ungeprüft am echten PC.
+  - **Fokus nach dem Neubau einer Karte** ging auch nach einem Mausklick auf „den Knopf an derselben Stelle“ – eine spätere Leertaste hätte einen anderen Knopf ausgelöst (etwa „Nein“ der nächsten Freigabe). Jetzt nur für die Tastatur (`:focus-visible`); Test in beide Richtungen.
+  - **„Eben erledigt“ je Ansicht:** Der Schlüssel war für „To-dos“ und „To-dos heute“ bzw. „Heute“ und die Ruhe-Bühne derselbe – ein dort abgehaktes To-do tauchte hier an falscher Stelle auf. Jetzt je Ansicht (`todos` · `todos_heute` · `heute` · `ruhe`).
+  - **Karte nach Edgars Tat:** Aufgefrischt wurde 0,7 s nach der Ankündigung der Tat – eine langsame Tat (Google, träges Dorf) war dann noch nicht durch. Jetzt zusätzlich beim nächsten Eintrag bzw. am Ende des Zugs (`tatOffen`); Taten am PC und im Web lösen keinen Abruf mehr aus. Test.
+  - **3D-Figur im verborgenen Fenster:** Der 30-s-Wächter eines Neuversuchs zählte auch verborgene Zeit (dann zeichnet die Figur nicht) und verbrauchte so die drei Versuche. Er zählt jetzt nur sichtbare Zeit.
+  - Zwei Test-Stellen prüften weniger, als ihr Kommentar sagte (feste Wartezeit vor der Fokus-Prüfung; „ein Abruf“ war „nie zwei zugleich“) – berichtigt. Bekannte Abweichung des Nachbaus: Er weckt die offene Abfrage bei jeder Änderung an den Händen; das Programm tut das im Leerlauf nicht (dort entsteht ein Antrag aber auch nie).
+- **CI zu E301 war rot** (Job „Tests“, zwei Edgar-Tests; der Deploy wurde übersprungen, E301 ging nie hinaus – es kommt jetzt mit E302 und E303). Beide Tests hingen an der Geschwindigkeit des Rechners, nicht am Fenster:
+  - „Fenster wartet auf Neues“: Der Antrag fiel in die letzten Millisekunden einer offenen Abfrage und zählte als Ablauf der Wartezeit. Er kommt jetzt am Anfang einer frischen Abfrage (`__neuesRufe`).
+  - „Karten – Platzhalter“: Das 900-ms-Fenster für den Platzhalter war am langsamen Rechner vorbei. Das nachgebaute Dorf antwortet jetzt erst nach Freigabe durch den Test (`__dorfHalten`).
+  - Dazu: Nicken im Augenblick des Aufrufs festgehalten (`__nickte`), „nach der Aktion neu geholt“ über `__aktionFertigNr` statt über Zähler vorher/nachher.
+  - **Testhilfe `EDGAR_LANGSAM=<n>`** drosselt den Browser im Edgar-Test (CDP, n-fach langsamerer Prozessor) – so lässt sich der CI-Rechner hier nachstellen. Alle 25 Tests bestehen mit 4 und mit 8.

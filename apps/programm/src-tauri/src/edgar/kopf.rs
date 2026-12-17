@@ -256,26 +256,25 @@ pub fn abbrechen(griff: &Griff) {
     // Windows: `claude.cmd` läuft als cmd.exe → node. `kill` träfe nur cmd.exe, node liefe weiter und hielte die
     // Ausgabe offen – der Zug endete erst mit claude. taskkill /T nimmt den ganzen Prozessbaum, braucht aber
     // einen Moment (unter Last Sekunden). Stopp und Not-Aus kommen vom Hauptfaden: Darum läuft taskkill auf einem
-    // eigenen Faden und ohne die Sperre – sonst stünden so lange alle Fenster (E302).
+    // eigenen Faden – sonst stünden so lange alle Fenster (E302). Der Faden hält die Sperre, bis taskkill fertig
+    // ist: Solange das Kind im Griff liegt, vergibt Windows seine Nummer nicht neu (sonst träfe taskkill nach dem
+    // Ende des Zugs einen fremden Prozess). Der Hauptfaden selbst sperrt hier nie.
     #[cfg(windows)]
     {
-        let Some(pid) = griff.lock().unwrap().as_ref().map(|k| k.id()) else { return };
         let griff = griff.clone();
         std::thread::spawn(move || {
             use std::os::windows::process::CommandExt;
+            let mut sperre = griff.lock().unwrap();
+            let Some(k) = sperre.as_mut() else { return };
             let _ = Command::new("taskkill")
-                .args(["/PID", &pid.to_string(), "/T", "/F"])
+                .args(["/PID", &k.id().to_string(), "/T", "/F"])
                 .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .status();
-            // falls taskkill fehlt oder scheitert: wenigstens den Prozess selbst (nur, wenn es noch derselbe ist)
-            if let Some(k) = griff.lock().unwrap().as_mut() {
-                if k.id() == pid {
-                    let _ = k.kill();
-                }
-            }
+            // falls taskkill fehlt oder scheitert: wenigstens den Prozess selbst
+            let _ = k.kill();
         });
     }
     #[cfg(not(windows))]

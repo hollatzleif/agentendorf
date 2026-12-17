@@ -300,7 +300,12 @@ section { position: relative; background: var(--flaeche); border-radius: var(--r
 .ruhe-heute { min-width: 0; max-height: 100%; overflow: auto; align-self: center; animation: buehne-auf 0.5s var(--feder-spring) backwards; }
 .lage-hoch .ruhe-heute { align-self: start; }
 .ruhe.mit-heute .buehne-leer .marke { display: none; }
-.ruhe-titel { color: var(--text2); font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; padding: 0 0.25rem 0.5rem; }
+.ruhe-titel { font-size: 1.3rem; font-weight: 700; letter-spacing: -0.015em; padding: 0 0.25rem 0.7rem; }
+/* „Heute“ nach Art geordnet: Termine · To-dos · Gewohnheiten – quer nebeneinander, hochkant untereinander */
+.heute-gruppen { display: grid; gap: 1.1rem 0.8rem; align-content: start; align-items: start; }
+.lage-quer .heute-gruppen { grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); }
+.heute-gruppe { min-width: 0; }
+.gruppen-kopf { color: var(--text2); font-size: 0.78rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; padding: 0 0.25rem 0.45rem; }
 .buehne-leer { height: 100%; display: grid; place-items: center; text-align: center; }
 .buehne-leer .gross { font: 700 clamp(3rem, 15vh, 7.5rem)/1 var(--rund); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .buehne-leer .tag { font-size: 1.15rem; font-weight: 500; color: var(--text2); margin-top: 0.5rem; }
@@ -315,7 +320,9 @@ section { position: relative; background: var(--flaeche); border-radius: var(--r
 .liste li .haupttext { flex: 1; min-width: 0; line-height: 1.32; overflow-wrap: anywhere; transition: color 0.25s; }
 .liste li .neben { color: var(--text2); font-size: 0.85rem; margin-top: 0.12rem; display: flex; gap: 0.3rem; align-items: center; flex-wrap: wrap; }
 .liste li .neben .ikon { width: 1em; height: 1em; color: var(--orange); }
+.liste li .neben .wann.rot { color: var(--rot); font-weight: 500; } .liste li .neben .wann.orange { color: var(--orange); font-weight: 500; }
 .liste li.erledigt .haupttext { color: var(--text3); text-decoration: line-through; }
+.liste li.vorbei .haupttext, .liste li.vorbei .zeit { color: var(--text3); }
 .liste li .zeit { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 3.3em; color: var(--blau); }
 .liste li .zeit .ikon { width: 1.2em; height: 1.2em; }
 .liste li .zeit .haken .ikon { width: 0.95rem; height: 0.95rem; }

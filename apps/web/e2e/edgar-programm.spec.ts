@@ -30,6 +30,9 @@ const seitenFehler: string[] = [];
 
 async function oeffnen(page: Page, stand: Stand) {
   page.on('pageerror', (e) => seitenFehler.push(e.message));
+  // EDGAR_LANGSAM=4 stellt einen langsamen Rechner nach (CPU der Seite vierfach gedrosselt) – so zeigen sich Tests,
+  // die auf ein Zeitfenster bauen, bevor es der CI-Rechner tut
+  if (process.env.EDGAR_LANGSAM) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.EDGAR_LANGSAM) });
   await page.route('http://edgar.lokal/**', (route) => {
     const datei = path.join(ORDNER, new URL(route.request().url()).pathname);
     if (!datei.startsWith(ORDNER) || !existsSync(datei)) return route.fulfill({ status: 404, body: '' });
@@ -46,7 +49,7 @@ async function oeffnen(page: Page, stand: Stand) {
     const eintraege: Record<string, unknown>[] = [];
     const neu = (von: string, text: string, karte?: unknown) => eintraege.push({ nr: ++nr, von, text, zeit: Date.now(), karte });
     const todos = [
-      { id: 'Marktplatz/todos/2026-12-17_0810_mathe-uebung-3.md', titel: 'Mathe Übung 3', faellig: '2026-12-17', wichtig: true, erledigt: false, schritte: [] },
+      { id: 'Marktplatz/todos/2026-12-17_0810_mathe-uebung-3.md', titel: 'Mathe Übung 3', faellig: new Date().toLocaleDateString('sv'), wichtig: true, erledigt: false, schritte: [] },
       { id: 'Marktplatz/todos/Tee kaufen.md', titel: 'Tee kaufen', faellig: null, wichtig: false, erledigt: false, schritte: [] },
     ];
     const haende: Record<string, unknown> = { antrag: null, erlaubnis: null, letztes: null };
@@ -126,6 +129,8 @@ async function oeffnen(page: Page, stand: Stand) {
               hoechst[art] = Math.max(hoechst[art] ?? 0, offen[art]!);
               try {
                 await pause((w.__dorfPause as number | undefined) ?? st.langsamDorf ?? 0);
+                // Testhilfe: Das Dorf antwortet erst, wenn der Test es freigibt (kein Zeitfenster, das ein langsamer Rechner verpasst)
+                while (w.__dorfHalten) await pause(20);
               } finally {
                 offen[art] = offen[art]! - 1;
               }
@@ -139,7 +144,7 @@ async function oeffnen(page: Page, stand: Stand) {
               w.__stoppStart = (w.__stoppStart as number | undefined) ?? dorfJetzt - 125_000;
               return {
                 jetztMs: dorfJetzt,
-                klingelt: [],
+                klingelt: (w.__klingelt as unknown[] | undefined) ?? [], // wie das Dorf: der Titel beginnt mit einem Zeichen
                 laufend: [
                   { id: 'u1', art: 'timer', titel: 'Tee', endeMs: w.__uhrEnde, pausiert: false, restMs: Math.max(0, (w.__uhrEnde as number) - dorfJetzt) },
                   { id: 'stoppuhr', art: 'stoppuhr', titel: 'Stoppuhr', endeMs: null, pausiert: false, restMs: dorfJetzt - (w.__stoppStart as number) },
@@ -150,15 +155,35 @@ async function oeffnen(page: Page, stand: Stand) {
             if (args.art === 'fristen') return { fristen: [{ titel: 'Übungsblatt 7', fach: 'Analysis', faellig: new Date(Date.now() + 86_400_000).toISOString(), erledigt: false }, { titel: 'Quiz', fach: 'LinAlg', faellig: new Date(Date.now() - 3 * 86_400_000).toISOString(), erledigt: false }, { titel: 'Bericht', fach: 'Statistik', faellig: new Date(Date.now() + 9 * 86_400_000).toISOString(), erledigt: false }, { titel: 'Alt', fach: 'X', faellig: new Date(Date.now() - 86_400_000).toISOString(), erledigt: true }] };
             if (args.art === 'gewohnheiten') return { gewohnheiten: [] };
             if (args.art === 'start') return { todosHeute: 2, freigaben: 1, termin: { zeit: '14:00', titel: 'Mathe VO' }, fokus: null, buergermeister: { laeuft: false } };
-            if (args.art === 'todos') return { todos };
-            if (args.art === 'heute') return { zeilen: [{ art: 'termin', zeit: '14:00', text: 'Mathe VO' }, { art: 'todo', id: 'Marktplatz/todos/2026-12-17_0810_mathe-uebung-3.md', text: 'Mathe Übung 3', erledigt: todos[0]!.erledigt }, { art: 'frist', text: 'Abgabe Statistik' }] };
+            // wie die Geräte-API: Die Liste nennt nur offene To-dos – ein abgehaktes ist nach dem Neuladen weg
+            if (args.art === 'todos') return { todos: todos.filter((x) => !x.erledigt) };
+            // wie die Geräte-API: Termine und Fristen nach Zeit, dann die offenen To-dos von heute, dann die Gewohnheiten
+            if (args.art === 'heute')
+              return {
+                zeilen: [
+                  { art: 'termin', zeit: '08:15', text: 'Analysis UE', erledigt: true }, // schon vorbei
+                  { art: 'termin', zeit: '14:00', text: 'Mathe VO', erledigt: false },
+                  { art: 'frist', zeit: '23:59', id: 'frist-1', text: 'Statistik: Abgabe 3', erledigt: false },
+                  ...todos.filter((x) => !x.erledigt && x.wichtig).map((x) => ({ art: 'todo', id: x.id, text: x.titel, erledigt: false })),
+                  { art: 'gewohnheit', id: 'Lesen 20 min', text: 'Lesen 20 min', erledigt: !!w.__gewohnheit },
+                ],
+              };
             if (args.art === 'freigaben') return { freigaben: [{ id: 'f1', titel: 'Datei in Uni schreiben', gebaeude: 'Uni', text: 'Notizen ablegen' }] };
             return {};
           case 'edgar_aktion':
             if (st.langsamAktion) await pause(st.langsamAktion);
             w.__aktionFertig = ((w.__aktionFertig as number) ?? 0) + 1;
+            w.__aktionFertigNr = aufrufe.length; // was danach im Protokoll steht, kam nach dem Ende der Aktion
             if (st.aktionKaputt) throw 'Das Dorf antwortet nicht.';
-            if ((args as { art: string }).art === 'todo_erledigt') todos[0]!.erledigt = (args as { daten: { erledigt: boolean } }).daten.erledigt;
+            {
+              const { art, daten } = args as { art: string; daten: { id?: string; name?: string; erledigt: boolean } };
+              if (art === 'todo_erledigt') {
+                const todo = todos.find((x) => x.id === daten.id);
+                if (!todo) throw 'To-do nicht gefunden.';
+                todo.erledigt = daten.erledigt;
+              }
+              if (art === 'gewohnheit') w.__gewohnheit = daten.erledigt;
+            }
             return null;
           case 'edgar_erlauben': {
             const a = haende.antrag as { nonce: string; was: string; minuten: number } | null;
@@ -437,13 +462,16 @@ test('E299: Fenster wartet auf Neues statt im Takt zu fragen – auch mit einem 
   const geweckt = () => page.evaluate(() => ((window as unknown as { __geweckt?: number }).__geweckt ?? 0));
   const davor = await geweckt();
   await page.evaluate(async () => {
-    const w = window as unknown as { __haende: Record<string, unknown>; __offen?: number };
-    // genau dann, wenn eine Abfrage offen ist (zwischen zwei Abfragen liegen nur Millisekunden)
-    while (!w.__offen) await new Promise((r) => setTimeout(r, 5));
+    const w = window as unknown as { __haende: Record<string, unknown>; __offen?: number; __neuesRufe?: number };
+    // (im Programm entsteht ein Antrag nur während eines Zugs – dort läuft der 200-ms-Takt; der Nachbau weckt immer)
+    // gleich am Anfang einer FRISCHEN offenen Abfrage – in deren letzten Millisekunden zählte das Ende als Ablauf
+    // der Wartezeit, nicht als Wecken (auf einem langsamen CI-Rechner ist das passiert)
+    const start = w.__neuesRufe ?? 0;
+    while ((w.__neuesRufe ?? 0) === start || !w.__offen) await new Promise((r) => setTimeout(r, 5));
     w.__haende.antrag = { nonce: 'n9', was: 'Rechner öffnen', minuten: 5, zeit: Date.now() };
   });
   await expect(page.locator('#hand')).toContainText('Rechner öffnen');
-  expect(await geweckt()).toBeGreaterThan(davor);
+  await expect.poll(geweckt).toBeGreaterThan(davor);
 
   // älteres Programm: antwortet sofort und ohne Kennung → die Seite fragt in ruhigem Takt, nicht im Kreis
   const alt = await browser.newPage();
@@ -486,33 +514,45 @@ test('E299: Aussehen – hell/dunkel und Größe je Gerät, ohne Emoji in der Ob
 
 test('E299: Ruhe-Bühne zeigt den Tag; ein Haken springt sofort um und zurück, wenn es im Dorf nicht klappt', async ({ page, browser }) => {
   await page.setViewportSize({ width: 1600, height: 450 });
-  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude', langsamAktion: 2500 });
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude', langsamAktion: 4000 });
   // Ruhe: große Uhr, daneben „Heute“ – die kleine Uhr im Zimmer wäre doppelt, der Kopf der Bühne ist weg
   await expect(page.locator('.buehne-leer .gross')).toHaveText(/^\d\d:\d\d$/);
-  await expect(page.locator('.ruhe-heute li')).toHaveCount(3);
+  await expect(page.locator('.ruhe-heute li')).toHaveCount(5);
   await expect(page.locator('.ruhe-heute')).toContainText('Mathe VO');
+  // der Termin von heute früh ist blass, nicht durchgestrichen (das sähe aus wie abgesagt)
+  await expect(page.locator('.ruhe-heute li').first()).toHaveClass('vorbei');
+  // nach Art geordnet: Termine (samt Frist) · To-dos · Gewohnheiten
+  await expect(page.locator('.ruhe-heute .gruppen-kopf')).toHaveText(['Termine', 'To-dos', 'Gewohnheiten']);
+  await expect(page.locator('.ruhe-heute .heute-gruppe').first().locator('li')).toHaveCount(3);
   await expect(page.locator('.buehne-kopf')).toBeHidden();
   await expect(page.locator('.kopfzeile .zeit')).toHaveCSS('opacity', '0');
   // Haken: sofort erledigt, obwohl das Dorf noch nicht geantwortet hat
-  const zeile = page.locator('.ruhe-heute li').nth(1);
+  const zeile = page.locator('.ruhe-heute li').nth(3);
   await zeile.locator('button.haken').click();
   await expect(zeile).toHaveClass(/erledigt/);
   await expect(zeile.locator('button.haken')).toHaveAttribute('aria-pressed', 'true');
   expect(await page.evaluate(() => (window as unknown as { __aktionFertig?: number }).__aktionFertig ?? 0), 'der Haken wartet nicht aufs Dorf').toBe(0);
   await expect.poll(async () => (await aufrufe(page)).find((a) => a.befehl === 'edgar_aktion')?.args).toEqual({ art: 'todo_erledigt', daten: { id: 'Marktplatz/todos/2026-12-17_0810_mathe-uebung-3.md', erledigt: true } });
-  // nach dem Neuladen bleibt er erledigt (kommt jetzt aus dem Dorf): erst die Aktion, dann ein neuer Abruf von „Heute“
-  const heuteAbrufe = async () => (await aufrufe(page)).filter((a) => a.befehl === 'edgar_dorf' && (a.args as { art?: string }).art === 'heute').length;
+  // nach dem Neuladen bleibt er erledigt stehen, obwohl das Dorf ihn nicht mehr nennt (E303: ein Fehlgriff lässt sich
+  // zurücknehmen): erst die Aktion, dann ein neuer Abruf von „Heute“
   await expect.poll(() => page.evaluate(() => (window as unknown as { __aktionFertig?: number }).__aktionFertig ?? 0)).toBe(1);
-  const vorher = await heuteAbrufe();
-  await expect.poll(heuteAbrufe).toBeGreaterThan(vorher);
+  // (nicht „Zähler vorher/nachher“: Zwischen dem Ende der Aktion und dem Ablesen kann der Abruf schon passiert sein)
+  const heuteNachAktion = () =>
+    page.evaluate(() => {
+      const w = window as unknown as { __aktionFertigNr?: number; __aufrufe: { befehl: string; args: { art?: string } }[] };
+      return w.__aktionFertigNr !== undefined && w.__aufrufe.slice(w.__aktionFertigNr).some((a) => a.befehl === 'edgar_dorf' && a.args.art === 'heute');
+    });
+  await expect.poll(heuteNachAktion).toBe(true);
   await page.waitForTimeout(300);
-  await expect(page.locator('.ruhe-heute li').nth(1)).toHaveClass(/erledigt/);
-  await expect(page.locator('.ruhe-heute li').nth(1).locator('button.haken')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.ruhe-heute li')).toHaveCount(5);
+  await expect(page.locator('.ruhe-heute li').nth(3)).toHaveClass(/erledigt/);
+  await expect(page.locator('.ruhe-heute li').nth(3)).toContainText('Mathe Übung 3');
+  await expect(page.locator('.ruhe-heute li').nth(3).locator('button.haken')).toHaveAttribute('aria-pressed', 'true');
 
   // klappt es im Dorf nicht: Haken springt zurück, eigene Meldung
   const zwei = await (await browser.newContext({ viewport: { width: 1600, height: 450 } })).newPage();
   await oeffnen(zwei, { gekoppelt: true, claude: '/usr/bin/claude', aktionKaputt: true });
-  const z2 = zwei.locator('.ruhe-heute li').nth(1);
+  const z2 = zwei.locator('.ruhe-heute li').nth(3);
   await z2.locator('button.haken').click();
   await expect(zwei.locator('#dialog')).toContainText('Das hat nicht geklappt');
   await expect(z2).not.toHaveClass(/erledigt/);
@@ -562,9 +602,16 @@ test('E299: Zeitmarke, Adressen als Links, Knopf „Zum Ende“, Pfeil hoch, Nic
   // erst die Begrüßung abwarten (sie winkt – und ein Winken ließe das Nicken nicht zu)
   await expect(page.locator('#blase')).toHaveText(/Hallo Leif!|Noch wach\?/);
   await expect.poll(() => page.evaluate(() => (window as unknown as { __edgarFigur: Figur }).__edgarFigur.stand().aktion), { timeout: 20_000 }).toBeNull();
+  // das Nicken dauert nur 0,8 s – festgehalten wird es im Augenblick des Aufrufs, nicht erst danach
+  await page.evaluate(() => {
+    const w = window as unknown as { __edgarFigur: Figur & { nicken(): void }; __nickte?: string | null };
+    const f = w.__edgarFigur;
+    const alt = f.nicken.bind(f);
+    f.nicken = () => { alt(); w.__nickte = f.stand().aktion; };
+  });
   await page.locator('#text').fill('Hallo Edgar');
   await page.locator('#text').press('Enter');
-  expect(await page.evaluate(() => (window as unknown as { __edgarFigur: Figur }).__edgarFigur.stand().aktion)).toBe('nicken');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __nickte?: string | null }).__nickte)).toBe('nicken');
   // Zeitmarke nur einmal (die bestätigte Nachricht bringt keine zweite)
   await expect(page.locator('.zeitmarke')).toHaveCount(1);
   await expect(page.locator('.zeitmarke')).toHaveText(/^Heute \d\d:\d\d$/);
@@ -861,10 +908,20 @@ test('E302: am Steuer gewinnt das Neuere – Karte über dem Live-Bild, das näc
   await expect(page.locator('#buehne-inhalt li')).toHaveCount(2);
   // Tastatur: Haken setzen → die Karte wird neu gebaut, der Fokus bleibt in der Liste
   const haken = page.locator('#buehne-inhalt li button').first();
+  type WA = { __aktionFertigNr?: number; __aufrufe: { befehl: string; args: { art?: string } }[] };
+  await page.evaluate(() => delete (window as unknown as WA).__aktionFertigNr);
   await haken.focus();
   await page.keyboard.press('Enter');
   await expect(page.locator('#buehne-inhalt li.erledigt')).toHaveCount(1);
-  await page.waitForTimeout(900);
+  // erst, wenn die Karte nach der Aktion wirklich neu geholt (und gebaut) hat – sonst läge der Fokus noch auf dem alten Knopf
+  const todosNachAktion = () =>
+    page.evaluate(() => {
+      const w = window as unknown as WA;
+      return w.__aktionFertigNr !== undefined && w.__aufrufe.slice(w.__aktionFertigNr).some((a) => a.befehl === 'edgar_dorf' && a.args.art === 'todos');
+    });
+  await expect.poll(todosNachAktion).toBe(true);
+  await page.waitForTimeout(300);
+  await expect(haken).toHaveAttribute('aria-pressed', 'true');
   expect(await page.evaluate(() => document.getElementById('buehne-inhalt')!.contains(document.activeElement))).toBe(true);
   // das nächste Bild holt das Live-Bild zurück
   await haende(`h.letztes = { zeit: Date.now(), tat: 'klicken', text: 'Klick', bild: '2.jpg' };`);
@@ -885,9 +942,12 @@ test('E302: am Steuer gewinnt das Neuere – Karte über dem Live-Bild, das näc
 test('E300: Karten – Platzhalter beim ersten Laden, beim zweiten Mal sofort da; Schilder, leere Karte, Code kopieren', async ({ page }) => {
   await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude', langsamDorf: 900 });
   const zeigen = (art: string) => page.evaluate((a) => (window as unknown as { __TAURI_INTERNALS__: { invoke(b: string, a: unknown): Promise<unknown> } }).__TAURI_INTERNALS__.invoke('edgar_buehne', { karte: { art: a, titel: null, text: null, chatId: null } }), art);
+  // das Dorf antwortet erst, wenn der Test es freigibt (ein Zeitfenster von 900 ms hat ein langsamer CI-Rechner verpasst)
+  await page.evaluate(() => ((window as unknown as { __dorfHalten: boolean }).__dorfHalten = true));
   await zeigen('post');
   await expect(page.locator('#buehne-titel')).toHaveText('Post');
   await expect(page.locator('.geruest')).toBeVisible(); // das Dorf braucht noch
+  await page.evaluate(() => ((window as unknown as { __dorfHalten: boolean }).__dorfHalten = false));
   const schild = page.locator('#buehne-inhalt .schild');
   await expect(schild).toHaveText('Antwort nötig');
   await expect(page.locator('.geruest')).toHaveCount(0);
@@ -915,6 +975,95 @@ test('E300: Karten – Platzhalter beim ersten Laden, beim zweiten Mal sofort da
   await block.hover();
   await block.getByRole('button', { name: 'Code kopieren' }).click();
   await expect(block.locator('.kopieren')).toHaveClass(/ok/);
+});
+
+test('E303: eben Abgehaktes bleibt stehen und lässt sich zurücknehmen, obwohl das Dorf es nicht mehr nennt; Gewohnheit in „Heute“ abhaken', async ({ page }) => {
+  await page.clock.install(); // die Uhr läuft normal weiter – unten wird sie einmal vorgestellt
+  await page.setViewportSize({ width: 1600, height: 450 });
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
+  type W = { __TAURI_INTERNALS__: { invoke(b: string, a: unknown): Promise<unknown> } };
+  const zeigen = (art: string) => page.evaluate((a) => (window as unknown as W).__TAURI_INTERNALS__.invoke('edgar_buehne', { karte: { art: a, titel: null, text: null, chatId: null } }), art);
+  const abrufe = async (art: string) => (await aufrufe(page)).filter((a) => a.befehl === 'edgar_dorf' && (a.args as { art?: string }).art === art).length;
+  const aktionen = async () => (await aufrufe(page)).filter((a) => a.befehl === 'edgar_aktion').map((a) => a.args);
+  const MATHE = 'Marktplatz/todos/2026-12-17_0810_mathe-uebung-3.md';
+  await zeigen('todos');
+  const zeilen = page.locator('#buehne-inhalt li');
+  await expect(zeilen).toHaveCount(2);
+  // das Dorf schickt die Fälligkeit als Tag (JJJJ-MM-TT) – auf der Karte steht sie in Worten
+  await expect(zeilen.first().locator('.wann')).toHaveText('heute');
+  await expect(zeilen.first()).not.toContainText(/\d{4}-\d\d-\d\d/);
+  const abhaken = async () => {
+    const vorher = await abrufe('todos');
+    await zeilen.first().locator('button.haken').click();
+    await expect.poll(() => abrufe('todos')).toBeGreaterThan(vorher); // die Karte hat danach neu geholt
+    await page.waitForTimeout(300);
+    // mit der Maus abgehakt: Der Fokus wandert NICHT auf den Knopf an derselben Stelle (eine spätere Leertaste träfe ihn)
+    expect(await page.evaluate(() => document.getElementById('buehne-inhalt')!.contains(document.activeElement))).toBe(false);
+  };
+  // abhaken → das Dorf nennt das To-do nicht mehr; die Zeile bleibt durchgestrichen an ihrer Stelle
+  await abhaken();
+  await expect(zeilen).toHaveCount(2);
+  await expect(zeilen.first()).toHaveClass(/erledigt/);
+  await expect(zeilen.first()).toContainText('Mathe Übung 3');
+  await expect(zeilen.first().locator('button.haken')).toHaveAttribute('aria-pressed', 'true');
+  // Fehlgriff? Der Haken öffnet es wieder
+  await abhaken();
+  expect(await aktionen()).toContainEqual({ art: 'todo_erledigt', daten: { id: MATHE, erledigt: false } });
+  await expect(zeilen).toHaveCount(2);
+  await expect(page.locator('#buehne-inhalt li.erledigt')).toHaveCount(0);
+  await expect(zeilen.first()).toContainText('Mathe Übung 3');
+  // wieder abhaken – ein paar Minuten später räumt die Karte auf
+  await abhaken();
+  await expect(zeilen).toHaveCount(2);
+  await page.clock.fastForward('04:00');
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(zeilen).toHaveCount(1);
+  await expect(zeilen.first()).toContainText('Tee kaufen');
+  // „Heute“: die Frist steht mit Uhrzeit bei den Terminen, die Gewohnheit lässt sich abhaken
+  await zeigen('heute');
+  await expect(page.locator('#buehne-inhalt .gruppen-kopf')).toHaveText(['Termine', 'Gewohnheiten']); // kein offenes To-do mehr
+  const frist = page.locator('#buehne-inhalt li', { hasText: 'Statistik: Abgabe 3' });
+  await expect(frist.locator('.zeit')).toHaveText('23:59');
+  await expect(frist).toContainText('Frist');
+  const lesen = page.locator('#buehne-inhalt li', { hasText: 'Lesen 20 min' });
+  const vorher = await abrufe('heute');
+  await lesen.locator('button.haken').click();
+  await expect(lesen).toHaveClass(/erledigt/);
+  await expect.poll(aktionen).toContainEqual({ art: 'gewohnheit', daten: { name: 'Lesen 20 min', erledigt: true } });
+  await expect.poll(() => abrufe('heute')).toBeGreaterThan(vorher);
+  await page.waitForTimeout(300);
+  await expect(lesen).toHaveClass(/erledigt/); // kommt jetzt so aus dem Dorf
+  await expect(lesen.locator('button.haken')).toHaveAttribute('aria-pressed', 'true');
+  // eine Uhr klingelt: Das Dorf schickt den Titel mit einem Zeichen davor – hier steht nur die eigene Glocke
+  await page.evaluate(() => ((window as unknown as { __klingelt: unknown[] }).__klingelt = [{ id: 'k1', titel: '⏳ Tee' }]));
+  await zeigen('uhren');
+  await expect(page.locator('#buehne-inhalt .uhr-karte.klingelt .titel')).toHaveText('Tee');
+  await page.locator('#buehne-inhalt .uhr-karte.klingelt').getByRole('button', { name: 'Leise' }).click();
+  await expect.poll(aktionen).toContainEqual({ art: 'uhr', daten: { aktion: 'leise', id: 'k1' } });
+  // Edgar tut etwas im Dorf: Die Karte frischt gleich auf (Ankündigung der Tat) – und noch einmal, wenn die Tat durch
+  // ist (der nächste Eintrag). Vorher blieb nach einer langsamen Tat der alte Stand bis zum nächsten Takt stehen.
+  type WE = { __eintrag: (von: string, text: string, karte?: unknown) => void; __live: (t: string) => void; __antwort: (t: string) => void };
+  await zeigen('post');
+  await expect(page.locator('#buehne-titel')).toHaveText('Post');
+  await page.waitForTimeout(400);
+  let stand = await abrufe('post');
+  await page.evaluate(() => {
+    const w = window as unknown as WE;
+    w.__live('Moment …'); // wie im Programm: Die Tat kommt mitten im Zug
+    w.__eintrag('werkzeug', 'todo_anlegen', { text: 'Brot' });
+  });
+  await expect.poll(() => abrufe('post')).toBeGreaterThan(stand);
+  await page.waitForTimeout(300);
+  stand = await abrufe('post');
+  await page.evaluate(() => (window as unknown as WE).__antwort('Steht auf der Liste.'));
+  await expect.poll(() => abrufe('post')).toBeGreaterThan(stand);
+  await page.waitForTimeout(900);
+  // eine Tat am PC ändert im Dorf nichts → kein Abruf
+  stand = await abrufe('post');
+  await page.evaluate(() => (window as unknown as WE).__eintrag('werkzeug', 'pc_klicken', { x: 1, y: 2 }));
+  await page.waitForTimeout(1300);
+  expect(await abrufe('post')).toBe(stand);
+  expect(seitenFehler).toEqual([]);
 });
 
 test('E299: three.js liegt unverändert bei (Bytes wie im Paket)', () => {

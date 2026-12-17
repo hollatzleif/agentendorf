@@ -436,7 +436,16 @@ async function figurLaden(nochmal) {
     });
     figur.d3 = d3;
     // ein Neuversuch, der nie ein erstes Bild zeichnet, bliebe sonst halb hängen (flache Figur sichtbar, aber starr)
-    if (nochmal) setTimeout(() => { if (figur.d3 === d3 && !app.classList.contains('mit3d')) { d3.stopp(); flachZeigen(); figurSpaeter(); } }, 30_000);
+    // Gezählt wird nur sichtbare Zeit: Ein verborgenes Fenster zeichnet nicht – das ist kein gescheiterter Versuch.
+    if (nochmal) {
+      let sichtbar = 0;
+      const waechter = () => {
+        if (figur.d3 !== d3 || app.classList.contains('mit3d')) return;
+        if (!document.hidden && ++sichtbar >= 6) { d3.stopp(); flachZeigen(); figurSpaeter(); return; }
+        setTimeout(waechter, 5000);
+      };
+      setTimeout(waechter, 5000);
+    }
     figur.d3.hell(document.documentElement.dataset.farbe === 'hell');
     figur.d3.lage(app.classList.contains('lage-quer') ? 'quer' : 'hoch');
     figur.d3.steuer(app.dataset.steuer === 'an');
@@ -795,13 +804,18 @@ async function abfragen(warten = 0) {
       }
       if (e.von === 'karte') kurzerZustand('zeigt', 3500);
       if (e.von === 'fehler') kurzerZustand('fehler', 6000);
-      if (e.von === 'werkzeug') { figurStand.blasenText = werkzeugText(e.text, e.karte)[1]; karteBald(); }
+      if (e.von === 'werkzeug') {
+        figurStand.blasenText = werkzeugText(e.text, e.karte)[1];
+        // der Eintrag kommt mit der Ankündigung der Tat: gleich einmal nachsehen – und noch einmal, wenn sie durch ist
+        if (!/^pc_|^Web/.test(String(e.text))) { tatOffen = true; karteBald(); }
+      } else if (tatOffen) { tatOffen = false; karteBald(); }
     }
   }
   if (n.nr >= seit || n.neuBegonnen) seit = n.nr;
   kuerzen();
   liveSetzen(n.live || '');
   const arbeitet = n.zustand !== 'bereit' || n.wartend > 0;
+  if (tatOffen && !arbeitet) { tatOffen = false; karteBald(); }
   tipptZeigen(arbeitet && !(n.live || '').trim());
   if (erstesMal) nachUnten(false);
   else if (neues && (warUnten || n.eintraege.some((e) => e.von === 'leif'))) nachUnten(true);
@@ -991,7 +1005,7 @@ function uhrenNormal(d) {
 }
 // Karten, deren Wörter von der Uhr abhängen („morgen“, „heute abgelaufen“): alle fünf Minuten neu gesetzt, auch wenn
 // das Dorf dasselbe schickt – sonst stünde über Nacht „morgen“ an einer Abgabe von heute
-const ZEITKARTEN = new Set(['fristen', 'termine']);
+const ZEITKARTEN = new Set(['fristen', 'termine', 'todos']);
 /** kleiner Hinweis im Kopf der Bühne, wenn die Karte gerade nicht aufgefrischt werden kann */
 function buehneAlt(text) {
   const a = $('buehne-alt');
@@ -1041,8 +1055,9 @@ function buehneZeigen(karte) {
     let heuteNr = 0;
     let heuteGezeigt = 0;
     let heuteUnterwegs = 0;
-    const heuteZeigen = (zeilen) => {
-      if (zeilen.length) heuteK.replaceChildren(el('div', 'ruhe-titel', 'Heute'), KARTE.heute({ zeilen }, () => setTimeout(() => heuteLaden(true), 450)));
+    const heuteZeigen = (dorfZeilen) => {
+      const zeilen = mitEben('ruhe', dorfZeilen); // nur für die Frage „steht etwas da?“ – die Karte fügt selbst ein
+      if (zeilen.length) heuteK.replaceChildren(el('div', 'ruhe-titel', 'Heute'), KARTE.heute({ zeilen: dorfZeilen }, () => setTimeout(() => heuteLaden(true), 450), 'ruhe'));
       heuteK.hidden = !zeilen.length;
       ruhe.classList.toggle('mit-heute', zeilen.length > 0);
     };
@@ -1058,8 +1073,9 @@ function buehneZeigen(karte) {
         heuteGezeigt = meine;
         const zeilen = (d.zeilen || []).slice(0, 7);
         const neu = JSON.stringify(zeilen);
-        if (neu === rohHeute) return;
-        rohHeute = neu;
+        const mitEbenNeu = neu + ebenSchluessel('ruhe'); // eben Abgehaktes kommt dazu bzw. läuft ab → neu bauen
+        if (mitEbenNeu === rohHeute) return;
+        rohHeute = mitEbenNeu;
         karteMerken('ruhe|', neu);
         heuteZeigen(zeilen);
       } catch (err) {
@@ -1071,7 +1087,7 @@ function buehneZeigen(karte) {
     // der Tag von eben steht sofort da (kein Aufspringen, wenn eine Karte zugeht)
     const heuteGemerkt = kartenMerk.get('ruhe|');
     if (heuteGemerkt && stand.gekoppelt !== false) {
-      try { heuteZeigen(JSON.parse(heuteGemerkt)); rohHeute = heuteGemerkt; } catch (err) { kartenMerk.delete('ruhe|'); }
+      try { heuteZeigen(JSON.parse(heuteGemerkt)); rohHeute = heuteGemerkt + ebenSchluessel('ruhe'); } catch (err) { kartenMerk.delete('ruhe|'); }
     }
     heuteLaden();
     ruheLaden = () => { terminZeigen(); heuteLaden(); };
@@ -1105,8 +1121,8 @@ function buehneZeigen(karte) {
   let unterwegs = 0;
   const art = karte.art === 'todos' && /heute/i.test(karte.titel || '') ? 'todos_heute' : karte.art;
   const schluessel = `${art}|${karte.chatId || ''}`;
-  const bauen = (d) => (KARTE[karte.art] || (() => leer('Das kann ich hier nicht zeigen.', 'warnung')))(d, () => laden(true));
-  const vergleich = (d) => JSON.stringify(d, OHNE_ZEIT) + (ZEITKARTEN.has(karte.art) ? `|${Math.floor(Date.now() / 300_000)}` : '');
+  const bauen = (d) => (KARTE[karte.art] || (() => leer('Das kann ich hier nicht zeigen.', 'warnung')))(d, () => laden(true), art);
+  const vergleich = (d) => JSON.stringify(d, OHNE_ZEIT) + (ZEITKARTEN.has(karte.art) ? `|${Math.floor(Date.now() / 300_000)}` : '') + (karte.art === 'todos' || karte.art === 'heute' ? `|${ebenSchluessel(art)}` : '');
   // `gleich`: Leif hat eben etwas geändert → sofort neu holen. Der Takt dagegen wartet, bis der letzte Abruf zurück
   // ist – bei einem langsamen Dorf käme sonst nie eine Antwort an, weil jede schon wieder überholt wäre.
   const laden = async (gleich) => {
@@ -1127,9 +1143,12 @@ function buehneZeigen(karte) {
       roh = neu;
       karteMerken(schluessel, JSON.stringify(d, OHNE_UHRZEIT));
       const oben = inhalt.scrollTop;
-      // Tastatur: Der Knopf, auf dem der Fokus lag, ist gleich weg – sein Nachfolger an derselben Stelle bekommt ihn
+      // Tastatur: Der Knopf, auf dem der Fokus lag, ist gleich weg – sein Nachfolger an derselben Stelle bekommt ihn.
+      // Nur für die Tastatur (:focus-visible): Nach einem Klick oder Tipper bliebe der Fokus sonst unsichtbar auf
+      // „dem Knopf an Stelle N“ liegen, und eine spätere Leertaste löste einen anderen Knopf aus (etwa „Nein“).
       const FOKUS = 'button, a[href], input, summary';
-      const fokusNr = inhalt.contains(document.activeElement) ? [...inhalt.querySelectorAll(FOKUS)].indexOf(document.activeElement) : -1;
+      const aktiv = document.activeElement;
+      const fokusNr = inhalt.contains(aktiv) && aktiv.matches(':focus-visible') ? [...inhalt.querySelectorAll(FOKUS)].indexOf(aktiv) : -1;
       knoten = bauen(d);
       // kam die Karte erst nach dem Einblenden der Bühne (oder nach dem Platzhalter), blendet sie weich ein statt aufzuspringen
       if (erstes && !inhalt.classList.contains('frisch')) knoten.classList.add('weich-ein');
@@ -1181,6 +1200,7 @@ function buehneZeigen(karte) {
 // Edgar hat eben etwas getan (To-do angelegt, Timer gestellt …): Karte, „Heute“ und die Marken gleich auffrischen,
 // nicht erst mit dem nächsten Takt
 let karteBaldUhr = 0;
+let tatOffen = false; // Edgar hat eine Tat im Dorf angekündigt, ihr Ende (nächster Eintrag oder Zug-Ende) steht noch aus
 function karteBald() {
   clearTimeout(karteBaldUhr);
   karteBaldUhr = setTimeout(() => { karteLaden?.(); statusLaden(); }, 700);
@@ -1391,6 +1411,19 @@ function leer(text, symbol = 'kreis-haken') {
 function schild(text, farbe) {
   return el('span', 'schild' + (farbe ? ' ' + farbe : ''), text);
 }
+/** Fälligkeit eines To-dos (das Dorf schickt nur den Tag, „JJJJ-MM-TT“) in Worten → [Text, Farbe]; anderes bleibt stehen */
+function tagNaehe(tag, jetzt = Date.now()) {
+  const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(String(tag ?? ''));
+  if (!m) return [String(tag ?? ''), ''];
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const tage = Math.round((d.getTime() - new Date(jetzt).setHours(0, 0, 0, 0)) / 86_400_000);
+  if (tage < -1) return [`seit ${-tage} Tagen überfällig`, 'rot'];
+  if (tage === -1) return ['seit gestern überfällig', 'rot'];
+  if (tage === 0) return ['heute', 'orange'];
+  if (tage === 1) return ['morgen', ''];
+  if (tage < 7) return [d.toLocaleDateString('de-AT', { weekday: 'long' }), ''];
+  return [d.toLocaleDateString('de-AT', { day: 'numeric', month: 'short', ...(d.getFullYear() !== new Date(jetzt).getFullYear() ? { year: 'numeric' } : {}) }), ''];
+}
 /** Frist in Worten: wie dringend ist sie? → [Text, Farbe] */
 function fristNaehe(faellig, jetzt = Date.now()) {
   const ms = new Date(faellig).getTime();
@@ -1413,13 +1446,45 @@ const restText = (ms) => {
   return h ? `${h}:${zweistellig(Math.floor((s % 3600) / 60))}:${zweistellig(s % 60)}` : `${zweistellig(Math.floor(s / 60))}:${zweistellig(s % 60)}`;
 };
 
+// To-dos, die Leif eben hier abgehakt hat: Das Dorf listet nur offene – nach dem Neuladen wäre die Zeile weg und ein
+// Fehlgriff nicht mehr zurückzunehmen. Sie bleibt darum noch ein paar Minuten durchgestrichen an ihrer Stelle stehen
+// (nur in diesem Fenster, nur im Speicher); der Haken öffnet das To-do wieder. Gemerkt wird je Ansicht – die Stelle
+// in der Liste „To-dos“ sagt nichts über „To-dos heute“ oder die sieben Zeilen der Ruhe-Bühne.
+const EBEN_MS = 180_000;
+const ebenErledigt = new Map(); // „<ansicht>|<id>“ → { zeile, stelle, bis }; Ansicht = todos · todos_heute · heute · ruhe
+function ebenMerken(wo, zeile, stelle, erledigt) {
+  const k = `${wo}|${zeile.id}`;
+  if (erledigt) ebenErledigt.set(k, { zeile: { ...zeile, erledigt: true }, stelle, bis: Date.now() + EBEN_MS });
+  else ebenErledigt.delete(k);
+}
+/** die Zeilen des Dorfs, dazu das eben Erledigte, das das Dorf nicht mehr nennt (an seiner alten Stelle) */
+function mitEben(wo, zeilen) {
+  const aus = [...zeilen];
+  const da = new Set(aus.map((z) => z.id));
+  const dazu = [];
+  for (const [k, e] of ebenErledigt) {
+    if (e.bis < Date.now()) { ebenErledigt.delete(k); continue; }
+    if (k.startsWith(wo + '|') && !da.has(e.zeile.id)) dazu.push(e);
+  }
+  for (const e of dazu.sort((a, b) => a.stelle - b.stelle)) aus.splice(Math.min(e.stelle, aus.length), 0, e.zeile);
+  return aus;
+}
+/** ändert sich, sobald etwas eben Erledigtes dazukommt oder abläuft – dann wird die Karte neu gebaut */
+const ebenSchluessel = (wo) => {
+  const jetzt = Date.now();
+  let s = '';
+  for (const [k, e] of ebenErledigt) if (e.bis >= jetzt && k.startsWith(wo + '|')) s += k + ',';
+  return s;
+};
+
 const KARTE = {
-  todos(d, neu) {
+  todos(d, neu, wo = 'todos') {
     const l = liste(true);
-    for (const t of d.todos || []) {
+    mitEben(wo, d.todos || []).forEach((t, stelle) => {
       const li = el('li', t.erledigt ? 'erledigt' : '');
       li.append(hakenKnopf(t.erledigt, async (erledigt) => {
         await aufruf('edgar_aktion', { art: 'todo_erledigt', daten: { id: t.id, erledigt } });
+        ebenMerken(wo, t, stelle, erledigt);
         setTimeout(neu, 450); // erst nach der kleinen Haken-Bewegung neu aufbauen
       }, li));
       const h = el('div', 'haupttext');
@@ -1427,26 +1492,75 @@ const KARTE = {
       if (t.wichtig) { const s = el('span', 'stern'); s.append(ikon('stern')); titel.append(s); }
       titel.append(t.titel);
       h.append(titel);
-      const zusatz = [t.faellig, t.schritte?.length ? `${t.schritte.filter((s) => s.erledigt).length}/${t.schritte.length} Schritte` : ''].filter(Boolean).join(' · ');
-      if (zusatz) h.append(el('div', 'neben', zusatz));
+      // fällig in Worten („heute“, „morgen“, „Freitag“, „seit gestern überfällig“) statt als nacktes Datum
+      const [wann, farbe] = t.faellig && !t.erledigt ? tagNaehe(t.faellig) : ['', ''];
+      const schritte = t.schritte?.length ? `${t.schritte.filter((s) => s.erledigt).length}/${t.schritte.length} Schritte` : '';
+      if (wann || schritte) {
+        const n = el('div', 'neben');
+        if (wann) n.append(el('span', farbe ? 'wann ' + farbe : 'wann', wann));
+        if (wann && schritte) n.append(el('span', '', '·'));
+        if (schritte) n.append(el('span', '', schritte));
+        h.append(n);
+      }
       li.append(h);
       l.append(li);
-    }
+    });
     return l.children.length ? l : leer('Keine offenen To-dos.', 'kreis-haken');
   },
-  heute(d, neu) {
-    const l = liste(true);
-    for (const z of d.zeilen || []) {
-      const li = el('li', z.erledigt ? 'erledigt' : '');
-      const zeit = el('span', 'zeit', z.zeit || '');
-      // To-dos haben vorn den Haken (wie auf der To-do-Karte), alles andere Uhrzeit oder Symbol
-      if (z.art === 'todo' && z.id) zeit.append(hakenKnopf(z.erledigt, async (erledigt) => { await aufruf('edgar_aktion', { art: 'todo_erledigt', daten: { id: z.id, erledigt } }); setTimeout(neu, 450); }, li));
-      else if (!z.zeit) zeit.append(ikon(({ todo: 'kreis-haken', frist: 'sanduhr', gewohnheit: 'wiederholen', termin: 'kalender' })[z.art] || 'kalender'));
-      li.append(zeit);
-      li.append(el('div', 'haupttext', z.text));
-      l.append(li);
+  heute(d, neu, wo = 'heute') {
+    const zeilen = mitEben(wo, d.zeilen || []);
+    if (!zeilen.length) return leer('Heute steht nichts an.', 'kalender');
+    const zeile = (z, stelle) => {
+      // ein Termin, der vorbei ist, wird blass – durchgestrichen sähe er aus wie abgesagt
+      const li = el('li', !z.erledigt ? '' : z.art === 'termin' ? 'vorbei' : 'erledigt');
+      const h = el('div', 'haupttext');
+      h.append(el('div', '', z.text));
+      if ((z.art === 'todo' || z.art === 'gewohnheit') && z.id) {
+        // To-dos und Gewohnheiten haben vorn den Haken (wie auf ihren eigenen Karten)
+        li.append(hakenKnopf(z.erledigt, async (erledigt) => {
+          if (z.art === 'todo') {
+            await aufruf('edgar_aktion', { art: 'todo_erledigt', daten: { id: z.id, erledigt } });
+            ebenMerken(wo, z, stelle, erledigt);
+          } else await aufruf('edgar_aktion', { art: 'gewohnheit', daten: { name: z.id, erledigt } });
+          setTimeout(neu, 450);
+        }, li));
+        if (z.zeit) h.append(el('div', 'neben', z.zeit));
+      } else {
+        // alles andere: Uhrzeit oder Symbol
+        const zeit = el('span', 'zeit', z.zeit || '');
+        if (!z.zeit) zeit.append(ikon(({ todo: 'kreis-haken', frist: 'sanduhr', gewohnheit: 'wiederholen', termin: 'kalender' })[z.art] || 'kalender'));
+        li.append(zeit);
+        if (z.art === 'frist' && z.zeit) { const n = el('div', 'neben'); n.append(ikon('sanduhr'), 'Frist'); h.append(n); }
+      }
+      li.append(h);
+      return li;
+    };
+    // nach Art geordnet (in der Reihenfolge des Dorfs): Termine samt Fristen · To-dos · Gewohnheiten
+    const GRUPPEN = [['Termine', ['termin', 'frist']], ['To-dos', ['todo']], ['Gewohnheiten', ['gewohnheit']]];
+    const teile = GRUPPEN.map(([titel]) => [titel, []]);
+    zeilen.forEach((z, stelle) => {
+      const i = GRUPPEN.findIndex(([, arten]) => arten.includes(z.art));
+      teile[i < 0 ? 0 : i][1].push(zeile(z, stelle));
+    });
+    const volle = teile.filter(([, k]) => k.length);
+    if (volle.length === 1) {
+      const l = liste(true);
+      l.append(...volle[0][1]);
+      return l;
     }
-    return l.children.length ? l : leer('Heute steht nichts an.', 'kalender');
+    const w = el('div', 'heute-gruppen');
+    for (const [titel, knoten] of volle) {
+      const g = el('div', 'heute-gruppe');
+      g.setAttribute('role', 'group');
+      g.setAttribute('aria-label', titel);
+      const kopf = el('div', 'gruppen-kopf', titel);
+      kopf.setAttribute('aria-hidden', 'true'); // die Gruppe trägt den Namen schon
+      const l = liste(false);
+      l.append(...knoten);
+      g.append(kopf, l);
+      w.append(g);
+    }
+    return w;
   },
   termine(d) {
     const l = liste(true);
@@ -1479,7 +1593,8 @@ const KARTE = {
       const u = el('div', 'uhr-karte klingelt');
       const rest = el('div', 'rest');
       rest.append(ikon('glocke'));
-      u.append(rest, el('div', 'titel', k.titel));
+      // das Dorf stellt dem Titel ein Zeichen voran (🔔 ⏰ ⏳) – hier steht dafür schon die Glocke
+      u.append(rest, el('div', 'titel', String(k.titel ?? '').replace(/^[\p{Extended_Pictographic}\uFE0F\s]+/u, '') || 'Es klingelt'));
       const kn = el('div', 'knoepfe-zeile');
       kn.style.justifyContent = 'center';
       kn.append(knopf('Leise', '', async () => { await aufruf('edgar_aktion', { art: 'uhr', daten: { aktion: 'leise', id: k.id } }); neu(); }));
