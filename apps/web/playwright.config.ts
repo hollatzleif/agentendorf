@@ -11,6 +11,10 @@ export default defineConfig({
   testDir: './e2e',
   timeout: 30_000,
   workers: 1,
+  // E305: Auf dem CI-Rechner (ohne Grafikkarte, mal doppelt so langsam) hing einmal der Browser selbst (newContext
+  // > 30 s) – dort bekommt ein gescheiterter Test EINEN zweiten Versuch in einem frischen Browser. Er steht dann als
+  // „flaky“ in der Zusammenfassung. Lokal bleibt es bei einem Versuch, damit Wackler auffallen.
+  retries: process.env.CI ? 1 : 0,
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,
     launchOptions: start,

@@ -679,17 +679,38 @@ test('E301: Leifs Hand geht vor – während eine Antwort fließt, lässt sich h
   const v = await box(page, '#verlauf');
   await page.mouse.move(v.x + v.width / 2, v.y + v.height / 2);
   await page.mouse.wheel(0, -500);
+  await expect.poll(abstand, 'das Rad ist angekommen (am langsamen Rechner dauert das)').toBeGreaterThan(300);
   await page.waitForTimeout(700); // die Antwort fließt in dieser Zeit weiter
   expect(await abstand(), 'der Verlauf bleibt, wo Leif ihn hingerollt hat').toBeGreaterThan(300);
   await expect(page.locator('#runter')).toHaveClass(/da/);
   // ein kleiner Ruck mit dem Rad reicht (auch innerhalb der letzten 80 px zieht nichts zurück, solange Leif rollt)
   await page.locator('#runter').click();
   await expect.poll(abstand).toBeLessThan(5);
+  await page.waitForTimeout(900); // das weiche Rollen von „Zum Ende“ ist vorbei
+  // gemessen wird IN der Seite, ab dem Augenblick, in dem das Rad dort ankommt: Der Weg vom Test zur Seite dauerte auf
+  // einem langsamen CI-Rechner länger als die 300 ms, die hier früher fest gewartet wurden (E305)
+  type Ruck = { __ruck?: { ms: number; abstand: number }[] };
+  await page.evaluate(() => {
+    const w = window as unknown as Ruck;
+    const v = document.getElementById('verlauf')!;
+    v.addEventListener('wheel', () => {
+      const start = performance.now();
+      const proben: { ms: number; abstand: number }[] = [];
+      const takt = window.setInterval(() => {
+        proben.push({ ms: performance.now() - start, abstand: v.scrollHeight - v.scrollTop - v.clientHeight });
+        if (proben.length >= 6) { window.clearInterval(takt); w.__ruck = proben; }
+      }, 150);
+    }, { passive: true, once: true });
+  });
   await page.mouse.wheel(0, -40);
-  await page.waitForTimeout(300);
-  expect(await abstand()).toBeGreaterThan(20);
-  // „Zum Ende“ → er folgt wieder, bis die Antwort fertig ist
-  await expect(page.locator('#runter')).toHaveClass(/da/, { timeout: 8000 }); // die Antwort wächst weiter, Leif bleibt stehen
+  await expect.poll(() => page.evaluate(() => (window as unknown as Ruck).__ruck?.length ?? 0)).toBe(6);
+  // Leifs Hand gilt 1,5 s: in dieser Zeit (ab 250 ms – das Rad rollt weich an) zieht nichts ans Ende zurück
+  const ruck = (await page.evaluate(() => (window as unknown as Ruck).__ruck!)).filter((p) => p.ms >= 250 && p.ms <= 1300);
+  expect(ruck.length, 'Proben in Leifs 1,5 Sekunden').toBeGreaterThan(0);
+  expect(Math.min(...ruck.map((p) => p.abstand)), 'nach dem Ruck zieht nichts zurück').toBeGreaterThan(20);
+  // „Zum Ende“ → er folgt wieder, bis die Antwort fertig ist (vorher steht Leif sicher weit weg vom Ende)
+  await page.mouse.wheel(0, -500);
+  await expect(page.locator('#runter')).toHaveClass(/da/, { timeout: 8000 });
   await page.locator('#runter').click();
   await expect.poll(abstand).toBeLessThan(5);
   await page.waitForTimeout(300);
@@ -1075,6 +1096,66 @@ test('E303: eben Abgehaktes bleibt stehen und lässt sich zurücknehmen, obwohl 
   await page.waitForTimeout(1300);
   expect(await abrufe('post')).toBe(stand);
   expect(seitenFehler).toEqual([]);
+});
+
+test('E305: mit dem Finger – Trefferflächen ab 44 px, kein hängendes „Maus drüber“, kein Zoom, kein Browser-Menü', async ({ browser }) => {
+  const kontext = await browser.newContext({ hasTouch: true, viewport: { width: 2560, height: 720 } });
+  const page = await kontext.newPage();
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
+  await expect(page.locator('#status')).toContainText('Mathe VO');
+  expect(await page.evaluate(() => matchMedia('(any-pointer: coarse)').matches), 'der Browser meldet einen Touchscreen').toBe(true);
+  // kein Zoomen mit zwei Fingern, kein Wischen „zurück“
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).touchAction)).toBe('pan-x pan-y');
+  // jeder sichtbare Knopf lässt sich in einer Fläche von mindestens 44 px Höhe treffen (Breite: bis zur halben Lücke)
+  const flaechen = () => page.evaluate(() => [...document.querySelectorAll('button')].filter((b) => b.checkVisibility()).map((b) => {
+    const f = getComputedStyle(b, '::before');
+    return { wer: b.id || b.className || b.textContent, b: parseFloat(f.width), h: parseFloat(f.height), eigen: b.getBoundingClientRect().width };
+  }));
+  const zeigen = (art: string) => page.evaluate((a) => (window as unknown as { __TAURI_INTERNALS__: { invoke(b: string, a: unknown): Promise<unknown> } }).__TAURI_INTERNALS__.invoke('edgar_buehne', { karte: { art: a, titel: null, text: null, chatId: null } }), art);
+  await zeigen('todos');
+  const haken = page.locator('#buehne-inhalt .haken').first();
+  await expect(haken).toBeVisible();
+  for (const f of await flaechen()) {
+    expect(f.h, `Höhe der Trefferfläche von „${f.wer}“`).toBeGreaterThanOrEqual(43.5);
+    expect(f.b, `Breite der Trefferfläche von „${f.wer}“`).toBeGreaterThanOrEqual(Math.min(f.eigen, 37));
+  }
+  // die Schnellknöpfe stehen in einer Leiste, die seitwärts rollt (und darum abschneidet): auch knapp darüber getroffen
+  const schnell = (await page.locator('#schnell button').first().boundingBox())!;
+  expect(schnell.height, 'Schnellknopf mit dem Finger etwas höher').toBeGreaterThanOrEqual(30);
+  expect(await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('#schnell button'), { x: schnell.x + schnell.width / 2, y: schnell.y - 5 })).toBe(true);
+  // der Haken ist 22 px klein – ein Tipp 9 px daneben trifft ihn trotzdem
+  const h = (await haken.boundingBox())!;
+  await page.touchscreen.tap(h.x - 9, h.y + h.height / 2);
+  await expect(haken).toHaveClass(/an/);
+  // nach dem Fingertipp gilt „Maus drüber“ nicht mehr (der Knopf bliebe sonst hell stehen) …
+  await expect(page.locator('html')).not.toHaveClass(/maus/);
+  // … Stopp und Senden stehen dicht beieinander: Die Flächen überlappen nicht
+  await page.evaluate(() => (window as unknown as { __live(t: string): void }).__live('Moment …'));
+  await expect(page.locator('#stopp')).toBeVisible();
+  const [st, se] = [await box(page, '#stopp'), await box(page, '#senden')];
+  const mitte = (st.x + st.width + se.x) / 2;
+  const trifft = (x: number, y: number) => page.evaluate((p) => document.elementFromPoint(p.x, p.y)?.closest('button')?.id ?? '', { x, y });
+  expect(await trifft(mitte - 1.5, st.y + st.height / 2)).toBe('stopp');
+  expect(await trifft(mitte + 1.5, se.y + se.height / 2)).toBe('senden');
+  expect(await trifft(st.x + st.width / 2, st.y - 5), 'auch knapp über dem Knopf').toBe('stopp');
+  await page.evaluate(() => (window as unknown as { __antwort(t: string): void }).__antwort('Fertig.'));
+  // Schließen-Knopf der Bühne (28 px): Tipp knapp daneben schließt
+  const zu = await box(page, '#buehne-leeren');
+  await page.touchscreen.tap(zu.x - 6, zu.y + zu.height / 2);
+  await expect(page.locator('#app')).toHaveAttribute('data-buehne', 'leer');
+  // mit der Maus kommt „Maus drüber“ zurück
+  await page.mouse.move(400, 300);
+  await page.mouse.move(420, 310);
+  await expect(page.locator('html')).toHaveClass(/maus/);
+  // Browser-Menü: nur im Textfeld und auf markiertem Text
+  const menue = (sel: string) => page.evaluate((s) => !document.querySelector(s)!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })), sel);
+  expect(await menue('#knopf-dorf'), 'kein Menü auf einem Knopf').toBe(true);
+  expect(await menue('#verlauf'), 'kein Menü im Verlauf').toBe(true);
+  expect(await menue('#text'), 'im Textfeld bleibt das Menü (Einfügen)').toBe(false);
+  await page.evaluate(() => { const r = document.createRange(); r.selectNodeContents(document.querySelector('#verlauf .nachricht.edgar')!); getSelection()!.removeAllRanges(); getSelection()!.addRange(r); });
+  expect(await menue('#verlauf'), 'auf markiertem Text bleibt das Menü (Kopieren)').toBe(false);
+  expect(seitenFehler).toEqual([]);
+  await kontext.close();
 });
 
 test('E299: three.js liegt unverändert bei (Bytes wie im Paket)', () => {

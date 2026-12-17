@@ -79,19 +79,19 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--grund)
 /* ---------- Knöpfe ---------- */
 button { font: inherit; color: var(--blau); cursor: pointer; border: 0; background: var(--fuellung); border-radius: 999px; padding: 0.42rem 0.95rem; font-weight: 500;
   transition: transform 0.18s var(--feder), background-color 0.18s, opacity 0.18s; -webkit-tap-highlight-color: transparent; }
-button:hover { background: var(--fuellung2); }
+button:hover:where(.maus *) { background: var(--fuellung2); }
 button:active { transform: scale(0.96); opacity: 0.8; }
 button:disabled { opacity: 0.4; cursor: default; transform: none; }
 button[aria-disabled='true'] { cursor: default; }
 button:focus-visible, textarea:focus-visible, input:focus-visible, summary:focus-visible { outline: 3px solid color-mix(in srgb, var(--blau) 55%, transparent); outline-offset: 2px; }
 button.haupt { background: var(--blau); color: #fff; font-weight: 600; }
-button.haupt:hover { background: color-mix(in srgb, var(--blau) 88%, #fff); }
+button.haupt:hover:where(.maus *) { background: color-mix(in srgb, var(--blau) 88%, #fff); }
 button.gefahr { color: var(--rot); }
 button.text-knopf { background: transparent; font-weight: 600; padding: 0.3rem 0.5rem; }
-button.text-knopf:hover { background: var(--fuellung); }
+button.text-knopf:hover:where(.maus *) { background: var(--fuellung); }
 button.rund { width: 2.15rem; height: 2.15rem; padding: 0; display: grid; place-items: center; color: var(--text); background: var(--glas); border: 0.5px solid var(--glas-rand);
   -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%); }
-button.rund:hover { background: var(--fuellung2); }
+button.rund:hover:where(.maus *) { background: var(--fuellung2); }
 code, pre { font-family: var(--mono); font-size: 0.88em; }
 code { background: var(--fuellung); border-radius: 5px; padding: 0.08em 0.32em; }
 pre { background: var(--fuellung); border-radius: 12px; padding: 0.65rem 0.8rem; overflow-x: auto; white-space: pre-wrap; margin: 0.5em 0; }
@@ -101,12 +101,13 @@ pre code { background: none; padding: 0; }
 .codeblock .kopieren { position: absolute; top: 0.3rem; right: 0.3rem; width: 1.75rem; height: 1.75rem; padding: 0; border-radius: 8px; display: grid; place-items: center;
   color: var(--text2); background: var(--glas); border: 0.5px solid var(--glas-rand); opacity: 0; transition: opacity 0.15s, color 0.15s, transform 0.15s;
   -webkit-backdrop-filter: blur(16px) saturate(180%); backdrop-filter: blur(16px) saturate(180%); }
-.codeblock:hover .kopieren, .codeblock .kopieren:focus-visible, .codeblock .kopieren.ok { opacity: 1; }
-.codeblock .kopieren:hover { color: var(--text); }
+.codeblock:hover:where(.maus *) .kopieren, .codeblock .kopieren:focus-visible, .codeblock .kopieren.ok { opacity: 1; }
+.codeblock .kopieren:hover:where(.maus *) { color: var(--text); }
 .codeblock .kopieren:active { transform: scale(0.92); }
 .codeblock .kopieren.ok { color: var(--gruen); }
 .codeblock .kopieren .ikon { width: 1rem; height: 1rem; }
 @media (hover: none) { .codeblock .kopieren { opacity: 0.85; } }
+:root:not(.maus) .codeblock .kopieren { opacity: 0.85; }
 
 /* ---------- Anordnung ---------- */
 #app { height: 100vh; display: grid; gap: 10px; padding: 10px; }
@@ -236,7 +237,7 @@ section { position: relative; background: var(--flaeche); border-radius: var(--r
 .kaestchen .ikon { width: 0.72em; height: 0.72em; stroke-width: 2.6; }
 .md p { margin: 0.4em 0; } .md ul, .md ol { margin: 0.4em 0; padding-left: 1.3em; } .md li { margin: 0.12em 0; }
 .md h1, .md h2, .md h3 { font-size: 1em; font-weight: 600; margin: 0.6em 0 0.25em; }
-.md a { color: var(--blau); text-decoration: none; } .md a:hover { text-decoration: underline; }
+.md a { color: var(--blau); text-decoration: none; } .md a:hover:where(.maus *) { text-decoration: underline; }
 .nachricht.leif .md a { color: #fff; text-decoration: underline; }
 .md table { border-collapse: collapse; margin: 0.4em 0; font-size: 0.93em; } .md td, .md th { border-bottom: 0.5px solid var(--trenner); padding: 0.3rem 0.7rem 0.3rem 0; text-align: left; }
 .md th { color: var(--text2); font-weight: 500; }
@@ -255,7 +256,7 @@ section { position: relative; background: var(--flaeche); border-radius: var(--r
 .schnell::-webkit-scrollbar { display: none; }
 .schnell button { flex: none; font-size: 0.82rem; padding: 0.32rem 0.8rem; color: var(--text); background: var(--glas); border: 0.5px solid var(--glas-rand);
   -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%); }
-.schnell button:hover { background: var(--fuellung2); }
+.schnell button:hover:where(.maus *) { background: var(--fuellung2); }
 .eingabe { display: flex; gap: 0.3rem; align-items: flex-end; padding: 0.28rem 0.28rem 0.28rem 1rem; border-radius: 1.45rem; background: var(--glas); border: 0.5px solid var(--glas-rand);
   -webkit-backdrop-filter: blur(28px) saturate(180%); backdrop-filter: blur(28px) saturate(180%); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18); transition: box-shadow 0.2s, border-color 0.2s; }
 .eingabe:focus-within { border-color: color-mix(in srgb, var(--blau) 60%, transparent); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18), 0 0 0 3px color-mix(in srgb, var(--blau) 22%, transparent); }
@@ -263,11 +264,11 @@ section { position: relative; background: var(--flaeche); border-radius: var(--r
 .eingabe textarea::placeholder { color: var(--text3); }
 .senden, .stopp { width: 2.1rem; height: 2.1rem; padding: 0; flex: none; display: grid; place-items: center; }
 .senden { background: var(--blau); color: #fff; }
-.senden:hover { background: color-mix(in srgb, var(--blau) 88%, #fff); }
+.senden:hover:where(.maus *) { background: color-mix(in srgb, var(--blau) 88%, #fff); }
 .senden:disabled { background: var(--fuellung2); color: var(--text3); opacity: 1; }
 .senden .ikon { stroke-width: 2.4; }
 .stopp { background: color-mix(in srgb, var(--rot) 20%, transparent); color: var(--rot); animation: herein 0.3s var(--feder-spring); }
-.stopp:hover { background: color-mix(in srgb, var(--rot) 32%, transparent); }
+.stopp:hover:where(.maus *) { background: color-mix(in srgb, var(--rot) 32%, transparent); }
 
 /* E298: Edgars Hände am PC */
 .hand { flex: none; margin: 0 0.7rem 0.5rem; padding: 0.7rem 0.75rem; border-radius: 1.15rem; background: var(--flaeche2); display: flex; gap: 0.65rem; align-items: center; flex-wrap: wrap;
@@ -282,7 +283,7 @@ section { position: relative; background: var(--flaeche); border-radius: var(--r
 .hand.aktiv { background: color-mix(in srgb, var(--rot) 14%, var(--flaeche2)); }
 .hand.aktiv .zeichen { background: color-mix(in srgb, var(--rot) 24%, transparent); color: var(--rot); animation: puls 1.8s ease-in-out infinite; }
 .hand .notaus { background: var(--rot); color: #fff; font-weight: 600; display: inline-flex; align-items: center; gap: 0.3rem; }
-.hand .notaus:hover { background: color-mix(in srgb, var(--rot) 88%, #fff); }
+.hand .notaus:hover:where(.maus *) { background: color-mix(in srgb, var(--rot) 88%, #fff); }
 
 /* ---------- Bühne ---------- */
 .buehne-kopf { display: flex; align-items: center; gap: 0.5rem; padding: 0.95rem 0.9rem 0.5rem 1.3rem; min-height: 3.5rem; flex: none; }
@@ -333,7 +334,7 @@ section { position: relative; background: var(--flaeche); border-radius: var(--r
 .stern { color: var(--orange); display: inline-block; vertical-align: -0.16em; margin-right: 0.25em; }
 .stern .ikon { width: 1em; height: 1em; }
 .haken { width: 1.45rem; height: 1.45rem; border-radius: 50%; padding: 0; flex: none; box-shadow: inset 0 0 0 1.5px var(--text3); background: transparent; color: transparent; display: grid; place-items: center; }
-.haken:hover { background: var(--fuellung); box-shadow: inset 0 0 0 1.5px var(--blau); }
+.haken:hover:where(.maus *) { background: var(--fuellung); box-shadow: inset 0 0 0 1.5px var(--blau); }
 .haken .ikon { width: 0.95rem; height: 0.95rem; stroke-width: 2.6; }
 .haken.an { background: var(--blau); box-shadow: none; color: #fff; }
 .haken.an.frisch { animation: haken 0.35s var(--feder-spring); }
@@ -363,7 +364,7 @@ section { position: relative; background: var(--flaeche); border-radius: var(--r
 @keyframes laeuten { from { transform: rotate(-14deg); } to { transform: rotate(14deg); } }
 .knoepfe-zeile { display: flex; gap: 0.4rem; margin-top: 0.6rem; }
 .ja { background: var(--blau); color: #fff; font-weight: 600; }
-.ja:hover { background: color-mix(in srgb, var(--blau) 88%, #fff); }
+.ja:hover:where(.maus *) { background: color-mix(in srgb, var(--blau) 88%, #fff); }
 .nein { color: var(--text); }
 .karten-fehler { color: var(--rot); }
 /* Platzhalter beim ersten Laden einer Karte */
@@ -429,7 +430,7 @@ section { position: relative; background: var(--flaeche); border-radius: var(--r
 .reihe small { font-size: 0.82rem; }
 .segment { display: inline-flex; background: var(--fuellung); border-radius: 0.65rem; padding: 2px; gap: 2px; }
 .segment button { background: transparent; color: var(--text); border-radius: 0.55rem; padding: 0.3rem 0.75rem; font-size: 0.88rem; }
-.segment button:hover { background: var(--fuellung); }
+.segment button:hover:where(.maus *) { background: var(--fuellung); }
 .segment button[aria-pressed='true'] { background: var(--flaeche3); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2); font-weight: 600; }
 :root[data-farbe='hell'] .segment button[aria-pressed='true'] { background: #fff; }
 details summary { cursor: pointer; font-weight: 500; list-style: none; display: flex; align-items: center; justify-content: space-between; border-radius: 6px; }
@@ -454,7 +455,7 @@ input, #sperr-eigene { font: inherit; font-size: 1rem; color: var(--text); backg
 .frage-knoepfe button + button { border-left: 0.5px solid var(--trenner); }
 .frage-knoepfe button.stark { font-weight: 600; }
 .frage-knoepfe button.gefahr { color: var(--rot); }
-.frage-knoepfe button:hover { background: var(--fuellung); }
+.frage-knoepfe button:hover:where(.maus *) { background: var(--fuellung); }
 .frage-knoepfe button:active { transform: none; }
 
 /* „Kontrast erhöhen“ des Systems: Nebentext und Linien kräftiger, Glas deckend */
@@ -470,3 +471,25 @@ input, #sperr-eigene { font: inherit; font-size: 1rem; color: var(--text); backg
 /* wenige Nachrichten stehen unten bei der Eingabe (wie in Nachrichten), nicht oben */
 .verlauf > :first-child { margin-top: auto; }
 .verlauf > .leer-chat:first-child { margin-top: auto; margin-bottom: auto; }
+
+/* ---------- Finger (E305): der Xeneon Edge ist ein Touchscreen ----------
+   Kein Zoomen mit zwei Fingern oder Doppeltipp, kein Wischen „zurück“. „Maus drüber“ (:hover) gilt nur, solange die
+   Klasse maus an <html> steht (start.js setzt sie, edgar.js nimmt sie beim Fingertipp weg) – sonst bliebe ein
+   angetippter Knopf hell stehen. Beschriftungen lassen sich nicht versehentlich markieren. */
+html { touch-action: pan-x pan-y; overscroll-behavior: none; }
+button, summary, .marke, .kopfzeile, .chat-kopf { -webkit-user-select: none; user-select: none; }
+a, summary { -webkit-tap-highlight-color: transparent; }
+img { -webkit-user-drag: none; }
+/* Trefferfläche mindestens 44 px, das Bild bleibt, wie es ist. Wo Knöpfe nebeneinander stehen, wächst sie nur bis zur
+   halben Lücke – ein Tipp auf den Rand von „Stopp“ darf nie „Senden“ treffen. */
+@media (any-pointer: coarse) {
+  button { position: relative; }
+  button::before { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); }
+  .kopfzeile button::before { width: calc(100% + 0.45rem); }
+  .eingabe button::before { width: calc(100% + 0.3rem); }
+  .tat button::before { height: calc(100% + 0.5rem); }
+  .protokoll .eintrag button::before { height: calc(100% + 0.9rem); }
+  /* die Leiste der Schnellknöpfe rollt seitwärts und schneidet darum oben ab → sie bekommt selbst Luft */
+  .schnell { padding-top: 7px; margin-top: -7px; }
+  .schnell button { padding-block: 0.45rem; }
+}

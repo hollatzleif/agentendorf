@@ -245,6 +245,26 @@ document.addEventListener('keydown', (e) => {
   else if (!$('einrichtung').hidden) einrichtungZeigen(false);
 });
 
+// E305 Finger (der Edge ist ein Touchscreen): nach einem Fingertipp bliebe der Knopf „unter der Maus“ hell stehen –
+// „Maus drüber“ gilt darum nur, solange zuletzt wirklich eine Maus (oder ein Stift) am Werk war (edgar.css: .maus)
+{
+  const wurzel = document.documentElement;
+  const zeiger = (e) => {
+    const maus = e.pointerType !== 'touch';
+    if (wurzel.classList.contains('maus') !== maus) wurzel.classList.toggle('maus', maus);
+  };
+  addEventListener('pointerdown', zeiger, { capture: true, passive: true });
+  addEventListener('pointermove', zeiger, { capture: true, passive: true });
+}
+// Kein Browser-Menü („Neu laden“, „Drucken“ …) bei Rechtsklick oder langem Fingerdruck – außer dort, wo es nützt:
+// im Textfeld und auf markiertem Text (Kopieren)
+addEventListener('contextmenu', (e) => {
+  const ziel = e.target instanceof Element ? e.target : null;
+  if (ziel?.closest('textarea, input')) return;
+  if (String(getSelection() ?? '').trim()) return;
+  e.preventDefault();
+});
+
 // ---------------------------------------------------------------- Lage, Uhr
 
 function lageSetzen() {
