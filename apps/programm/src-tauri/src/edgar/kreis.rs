@@ -63,9 +63,11 @@ const KEIN_KOPIEREN: &[&str] = &[
     "remote desktop", "remotedesktop", "remotedesktopverbindung", "virtualbox", "vmware", "anydesk", "teamviewer", "parsec", "rustdesk", "hyper-v", "vnc", "citrix",
 ];
 /// Terminals und Editoren, die in einem Browser-Reiter laufen (soweit ihr Titel sie verrät) – irgendwo im Titel
-const KEIN_KOPIEREN_TITEL: &[&str] = &["openvscode", "code-server", "jupyterlab", "cloud shell", "cloudshell", "ttyd", "wetty", "proxmox", "idle shell"];
+/// Seit E315 steht Leifs Dorf nicht mehr auf der Sperrliste – im Codehaus liegt aber ein Terminal: dort kein Strg+C
+/// (bräche einen laufenden Befehl ab) und nur eine Zeile ohne Enter
+const KEIN_KOPIEREN_TITEL: &[&str] = &["openvscode", "code-server", "jupyterlab", "cloud shell", "cloudshell", "ttyd", "wetty", "proxmox", "idle shell", "agentendorf"];
 /// dasselbe, aber nur im Programmnamen (als Wort im Titel wären sie zu häufig)
-const KEIN_KOPIEREN_APP: &[&str] = &["cursor", "windsurf", "zed", "rider", "goland", "clion", "phpstorm", "rubymine", "datagrip", "gvim", "emacs", "mstsc", "vmconnect", "windows app"];
+const KEIN_KOPIEREN_APP: &[&str] = &["agentendorf", "cursor", "windsurf", "zed", "rider", "goland", "clion", "phpstorm", "rubymine", "datagrip", "gvim", "emacs", "mstsc", "vmconnect", "windows app"];
 
 /// steht `wort` als ganzes Wort in `text`? (beide klein) – „wsl“ soll nicht auf „Newsletter“ passen
 fn als_wort(text: &str, wort: &str) -> bool {
@@ -831,15 +833,17 @@ pub mod tests {
         nichts(fenster("leif@pc: ~", "Console Window Host", true, 5), false, false);
         nichts(fenster("MINGW64:/c/Users/leif", "mintty", true, 5), false, false);
         nichts(fenster("Edgar", "Edgar", true, 5), false, false);
-        nichts(fenster("Agentendorf", "agentendorf", true, 5), false, false);
+
         // Programme mit Terminal und Fernsteuerungen: merken ja (Leif darf dort einfügen), Kopieren drücken nein
         let h = nichts(fenster("main.rs – Visual Studio Code", "Visual Studio Code", true, 5), true, false);
         assert!(h.unwrap().contains("In Visual Studio Code kopiert das Kürzel nicht selbst"), "warum, steht am Chip");
         nichts(fenster("Server – Remotedesktopverbindung", "mstsc", true, 5), true, false);
         nichts(fenster("build.rs - projekt - OpenVSCode Server – Google Chrome", "chrome", true, 5), true, false);
         nichts(fenster("Google Cloud Shell – Mozilla Firefox", "firefox", true, 5), true, false);
-        // Leifs Dorf (auch als Reiter im Browser) steht auf der Sperrliste – dort liegt das Codehaus-Terminal
-        nichts(fenster("(2) Agentendorf – Google Chrome", "chrome", true, 5), false, false);
+        // Leifs Dorf (auch als Reiter im Browser): seit E315 nicht gesperrt, aber dort liegt das Codehaus-Terminal – merken
+        // ja, Kopieren drücken nein (nur eine Zeile einfügen)
+        nichts(fenster("Agentendorf", "agentendorf", true, 5), true, false);
+        nichts(fenster("(2) Agentendorf – Google Chrome", "chrome", true, 5), true, false);
         // in der Zwischenablage liegt ein Bild: das ließe sich nicht zurücklegen
         assert!(nichts(fenster("Bericht – Word", "Word", true, 5), true, true).unwrap().contains("Bild oder eine Datei"));
         // eigene Sperrliste

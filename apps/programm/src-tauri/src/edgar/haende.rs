@@ -178,8 +178,8 @@ pub const SPERRLISTE: &[&str] = &[
     // Shell, System, Konten
     "powershell", "eingabeaufforderung", "command prompt", "cmd.exe", "terminal", "konsole", "regedit", "registrierungs-editor", "registry editor", "benutzerkonten",
     "user accounts", "windows-sicherheit", "windows security", "bitlocker", "gruppenrichtlinie", "group policy", "task-manager", "task manager", "=ausführen", "=run",
-    // Leifs Dorf und Edgar selbst (Freigaben entscheidet nur Leif)
-    "agentendorf", "=edgar",
+    // Leifs Dorf und Edgar stehen seit E315 nicht mehr hier (Leifs Wunsch: Edgar soll sie sehen und das Dorf bedienen).
+    // Edgars eigenes Fenster fasst er trotzdem nie an (`ist_edgar` in sperre_pruefen – dort läge „Erlauben“).
 ];
 
 /// Titel des roten Rahmens (edgar_fenster.rs) – liegt ganz oben, lässt Klicks durch und zählt nicht als Fenster
@@ -400,6 +400,11 @@ pub trait Pc {
     /// E315: Hat Leif Strg/Umschalt/Alt losgelassen? Wo sich das nicht fragen lässt: ja.
     fn umschalter_los(&mut self) -> bool {
         true
+    }
+    /// Lässt das Fenster Klicks und Blicke durch (Windows: WS_EX_TRANSPARENT – Einblendungen wie Spiele-Overlays)?
+    /// Ein solches Fenster verdeckt kein gesperrtes darunter. Wo sich das nicht fragen lässt: nein.
+    fn durchsichtig(&mut self, _w: &Fenster) -> bool {
+        false
     }
     fn pause(&mut self, d: Duration) {
         std::thread::sleep(d);
@@ -645,6 +650,12 @@ impl Pc for Echt {
         #[cfg(not(windows))]
         None
     }
+    fn durchsichtig(&mut self, _w: &Fenster) -> bool {
+        #[cfg(windows)]
+        return super::win::durchsichtig(_w.id);
+        #[cfg(not(windows))]
+        false
+    }
 }
 
 // ───────────────────────── Bilder, Protokoll ─────────────────────────
@@ -674,26 +685,50 @@ fn jpeg(img: &image::RgbImage, qualitaet: u8) -> Result<Vec<u8>, String> {
     Ok(buf)
 }
 
-/// gesperrte Fenster auf dem Foto schwärzen (Fenster-Koordinaten in Bildschirm-Einheiten, Foto evtl. in Pixeln)
-fn schwaerzen(img: &mut RgbaImage, s: &Schirm, fenster: &[Fenster], eigene: &[String]) -> usize {
-    let f = img.width() as f64 / s.breite.max(1) as f64;
-    let mut n = 0;
-    for w in fenster.iter().filter(|w| !w.minimiert && gesperrt(&w.titel, &w.app, eigene).is_some()) {
-        let x0 = (((w.x - s.x) as f64) * f).max(0.0) as u32;
-        let y0 = (((w.y - s.y) as f64) * f).max(0.0) as u32;
-        let x1 = ((((w.x - s.x) as f64) + w.breite as f64) * f).min(img.width() as f64).max(0.0) as u32;
-        let y1 = ((((w.y - s.y) as f64) + w.hoehe as f64) * f).min(img.height() as f64).max(0.0) as u32;
-        if x1 <= x0 || y1 <= y0 {
+/// gesperrte Fenster auf dem Foto schwärzen – nur dort, wo sie zu sehen sind (Fenster-Koordinaten in
+/// Bildschirm-Einheiten, Foto evtl. in Pixeln). Von unten nach oben: Ein gesperrtes Fenster färbt seine Fläche schwarz,
+/// ein freies darüber deckt sie wieder auf – außer es ist durchsichtig (`durch`: Einblendungen, durch die man
+/// hindurchsieht). Bis E315 wurde jedes gesperrte Fenster ganz geschwärzt, auch wenn es hinter einem anderen lag:
+/// Ein maximiertes Dorf hinter Steam machte den ganzen Bildschirm schwarz. Gibt zurück, wie viele gesperrte Fenster zu
+/// sehen waren.
+fn schwaerzen(img: &mut RgbaImage, s: &Schirm, fenster: &[Fenster], eigene: &[String], durch: &[u32]) -> usize {
+    let (ib, ih) = (img.width(), img.height());
+    let f = ib as f64 / s.breite.max(1) as f64;
+    let flaeche = |w: &Fenster| -> Option<(u32, u32, u32, u32)> {
+        let x0 = (((w.x - s.x) as f64) * f).clamp(0.0, ib as f64) as u32;
+        let y0 = (((w.y - s.y) as f64) * f).clamp(0.0, ih as f64) as u32;
+        let x1 = ((((w.x - s.x) as f64) + w.breite as f64) * f).clamp(0.0, ib as f64) as u32;
+        let y1 = ((((w.y - s.y) as f64) + w.hoehe as f64) * f).clamp(0.0, ih as f64) as u32;
+        (x1 > x0 && y1 > y0).then_some((x0, y0, x1, y1))
+    };
+    let mut reihe: Vec<&Fenster> = fenster.iter().filter(|w| !w.minimiert && !ist_rahmen(w)).collect();
+    reihe.sort_by_key(|w| w.z); // unterstes zuerst
+    // je Bildpunkt: 0 = frei, sonst Nummer+1 des gesperrten Fensters, das dort oben liegt
+    let mut maske = vec![0u16; (ib as usize) * (ih as usize)];
+    let mut gesperrte = 0u16;
+    for w in reihe {
+        let Some((x0, y0, x1, y1)) = flaeche(w) else { continue };
+        let wert = if gesperrt(&w.titel, &w.app, eigene).is_some() {
+            gesperrte = gesperrte.saturating_add(1);
+            gesperrte
+        } else if durch.contains(&w.id) {
             continue;
-        }
+        } else {
+            0
+        };
         for y in y0..y1 {
-            for x in x0..x1 {
-                img.put_pixel(x, y, image::Rgba([20, 20, 20, 255]));
-            }
+            let z = (y as usize) * (ib as usize);
+            maske[z + x0 as usize..z + x1 as usize].fill(wert);
         }
-        n += 1;
     }
-    n
+    let mut zu_sehen = std::collections::HashSet::new();
+    for (n, m) in maske.iter().enumerate() {
+        if *m != 0 {
+            zu_sehen.insert(*m);
+            img.put_pixel((n % ib as usize) as u32, (n / ib as usize) as u32, image::Rgba([20, 20, 20, 255]));
+        }
+    }
+    zu_sehen.len()
 }
 
 /// Tat ins Protokoll (mit Foto, falls da) + letztes.json fürs Live-Bild
@@ -904,6 +939,14 @@ impl Haende<'_> {
         // ohne Fensterliste keine Sperrliste → im Zweifel nichts anfassen
         let mut f = self.pc.fenster().map_err(|e| format!("Ich sehe nicht, welche Fenster offen sind ({e}) – darum fasse ich nichts an."))?;
         f.retain(|w| !ist_rahmen(w));
+        // Edgars eigenes Fenster fasst er nie an – dort liegen „Erlauben“, freie Hand und die Sperrliste. Seit E315
+        // steht es nicht mehr auf der Sperrliste (er darf es sehen): Diese Prüfung gilt, egal ob es vorn ist und was
+        // laut Reihenfolge darüber liegt.
+        if let Some((x, y)) = punkt {
+            if let Some(w) = f.iter().find(|e| ist_edgar(e) && e.enthaelt(x, y)) {
+                return Err(format!("Gesperrt („{}“): Edgars eigenes Fenster fasst du nicht an.", w.titel));
+            }
+        }
         let vorn = f.iter().find(|w| w.vorn);
         // Edgars eigenes Fenster ist vorn, weil Leif dort eben „Erlauben“ getippt hat (E304):
         if let Some(w) = vorn.filter(|w| ist_edgar(w)) {
@@ -963,8 +1006,9 @@ impl Haende<'_> {
     fn knipsen(&mut self, s: &Schirm) -> Result<(image::RgbImage, image::RgbImage, usize), String> {
         let mut fenster = self.pc.fenster().map_err(|e| format!("Ich sehe nicht, welche Fenster offen sind ({e}) – ohne das kein Bildschirmfoto (gesperrte Fenster könnten zu sehen sein)."))?;
         fenster.retain(|w| !ist_rahmen(w));
+        let durch: Vec<u32> = fenster.iter().filter(|w| !w.minimiert).filter(|w| self.pc.durchsichtig(w)).map(|w| w.id).collect();
         let mut img = self.pc.foto(s)?;
-        let n = schwaerzen(&mut img, s, &fenster, &eigene_sperrliste(self.o));
+        let n = schwaerzen(&mut img, s, &fenster, &eigene_sperrliste(self.o), &durch);
         Ok((verkleinern(&img, BILD_MODELL), verkleinern(&img, BILD_PROTOKOLL), n))
     }
 
@@ -1278,6 +1322,8 @@ pub mod tests {
         pub vorgedraengt: Option<u32>,
         /// E315: so sieht die Fensterliste nach dem ersten Warten aus (Leif hat geklickt, ein Reiter hat gewechselt)
         pub fenster_nach_pause: Option<Vec<Fenster>>,
+        /// Fenster (Kennungen), durch die man hindurchsieht
+        pub durchsichtig: Vec<u32>,
     }
 
     impl Pc for Attrappe {
@@ -1376,6 +1422,9 @@ pub mod tests {
         }
         fn vorderstes(&mut self) -> Option<u32> {
             self.vorgedraengt.or_else(|| self.fenster.iter().find(|w| w.vorn).map(|w| w.id))
+        }
+        fn durchsichtig(&mut self, w: &Fenster) -> bool {
+            self.durchsichtig.contains(&w.id)
         }
         fn pause(&mut self, _d: Duration) {
             if let Some(mut f) = self.beim_warten.take() {
@@ -1576,9 +1625,13 @@ pub mod tests {
         // liegt ein anderes Fenster über Edgars (laut Reihenfolge), bleibt der Klick dorthin trotzdem gesperrt
         pc.fenster = vec![Fenster { id: 4, titel: "Dokument – Editor".into(), app: "Notepad".into(), x: 0, y: 0, breite: 2560, hoehe: 1440, z: 20, vorn: false, minimiert: false }, edgar.clone()];
         assert!(h(&mut pc, &o).aufrufen("pc_klicken", &json!({"x": 500, "y": 100})).unwrap_err().contains("eigenes Fenster"));
-        // das Dorf-Fenster vorn sperrt weiter alles (Leif arbeitet dort gerade selbst)
+        // E315 (Leifs Wunsch): Das Dorf ist nicht mehr gesperrt – Edgar darf es bedienen
         pc.fenster = vec![fenster("Agentendorf", "agentendorf", true, 5)];
-        assert!(h(&mut pc, &o).aufrufen("pc_klicken", &json!({"x": 100, "y": 100})).unwrap_err().contains("Gesperrt"));
+        h(&mut pc, &o).aufrufen("pc_klicken", &json!({"x": 100, "y": 100, "ansehen": false})).unwrap();
+        // Edgars eigenes Fenster bleibt unberührbar, auch wenn es NICHT vorn ist (früher hielt das die Sperrliste)
+        pc.fenster = vec![fenster("Dokument – Editor", "Notepad", true, 5), Fenster { vorn: false, ..edgar.clone() }];
+        assert!(h(&mut pc, &o).aufrufen("pc_klicken", &json!({"x": 500, "y": 100})).unwrap_err().contains("eigenes Fenster"));
+        assert!(h(&mut pc, &o).aufrufen("pc_scrollen", &json!({"richtung": "runter", "x": 500, "y": 100})).unwrap_err().contains("eigenes Fenster"));
         pc.fenster = vec![fenster("Neuer Tab – Google Chrome", "chrome", true, 5)];
         // eigene Sperrliste
         sperrliste_speichern(&o, "# meine\nchrome\n").unwrap();
@@ -1591,6 +1644,43 @@ pub mod tests {
         assert!(protokoll_bild(&o, "../konto.json").is_err());
         assert!(stand(&o, jetzt())["letztes"]["tat"].is_string());
         let _ = std::fs::remove_dir_all(&o.0);
+    }
+
+    #[test]
+    fn schwarz_nur_wo_ein_gesperrtes_fenster_zu_sehen_ist() {
+        // Bildschirm 2560×1440, Foto 640×360 (Faktor ¼)
+        let s = Schirm { nr: 0, name: "Haupt".into(), x: 0, y: 0, breite: 2560, hoehe: 1440, haupt: true };
+        let w = |id: u32, titel: &str, app: &str, x: i32, breite: u32, z: i32| Fenster { id, titel: titel.into(), app: app.into(), x, y: 0, breite, hoehe: 1440, z, vorn: false, minimiert: false };
+        let schwarz = |img: &RgbaImage, x: u32, y: u32| img.get_pixel(x, y).0 == [20, 20, 20, 255];
+        let neu = || RgbaImage::from_pixel(640, 360, image::Rgba([200, 220, 240, 255]));
+        let bank = w(1, "Online-Banking – Sparkasse", "chrome", 0, 2560, 1);
+        // Leifs Fall: Ein gesperrtes Fenster liegt maximiert HINTER Steam – nichts ist schwarz
+        let steam = w(2, "Steam", "steam", 0, 2560, 5);
+        let mut img = neu();
+        assert_eq!(schwaerzen(&mut img, &s, &[steam.clone(), bank.clone()], &[], &[]), 0);
+        assert!(!schwarz(&img, 10, 10) && !schwarz(&img, 630, 350));
+        // Steam nur links: rechts schaut das gesperrte Fenster hervor – nur dort schwarz
+        let links = w(2, "Steam", "steam", 0, 1280, 5);
+        let mut img = neu();
+        assert_eq!(schwaerzen(&mut img, &s, &[links.clone(), bank.clone()], &[], &[]), 1);
+        assert!(!schwarz(&img, 10, 10) && schwarz(&img, 330, 10) && schwarz(&img, 639, 359));
+        // eine durchsichtige Einblendung darüber verdeckt nichts
+        let mut img = neu();
+        assert_eq!(schwaerzen(&mut img, &s, &[steam.clone(), bank.clone()], &[], &[2]), 1);
+        assert!(schwarz(&img, 10, 10));
+        // ein gesperrtes Fenster OBEN bleibt schwarz, ein minimiertes zählt nicht, die Reihenfolge der Liste ist egal
+        let oben = w(3, "Tresor – Bitwarden", "Bitwarden", 1280, 1280, 9);
+        let weg = Fenster { minimiert: true, ..w(4, "KeePass", "keepass", 0, 2560, 20) };
+        let mut img = neu();
+        assert_eq!(schwaerzen(&mut img, &s, &[bank.clone(), weg, steam.clone(), oben], &[], &[]), 1);
+        assert!(!schwarz(&img, 10, 10) && schwarz(&img, 400, 100));
+        // Fenster, die über den Rand hinausragen, und ein Fenster auf dem anderen Bildschirm
+        let mut img = neu();
+        assert_eq!(schwaerzen(&mut img, &s, &[w(5, "Wallet", "exodus", 2400, 800, 3), w(6, "Phantom", "phantom", 2600, 500, 4)], &[], &[]), 1);
+        assert!(schwarz(&img, 639, 0) && !schwarz(&img, 590, 0));
+        // Leifs eigene Sperrliste gilt genauso
+        let mut img = neu();
+        assert_eq!(schwaerzen(&mut img, &s, &[w(7, "Tagebuch", "obsidian", 0, 2560, 1)], &["tagebuch".into()], &[]), 1);
     }
 
     #[test]
@@ -1648,7 +1738,9 @@ pub mod tests {
             assert!(!ablage_tasten(&tasten_lesen(t).unwrap()), "{t}");
         }
         assert!(gesperrt("Online-Banking – Sparkasse", "chrome", &[]).is_some());
-        assert!(gesperrt("Edgar", "agentendorf", &[]).is_some());
+        // E315: Dorf und Edgar stehen nicht mehr auf der Sperrliste (Edgars eigenes Fenster schützt ist_edgar)
+        assert!(gesperrt("Edgar", "Edgar", &[]).is_none() && gesperrt("Agentendorf", "agentendorf", &[]).is_none());
+        assert!(gesperrt("Agentendorf", "agentendorf", &["agentendorf".into()]).is_some(), "Leif kann es selbst wieder sperren");
         assert!(gesperrt("Ausführen", "explorer", &[]).is_some());
         assert!(gesperrt("Programme ausführen – Hilfe", "chrome", &[]).is_none(), "= heißt genau");
         assert!(gesperrt("Baldur's Gate 3", "bg3.exe", &[]).is_none());

@@ -21,7 +21,7 @@ use windows::Win32::System::DataExchange::{CountClipboardFormats, GetClipboardSe
 use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
 use windows::Win32::UI::Input::KeyboardAndMouse::{keybd_event, GetAsyncKeyState, KEYEVENTF_KEYUP, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetAncestor, GetClassNameW, GetForegroundWindow, IsIconic, IsWindow, IsZoomed, SetForegroundWindow, SetWindowPos, ShowWindow, GA_ROOTOWNER, SWP_NOACTIVATE, SWP_NOZORDER,
+    GetAncestor, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, IsIconic, GWL_EXSTYLE, WS_EX_TRANSPARENT, IsWindow, IsZoomed, SetForegroundWindow, SetWindowPos, ShowWindow, GA_ROOTOWNER, SWP_NOACTIVATE, SWP_NOZORDER,
     SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE,
 };
 
@@ -250,6 +250,13 @@ pub fn fenster_klasse(id: u32) -> Option<String> {
     let mut puffer = [0u16; 256];
     let n = unsafe { GetClassNameW(handle(id), &mut puffer) };
     (n > 0).then(|| String::from_utf16_lossy(&puffer[..(n as usize).min(puffer.len())]))
+}
+
+/// lässt das Fenster Klicks durch (WS_EX_TRANSPARENT)? So sind Einblendungen gebaut, durch die man hindurchsieht – sie
+/// verdecken beim Schwärzen kein gesperrtes Fenster darunter
+pub fn durchsichtig(id: u32) -> bool {
+    let stil = unsafe { GetWindowLongPtrW(handle(id), GWL_EXSTYLE) } as u32;
+    stil & WS_EX_TRANSPARENT.0 != 0
 }
 
 /// hat Leif Strg, Umschalt, Alt, die Windows-Taste UND die Buchstabentaste des Holen-Kürzels losgelassen? (Hält er das

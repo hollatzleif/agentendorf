@@ -23,6 +23,15 @@ pub const LEERLAUF_WEG_MS: u64 = 10 * 60_000;
 /// Post abholen: oft, solange Leif weg ist – sonst selten (Leif schreibt Edgar auch per Telegram, wenn er da ist)
 pub const TAKT_WEG_MS: u64 = 5_000;
 pub const TAKT_DA_MS: u64 = 30_000;
+/// Leifs Wunsch (nach E315): Eine Anfrage für die Hände geht auch per Telegram, wenn Leif am PC nicht binnen dieser Zeit
+/// „Erlauben“ getippt hat – nicht erst im Weg-Modus. Wer am PC sitzt, tippt vorher; wer kurz aufgestanden ist, hat sie
+/// auf dem Handy. Entschieden wird genau einmal (das Dorf und `haende::entscheiden` prüfen die Nonce).
+pub const ANTRAG_TELEGRAM_NACH_MS: u64 = 30_000;
+
+/// Geht diese offene Anfrage jetzt (auch) an Telegram?
+pub fn antrag_an_telegram(weg: bool, antrag_zeit: u64, t: u64) -> bool {
+    weg || t >= antrag_zeit.saturating_add(ANTRAG_TELEGRAM_NACH_MS)
+}
 /// Antwort per Telegram (das Dorf nimmt höchstens 3500 Zeichen)
 const MAX_TELEGRAM: usize = 3400;
 
@@ -285,6 +294,15 @@ mod tests {
         assert_eq!(abgleichen(&n, &o).unwrap(), Ergebnis::Hochgeladen);
         assert_eq!(n.posts.borrow().last().unwrap()["basisVersion"], "v2");
         let _ = std::fs::remove_dir_all(&o.0);
+    }
+
+    #[test]
+    fn anfrage_geht_weg_sofort_sonst_nach_einer_halben_minute_an_telegram() {
+        assert!(antrag_an_telegram(true, 1_000, 1_000));
+        assert!(!antrag_an_telegram(false, 1_000, 1_000));
+        assert!(!antrag_an_telegram(false, 1_000, 1_000 + ANTRAG_TELEGRAM_NACH_MS - 1));
+        assert!(antrag_an_telegram(false, 1_000, 1_000 + ANTRAG_TELEGRAM_NACH_MS));
+        assert!(!antrag_an_telegram(false, u64::MAX, u64::MAX - 1), "kein Überlauf");
     }
 
     #[test]
