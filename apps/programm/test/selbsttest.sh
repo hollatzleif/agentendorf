@@ -40,6 +40,9 @@ echo "$AUS" | grep -q 'SELBSTTEST edgar_fenster normal' || { echo "FEHLER: Edgar
 echo "$AUS" | grep -q 'SELBSTTEST edgar_stand' || { echo "FEHLER: Edgars Seite erreicht ihre Befehle nicht"; echo "$AUS" | tail -30; exit 1; }
 # E299: Die neue Seite (Modul, three.js daneben) läuft im echten Webview bis in ihre Warteschleife – auch ohne 3D-Grafik
 echo "$AUS" | grep -q 'SELBSTTEST edgar_neues wartet' || { echo "FEHLER: Edgars Seite wartet nicht auf Neues (Skript läuft im Webview nicht durch?)"; echo "$AUS" | tail -30; exit 1; }
+# E312: die PC-Probe läuft mit den echten Händen durch (Bildschirm da; Musik und Mixer melden unter Linux ehrlich einen Fehler)
+echo "$AUS" | grep -q 'SELBSTTEST probe System:-- claude:FEHLER Bildschirme:ok' || { echo "FEHLER: die PC-Probe lief nicht durch"; echo "$AUS" | tail -30; exit 1; }
+echo "$AUS" | grep 'SELBSTTEST probe' | grep -q 'Mixer:FEHLER' || { echo "FEHLER: die PC-Probe meldet den fehlenden Mixer nicht"; echo "$AUS" | tail -30; exit 1; }
 echo "$AUS" | grep -q 'SELBSTTEST edgar ende' || { echo "FEHLER: Edgar lief nicht bis zum Ende"; echo "$AUS" | tail -30; exit 1; }
 if echo "$AUS" | grep -q 'SELBSTTEST zaehler'; then echo "FEHLER: Edgar hat ein Dorf-Fenster geöffnet"; exit 1; fi
 # E298: Leif hat Edgar freie Hand gegeben → roter Rahmen um den Bildschirm (Klicks gehen hindurch)

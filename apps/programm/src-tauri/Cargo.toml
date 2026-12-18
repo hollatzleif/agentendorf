@@ -39,6 +39,20 @@ tauri-plugin-updater = "2.14"
 # E311: Sprechen mit Edgar – Mikrofon nur unter Windows (dort steht der Edge; unter Linux bräuchte cpal ALSA)
 [target.'cfg(windows)'.dependencies]
 cpal = "0.18"
+# E312: Edgars direkte Griffe – Mediensitzung, Mixer (Core Audio), Fenster holen. Dieselbe Version wie Tauri.
+windows = { version = "0.62", features = [
+    "Media_Control",
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [profile.release]
 codegen-units = 1

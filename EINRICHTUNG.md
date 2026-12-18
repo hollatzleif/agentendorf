@@ -223,6 +223,7 @@ Edgar läuft neben dem Agentendorf-Programm, auch wenn das Dorf zu ist (E309). A
 4. **Edge:** Läuft der Xeneon Edge als erweiterter Bildschirm, legt sich Edgar beim Start randlos darauf. Er startet beim Anmelden von selbst (abschaltbar über sein Symbol in der Taskleiste).
 5. **Weg-Modus mit Telegram (E310):** Bist du weg, meldet sich Edgar in Telegram; du schreibst ihm mit `/edgar …` oder antwortest auf seine Nachricht. Abschalten: Rathaus → Reiter „Agenten“ → Telegram-Schalter „Edgar am PC“.
 6. **Kürzel (E311):** `Strg+Umschalt+Alt+E` holt Edgar nach vorn und gibt ihm mit, was du gerade kopiert hast. `Strg+Umschalt+Alt+S` – sprechen, noch einmal drücken zum Senden. Fürs Sprechen braucht Edgar das Mikrofon: Windows-Einstellungen → Datenschutz und Sicherheit → Mikrofon → „Desktop-Apps den Zugriff auf das Mikrofon erlauben“.
+7. **PC-Probe (E312):** In Edgars Einstellungen unter „Am PC“ → „PC-Probe“. Sie prüft, ob Bildschirme, Fenster, Musik und Mixer an deinem PC ansprechbar sind, und zeigt einen Bericht zum Kopieren (ohne Fenster- und Liedtitel). Steht irgendwo „FEHLER“: Bericht an Claude schicken. Musik, Lautstärke, „Seite öffnen“ und „Fenster nach vorn“ macht Edgar ohne „Erlauben“.
 
 ### Etappe 7: Einkaufsladen, Bank, Corpshaus, Börse
 

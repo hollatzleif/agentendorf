@@ -532,6 +532,22 @@ const WERKZEUG = {
   pc_tippen: (e) => ['tastatur', `tippt: ${(e.text || '').slice(0, 50)}`],
   pc_taste: (e) => ['tastatur', `drückt ${e.tasten || ''}`],
   pc_scrollen: (e) => ['rollen', `scrollt ${e.richtung || ''}`],
+  // E312: direkte Griffe
+  pc_medien: (e) => [
+    ({ pause: 'pause', weiter: 'naechste', zurueck: 'naechste' })[e.tat] || 'start',
+    ({ pause: 'hält die Wiedergabe an', spielen: 'lässt weiterspielen', umschalten: 'Wiedergabe an/aus', weiter: 'nächster Titel', zurueck: 'voriger Titel', stopp: 'stoppt die Wiedergabe' })[e.tat] || 'schaut, was läuft',
+  ],
+  pc_lautstaerke: (e) => {
+    const ziel = e.ziel && e.ziel !== 'gesamt' ? ` (${e.ziel})` : '';
+    if (e.wert !== undefined && e.wert !== '') return ['ton', `Lautstärke${ziel} auf ${e.wert} %`];
+    if (Number(e.aendern)) return ['ton', `${Number(e.aendern) > 0 ? 'lauter' : 'leiser'}${ziel}`];
+    if (e.stumm === true) return ['ton', `Ton aus${ziel}`];
+    if (e.stumm === false) return ['ton', `Ton an${ziel}`];
+    return ['ton', 'schaut auf den Mixer'];
+  },
+  pc_oeffnen: (e) => ['globus', `öffnet ${(e.adresse || '').replace(/^https?:\/\//, '').split(/[/?#]/)[0].slice(0, 60)} im Browser`],
+  pc_fenster_holen: (e) => ['fenster', `${({ minimieren: 'minimiert', maximieren: 'maximiert', links: 'nach links:', rechts: 'nach rechts:', normal: 'normale Größe:' })[e.tat] || 'holt nach vorn:'} ${(e.fenster || '').slice(0, 40)}`],
+  pc_folge: () => ['zeiger', 'mehrere Schritte am Stück'],
   WebSearch: (e) => ['lupe', `sucht: ${e.query || ''}`],
   WebFetch: (e) => ['globus', `liest ${(e.url || '').replace(/^https?:\/\//, '').slice(0, 60)}`],
 };
@@ -894,7 +910,7 @@ async function abfragen(warten = 0) {
   // ein Bild aus einer früheren Erlaubnis ist nicht „am Steuer“: Bis zum ersten neuen steht der Hinweis da
   const letztes = steuerSeit && n.haende?.letztes?.zeit < steuerSeit - 2000 ? null : n.haende?.letztes;
   const bildNeu = letztes?.bild && letztes.bild !== pcBildName;
-  if (zusehen && buehnenModus !== 'protokoll' && (buehnenModus !== 'pc' || bildNeu)) pcBildZeigen(letztes, 'pc');
+  if (zusehen && buehnenModus !== 'protokoll' && buehnenModus !== 'probe' && (buehnenModus !== 'pc' || bildNeu)) pcBildZeigen(letztes, 'pc');
   else if (!steuer && buehnenModus === 'pc') { buehnenModus = 'karte'; pcBildName = ''; buehneZeigen(n.buehne); }
   else if (buehnenModus === 'karte' && (erstesMal || karteNeu)) buehneZeigen(n.buehne);
   letzterStand = n;
@@ -1480,6 +1496,7 @@ async function pcBildZeigen(letztes, modus) {
 const TAT_TEXT = {
   vorhaben: ['hand', 'Vorhaben'], ansehen: ['auge', 'angesehen'], klicken: ['zeiger', ''], tippen: ['tastatur', ''], taste: ['tastatur', ''],
   scrollen: ['rollen', 'scrollt'], starten: ['start', 'gestartet'], notaus: ['stopp', 'Not-Aus'],
+  medien: ['start', 'Wiedergabe:'], lautstaerke: ['ton', 'Lautstärke:'], oeffnen: ['globus', 'geöffnet:'], fenster: ['fenster', 'Fenster:'], folge: ['zeiger', ''],
 };
 async function protokollZeigen() {
   einrichtungZeigen(false);
@@ -1512,6 +1529,52 @@ async function protokollZeigen() {
     w.append(z);
   }
   inhalt.append(w);
+}
+
+/** E312: Tempo der letzten Antwort in Worten (für die Einstellungen) */
+function tempoText(zeiten) {
+  const z = Array.isArray(zeiten) ? zeiten.at(-1) : null;
+  if (!z) return 'Prüft Bildschirme, Fenster, Musik und Mixer – mit Bericht zum Kopieren.';
+  const s = (ms) => (Number.isFinite(ms) ? `${(ms / 1000).toLocaleString('de-AT', { maximumFractionDigits: 1 })} s` : '–');
+  return `Letzte Antwort: erstes Wort nach ${s(z.wortMs)}, fertig nach ${s(z.fertigMs)}.`;
+}
+/** E312: PC-Probe – was geht auf diesem PC? Ergebnis auf der Bühne, Bericht zum Kopieren */
+async function probeZeigen() {
+  einrichtungZeigen(false);
+  buehneAnhalten();
+  buehnenModus = 'probe';
+  pcBildName = '';
+  $('buehne-titel').textContent = 'PC-Probe';
+  buehneBelegt(true);
+  const lauf = buehneLauf;
+  const inhalt = buehneFrisch();
+  inhalt.replaceChildren(leer('Edgar prüft, was an diesem PC geht …', 'lupe'));
+  let p;
+  try {
+    p = await aufruf('edgar_pc_probe');
+  } catch (err) {
+    if (lauf === buehneLauf) inhalt.replaceChildren(el('p', 'karten-fehler', String(err)));
+    return;
+  }
+  if (lauf !== buehneLauf || buehnenModus !== 'probe') return; // inzwischen zeigt die Bühne etwas anderes
+  const w = el('div', 'protokoll probe');
+  for (const z of Array.isArray(p?.zeilen) ? p.zeilen : []) {
+    const e = el('div', 'eintrag');
+    e.dataset.ok = z.ok === true ? 'ja' : z.ok === false ? 'nein' : 'egal';
+    const was = el('span', 'was');
+    was.append(ikon(z.ok === true ? 'haken' : z.ok === false ? 'warnung' : 'uhr'), el('span', '', String(z.text ?? '')));
+    e.append(el('span', 'wann', String(z.teil ?? '')), was);
+    w.append(e);
+  }
+  const zeile = el('div', 'zeile');
+  const k = knopf('Bericht kopieren', '', async () => {
+    const ok = await kopieren(String(p?.bericht ?? ''));
+    k.textContent = ok ? 'Kopiert' : 'Kopieren ging nicht';
+    clearTimeout(k.uhr);
+    k.uhr = setTimeout(() => { k.textContent = 'Bericht kopieren'; }, 1600);
+  });
+  zeile.append(k, knopf('Noch einmal', '', probeZeigen));
+  inhalt.replaceChildren(w, zeile);
 }
 
 function liste(spalten) {
@@ -1962,6 +2025,7 @@ async function standLaden() {
   $('entkoppeln').hidden = !stand.gekoppelt;
   $('k-los').textContent = stand.gekoppelt ? 'Neu koppeln' : 'Koppeln';
   $('e-version').textContent = `Programm ${stand.version} · ${stand.edge ? 'Xeneon Edge erkannt' : 'kein Edge erkannt – normales Fenster'}`;
+  $('tempo-text').textContent = tempoText(letzterStand.zeiten);
   statusLaden();
   return stand;
 }
@@ -2034,6 +2098,7 @@ $('e-groesse').addEventListener('click', (e) => {
 
 $('sperr-speichern').addEventListener('click', () => sperrlisteLaden($('sperr-eigene').value));
 $('protokoll-zeigen').addEventListener('click', protokollZeigen);
+$('probe-zeigen').addEventListener('click', probeZeigen);
 document.querySelectorAll('button.frei').forEach((b) => b.addEventListener('click', async () => {
   const m = Number(b.dataset.min);
   const ja = await frage(`${m} Minuten freie Hand?`, 'Edgar darf dann ohne Nachfragen ansehen, klicken und tippen. Die Sperrliste und der Not-Aus gelten weiter.', { ja: 'Erlauben' });

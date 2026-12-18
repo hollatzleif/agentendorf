@@ -293,6 +293,19 @@ pub fn edgar_protokoll(e: State<'_, Arc<Edgar>>) -> Vec<Value> {
     edgar::haende::protokoll_lesen(&e.ordner, 200)
 }
 
+/// E312: PC-Probe – prüft auf Leifs PC jeden Teil, der vom Betriebssystem abhängt (Bildschirme, Fenster, Medien, Mixer),
+/// und liefert einen Bericht zum Kopieren. Auf einem eigenen Faden: Die Windows-Aufrufe warten.
+#[tauri::command]
+pub async fn edgar_pc_probe(e: State<'_, Arc<Edgar>>) -> Result<Value, String> {
+    let e = e.inner().clone();
+    blockierend(move || {
+        let mut pc = edgar::haende::Echt::default();
+        let claude = edgar::kopf::claude_finden().map(|p| p.to_string_lossy().into_owned());
+        Ok(edgar::griffe::probe(&mut pc, &e.ordner, &e.zeiten(), claude.as_deref()))
+    })
+    .await
+}
+
 #[tauri::command]
 pub fn edgar_pc_bild(name: String, e: State<'_, Arc<Edgar>>) -> Result<String, String> {
     edgar::haende::protokoll_bild(&e.ordner, &name)

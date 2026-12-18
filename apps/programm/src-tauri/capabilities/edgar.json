@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "edgar",
-  "description": "E297–E311: Edgars lokales Fenster (einrichten/edgar/) – nur Edgars eigene Befehle, keine Dateien, keine Shell, keine Plugins",
+  "description": "E297–E312: Edgars lokales Fenster (einrichten/edgar/) – nur Edgars eigene Befehle, keine Dateien, keine Shell, keine Plugins",
   "windows": [
     "edgar"
   ],
@@ -27,6 +27,7 @@
     "allow-edgar-hinweis-weg",
     "allow-edgar-ablage-weg",
     "allow-edgar-sprechen",
-    "allow-edgar-sprechen-abbrechen"
+    "allow-edgar-sprechen-abbrechen",
+    "allow-edgar-pc-probe"
   ]
 }

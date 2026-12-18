@@ -22,6 +22,10 @@ pub struct Konto {
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct Sitzung {
     pub id: Option<String>,
+    /// E312: Merkmal der Arbeitsregeln, die dieses Gespräch kennt (claude friert den Systemprompt beim ersten Zug ein;
+    /// nach einem Programm-Update bekommt ein laufendes Gespräch die neuen Regeln einmal im Lage-Block)
+    #[serde(default)]
+    pub regeln: Option<u64>,
 }
 
 pub fn lesen<T: DeserializeOwned + Default>(p: &Path) -> T {

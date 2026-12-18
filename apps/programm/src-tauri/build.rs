@@ -37,6 +37,8 @@ fn main() {
         "edgar_ablage_weg",
         "edgar_sprechen",
         "edgar_sprechen_abbrechen",
+        // E312: PC-Probe
+        "edgar_pc_probe",
     ])))
     .expect("tauri-build");
 }

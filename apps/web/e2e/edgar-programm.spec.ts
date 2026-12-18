@@ -106,7 +106,7 @@ async function oeffnen(page: Page, stand: Stand) {
               // eine offene Abfrage, die eine Änderung beendet hat (nicht die Wartezeit)
               if (gewartet && Date.now() < ende) w.__geweckt = ((w.__geweckt as number) ?? 0) + 1;
             }
-            const antwort: Record<string, unknown> = { eintraege: eintraege.filter((e) => (e.nr as number) > seit), neuBegonnen: false, nr, zustand, live, wartend: 0, buehne, buehneNr, haende, weg, hinweise, ablage, sprechen, sprechenFehler, faehig: { sprechen: true } };
+            const antwort: Record<string, unknown> = { eintraege: eintraege.filter((e) => (e.nr as number) > seit), neuBegonnen: false, nr, zustand, live, wartend: 0, buehne, buehneNr, haende, weg, hinweise, ablage, sprechen, sprechenFehler, faehig: { sprechen: true }, zeiten: w.__zeiten ?? [] };
             if (!st.alt) antwort.kennung = kennung();
             // Testhilfe: diese (dann schon veraltete) Antwort kommt erst später an
             if (w.__halten) {
@@ -251,7 +251,25 @@ async function oeffnen(page: Page, stand: Stand) {
           case 'edgar_pc_bild':
             return 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><rect width="160" height="90" fill="#3a6"/></svg>');
           case 'edgar_protokoll':
-            return [{ zeit: Date.now(), tat: 'klicken', text: 'Klick bei 10/20.', bild: '1.jpg' }];
+            return [
+              { zeit: Date.now(), tat: 'klicken', text: 'Klick bei 10/20.', bild: '1.jpg' },
+              { zeit: Date.now() - 60_000, tat: 'medien', text: 'weiter', bild: null },
+              { zeit: Date.now() - 120_000, tat: 'lautstaerke', text: 'Spotify 30 %', bild: null },
+            ];
+          case 'edgar_pc_probe':
+            // E312: wie griffe::probe im Programm
+            if (w.__probeKaputt) throw 'Die Probe ließ sich nicht starten.';
+            await pause(150);
+            return {
+              zeilen: [
+                { teil: 'System', ok: null, text: 'windows x86_64 · Programm 0.1.0' },
+                { teil: 'Fenster', ok: true, text: '7 offen (7 mit Kennung, 1 gesperrt), vorn: <b>chrome</b>' },
+                { teil: 'Medien', ok: true, text: 'Spotify, spielt, Titel lesbar' },
+                { teil: 'Mixer', ok: false, text: 'Kein Zugriff auf die Tongeräte: 0x80070005' },
+                { teil: 'Tempo', ok: null, text: 'claude läuft nach 1,2 s · erstes Wort nach 3,4 s · fertig nach 8,1 s · 2 Werkzeuge' },
+              ],
+              bericht: 'Edgar PC-Probe\n[--] System: windows x86_64 · Programm 0.1.0\n[FEHLER] Mixer: Kein Zugriff auf die Tongeräte: 0x80070005',
+            };
           case 'edgar_sperrliste':
             return { eigene: '', eingebaut: ['bitwarden', '=edgar'], kuerzel: 'CommandOrControl+Shift+Alt+Space' };
           case 'edgar_buehne':
@@ -408,6 +426,87 @@ test('E298: Nein, freie Hand nur nach Rückfrage, Protokoll', async ({ page }) =
   await expect(page.locator('.protokoll')).toContainText('Klick bei 10/20.');
   await page.waitForTimeout(1500); // bleibt stehen, auch wenn abgefragt wird
   await expect(page.locator('#buehne-titel')).toHaveText('Protokoll (7 Tage)');
+});
+
+test('E312: direkte Griffe stehen in Worten im Verlauf; PC-Probe mit Bericht zum Kopieren; Tempo der letzten Antwort', async ({ page }) => {
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
+  // Edgars Griffe als lesbare Zeilen – auch wenn das Modell Unsinn mitschickt
+  await page.evaluate(() => {
+    const e = (window as unknown as { __eintrag: (von: string, text: string, karte?: unknown) => void }).__eintrag;
+    e('werkzeug', 'pc_medien', { tat: 'pause' });
+    e('werkzeug', 'pc_medien', {});
+    e('werkzeug', 'pc_lautstaerke', { ziel: 'spotify', wert: 30 });
+    e('werkzeug', 'pc_lautstaerke', { aendern: -10 });
+    e('werkzeug', 'pc_lautstaerke', { stumm: true });
+    e('werkzeug', 'pc_oeffnen', { adresse: 'https://open.spotify.com/album/1?x=<img src=x onerror="window.__boese=1">' });
+    e('werkzeug', 'pc_fenster_holen', { fenster: 'Spotify', tat: 'links' });
+    e('werkzeug', 'pc_folge', { schritte: [{ tat: 'klicken', x: 1, y: 2 }] });
+    e('werkzeug', 'pc_lautstaerke', { ziel: { boese: 1 }, wert: [1] });
+  });
+  const taten = page.locator('#verlauf .tat');
+  await expect(taten).toHaveCount(9);
+  await expect(taten).toHaveText([
+    'hält die Wiedergabe an',
+    'schaut, was läuft',
+    'Lautstärke (spotify) auf 30 %',
+    'leiser',
+    'Ton aus',
+    'öffnet open.spotify.com im Browser',
+    'nach links: Spotify',
+    'mehrere Schritte am Stück',
+    'schaut auf den Mixer',
+  ]);
+  expect(await page.evaluate(() => (window as unknown as { __boese?: number }).__boese)).toBeUndefined();
+
+  // Einstellungen: ohne Antwort seit dem Start steht da, was die Probe tut – danach das Tempo der letzten Antwort
+  await page.locator('#knopf-einstellungen').click();
+  await expect(page.locator('#tempo-text')).toContainText('Prüft Bildschirme');
+  await page.getByRole('button', { name: 'Fertig' }).click();
+  await page.evaluate(() => {
+    const w = window as unknown as { __zeiten: unknown[]; __antwort: (t: string) => void };
+    w.__zeiten = [{ wann: Date.now(), laeuftMs: 1200, wortMs: 3400, fertigMs: 8100, werkzeuge: 2 }];
+    w.__antwort('Fertig.');
+  });
+  await expect(page.locator('#verlauf .edgar').last()).toContainText('Fertig.');
+  await page.locator('#knopf-einstellungen').click();
+  await expect(page.locator('#tempo-text')).toHaveText('Letzte Antwort: erstes Wort nach 3,4 s, fertig nach 8,1 s.');
+
+  // die Probe läuft auf der Bühne: erst „prüft“, dann jede Zeile mit Stand – fremder Text bleibt Text
+  await page.getByRole('button', { name: 'PC-Probe' }).click();
+  await expect(page.locator('#einrichtung')).toBeHidden();
+  await expect(page.locator('#buehne-titel')).toHaveText('PC-Probe');
+  await expect(page.locator('#buehne-inhalt')).toContainText('Edgar prüft');
+  const zeilen = page.locator('.probe .eintrag');
+  await expect(zeilen).toHaveCount(5);
+  await expect(zeilen.nth(1)).toHaveAttribute('data-ok', 'ja');
+  await expect(zeilen.nth(1)).toContainText('vorn: <b>chrome</b>');
+  await expect(zeilen.nth(3)).toHaveAttribute('data-ok', 'nein');
+  await expect(zeilen.nth(0)).toHaveAttribute('data-ok', 'egal');
+  await expect(page.locator('.probe b')).toHaveCount(0);
+  // der Bericht wird kopiert (Leif schickt ihn weiter) – die Testseite hat keine Zwischenablage, also beim Kopieren mitlesen
+  await page.evaluate(() => {
+    document.addEventListener('copy', () => {
+      (window as unknown as { __kopiert: string }).__kopiert = (document.activeElement as HTMLTextAreaElement | null)?.value ?? '';
+    });
+  });
+  await page.getByRole('button', { name: 'Bericht kopieren' }).click();
+  await expect(page.getByRole('button', { name: 'Kopiert' })).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { __kopiert?: string }).__kopiert)).toContain('[FEHLER] Mixer: Kein Zugriff');
+  await expect(page.getByRole('button', { name: 'Bericht kopieren' })).toBeVisible();
+  // sie bleibt stehen, auch wenn das Fenster weiter abfragt
+  await page.waitForTimeout(1200);
+  await expect(page.locator('#buehne-titel')).toHaveText('PC-Probe');
+  // geht sie nicht, steht der Grund da – und „Noch einmal“ gibt es nach einer gelungenen wieder
+  await page.evaluate(() => { (window as unknown as { __probeKaputt: boolean }).__probeKaputt = true; });
+  await page.getByRole('button', { name: 'Noch einmal' }).click();
+  await expect(page.locator('#buehne-inhalt .karten-fehler')).toHaveText('Die Probe ließ sich nicht starten.');
+
+  // Protokoll: die neuen Taten haben Wort und Zeichen
+  await page.locator('#knopf-einstellungen').click();
+  await page.getByRole('button', { name: 'Protokoll' }).click();
+  await expect(page.locator('.protokoll .eintrag')).toHaveCount(3);
+  await expect(page.locator('.protokoll .eintrag').nth(1)).toContainText('Wiedergabe: weiter');
+  await expect(page.locator('.protokoll .eintrag').nth(2)).toContainText('Lautstärke: Spotify 30 %');
 });
 
 test('E299: 3D-Figur läuft, begrüßt Leif und folgt dem Zustand; ohne WebGL übernimmt die flache Figur', async ({ page, browser }) => {

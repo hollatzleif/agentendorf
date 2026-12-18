@@ -57,6 +57,7 @@
         <symbol id="i-tuer" viewBox="0 0 24 24"><path d="M6 20.5V5a1.5 1.5 0 0 1 1.5-1.5h9A1.5 1.5 0 0 1 18 5v15.5M4 20.5h16M14.5 12.5h.01" /></symbol>
         <symbol id="i-flieger" viewBox="0 0 24 24"><path d="M20.5 4 3.5 11l6 2.5 2.5 6.5zM9.5 13.5 20.5 4" /></symbol>
         <symbol id="i-mikro" viewBox="0 0 24 24"><rect x="9" y="3.5" width="6" height="11" rx="3" /><path d="M5.8 11.5a6.2 6.2 0 0 0 12.4 0M12 17.7v2.8" /></symbol>
+        <symbol id="i-ton" viewBox="0 0 24 24"><path d="M4.5 9.5h3l4.5-4v13l-4.5-4h-3zM15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11" /></symbol>
         <symbol id="i-mond" viewBox="0 0 24 24"><path d="M19.5 14.5A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10z" /></symbol>
       </defs>
     </svg>
@@ -182,7 +183,7 @@
           <h3 class="gruppen-titel">Am PC</h3>
           <div class="gruppe">
             <div class="schritt">
-              <p class="leise">Programme und Spiele startet Edgar direkt. Ansehen, Klicken und Tippen nur, wenn du sein Vorhaben erlaubst. Not-Aus: <b id="notaus-kuerzel">Strg+Umschalt+Alt+Leertaste</b>, Maus in die Ecke oben links oder Stopp.</p>
+              <p class="leise">Programme starten, Musik und Lautstärke, eine Seite öffnen, ein Fenster nach vorn holen: Das macht Edgar direkt. Ansehen, Klicken und Tippen nur, wenn du sein Vorhaben erlaubst. Not-Aus: <b id="notaus-kuerzel">Strg+Umschalt+Alt+Leertaste</b>, Maus in die Ecke oben links oder Stopp.</p>
               <p class="leise">Von überall: <b id="holen-kuerzel">Strg+Umschalt+Alt+E</b> holt Edgar nach vorn und gibt ihm mit, was du gerade kopiert hast (nur dann liest er die Zwischenablage). <span id="sprechen-hilfe"><b id="sprechen-kuerzel">Strg+Umschalt+Alt+S</b> – sprechen, noch einmal drücken zum Senden.</span></p>
             </div>
             <div class="reihe">
@@ -196,6 +197,10 @@
             <div class="reihe">
               <span>Was Edgar am PC getan hat</span>
               <button type="button" id="protokoll-zeigen">Protokoll</button>
+            </div>
+            <div class="reihe">
+              <span>Geht an diesem PC alles?<small class="leise" id="tempo-text"></small></span>
+              <button type="button" id="probe-zeigen">PC-Probe</button>
             </div>
             <details class="schritt">
               <summary>Sperrliste – hier fasst Edgar nie etwas an</summary>

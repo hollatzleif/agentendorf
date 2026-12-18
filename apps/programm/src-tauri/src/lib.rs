@@ -371,6 +371,8 @@ const SELBSTTEST_JS: &str = r#"
     await darf('edgar_sprechen'),
     await darf('edgar_hinweis_weg', { schluessel: 'x' }),
     await darf('edgar_ablage_weg'),
+    // E312: die PC-Probe liest Fenster, Musik und Mixer – nur Edgars Fenster
+    await darf('edgar_pc_probe'),
   ];
   await i.invoke('zaehler_setzen', { anzahl: verboten.some(Boolean) ? 666 : 777 });
 })();
@@ -584,6 +586,26 @@ fn edgar_starten(h: &AppHandle, autostart_lauf: bool) -> tauri::Result<()> {
                 std::thread::sleep(Duration::from_millis(100));
             }
             std::thread::sleep(Duration::from_secs(3));
+            // E312: die PC-Probe mit den echten Händen (unter Xvfb: Bildschirm ja, Musik und Mixer ehrlich „nur Windows“)
+            if let Some(e) = app.try_state::<std::sync::Arc<edgar::Edgar>>() {
+                let p = edgar::griffe::probe(&mut edgar::haende::Echt::default(), &e.ordner, &e.zeiten(), None);
+                let teile: Vec<String> = p["zeilen"]
+                    .as_array()
+                    .map(|z| {
+                        z.iter()
+                            .map(|z| {
+                                let ok = match z["ok"].as_bool() {
+                                    Some(true) => "ok",
+                                    Some(false) => "FEHLER",
+                                    None => "--",
+                                };
+                                format!("{}:{ok}", z["teil"].as_str().unwrap_or_default().replace(' ', "_"))
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                println!("SELBSTTEST probe {}", teile.join(" "));
+            }
             println!("SELBSTTEST edgar ende");
             app.exit(0);
         });
@@ -676,7 +698,7 @@ pub fn run() {
             edgar_fenster::edgar_stand, edgar_fenster::edgar_neues, edgar_fenster::edgar_senden, edgar_fenster::edgar_stopp,
             edgar_fenster::edgar_neu, edgar_fenster::edgar_buehne, edgar_fenster::edgar_koppeln, edgar_fenster::edgar_entkoppeln,
             edgar_fenster::edgar_dorf, edgar_fenster::edgar_aktion, edgar_fenster::edgar_dorf_zeigen,
-            edgar_fenster::edgar_erlauben, edgar_fenster::edgar_freie_hand, edgar_fenster::edgar_notaus, edgar_fenster::edgar_protokoll,
+            edgar_fenster::edgar_erlauben, edgar_fenster::edgar_freie_hand, edgar_fenster::edgar_notaus, edgar_fenster::edgar_protokoll, edgar_fenster::edgar_pc_probe,
             edgar_fenster::edgar_pc_bild, edgar_fenster::edgar_sperrliste, edgar_fenster::edgar_weg,
             edgar_fenster::edgar_hinweis_weg, edgar_fenster::edgar_ablage_weg, edgar_fenster::edgar_sprechen, edgar_fenster::edgar_sprechen_abbrechen])
         .setup(move |app| {

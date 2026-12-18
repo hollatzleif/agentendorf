@@ -15,6 +15,8 @@ use super::konfig::Ordner;
 /// eingebaute Werkzeuge der CLI, die Edgar haben darf – alles andere fehlt (kein Bash, Edit, Write, Read)
 pub const EINGEBAUT: &[&str] = &["WebSearch", "WebFetch"];
 pub const MAX_RUNDEN: u32 = 80;
+/// E312: Edgar denkt immer mit Opus (Leifs Entscheidung) – fest, statt der Voreinstellung der claude-Installation
+pub const MODELL: &str = "opus";
 /// Fehlertext eines abgebrochenen Laufs (Leifs Stopp erkennt ihn daran)
 pub const ABGEBROCHEN: &str = "Abgebrochen.";
 
@@ -51,6 +53,8 @@ pub fn argumente(ordner: &Ordner, sitzung: Option<&str>) -> Vec<String> {
         "stream-json".into(),
         "--verbose".into(),
         "--include-partial-messages".into(),
+        "--model".into(),
+        MODELL.into(),
         "--tools".into(),
         EINGEBAUT.join(","),
         "--allowedTools".into(),
@@ -340,6 +344,7 @@ mod tests {
             assert!(!a.iter().any(|x| x.contains(verboten)), "{verboten}");
         }
         assert!(a.contains(&"--strict-mcp-config".to_string()));
+        assert_eq!(a[a.iter().position(|x| x == "--model").unwrap() + 1], "opus");
         assert!(!a.contains(&"--resume".to_string()));
         let b = argumente(&o, Some("0b7e0a4e-1111-4222-8333-944455556666"));
         assert_eq!(&b[b.len() - 2..], ["--resume", "0b7e0a4e-1111-4222-8333-944455556666"]);
