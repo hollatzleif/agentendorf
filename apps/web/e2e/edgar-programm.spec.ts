@@ -402,6 +402,15 @@ async function oeffnen(page: Page, stand: Stand) {
               { zeit: Date.now() - 60_000, tat: 'medien', text: 'weiter', bild: null },
               { zeit: Date.now() - 120_000, tat: 'lautstaerke', text: 'Spotify 30 %', bild: null },
             ];
+          case 'edgar_update': {
+            // wie lib.rs update_von_hand: erst fragen, dann holen – nach dem Holen startet das Programm neu (keine Antwort)
+            if (w.__updateKaputt) throw 'Die Update-Prüfung hat nicht geklappt: error sending request for url (<Dorf>/programme/edgar/latest.json)';
+            await pause(120);
+            const neu = w.__updateNeu as string | undefined;
+            if (!neu) return { stand: 'aktuell' };
+            if (args.installieren) return new Promise(() => {});
+            return { stand: 'neu', version: neu };
+          }
           case 'edgar_pc_probe':
             // E312: wie griffe::probe im Programm
             if (w.__probeKaputt) throw 'Die Probe ließ sich nicht starten.';
@@ -2044,6 +2053,13 @@ test('E314: Sofort-Spur – ein Kurzbefehl steht als Zeile mit Blitz da, Edgar d
   await sag('timer 10');
   await expect(page.locator('.nachricht.fehler')).toHaveText('Das Dorf antwortet nicht.');
   await expect(page.locator('.nachricht.edgar')).toHaveCount(0);
+  const fehlerHoehe = () => page.evaluate(() => {
+    const f = document.querySelector<HTMLElement>('.nachricht.fehler')!;
+    const v = document.querySelector<HTMLElement>('#verlauf')!;
+    return { hoehe: f.offsetHeight, inhalt: f.scrollHeight, mindest: getComputedStyle(f).minHeight, verlaufVoll: v.scrollHeight > v.clientHeight + 1 };
+  });
+  const fehlerVorher = await fehlerHoehe();
+  expect(fehlerVorher.hoehe).toBeGreaterThan(24); // mehr als eine nackte Zeile: mit ihrem Polster
   await setze(page, '__timerKaputt', false);
   await sag('timer 10');
   await expect(zeilen.nth(3)).toContainText('Timer läuft: 10 Minuten');
@@ -2051,7 +2067,12 @@ test('E314: Sofort-Spur – ein Kurzbefehl steht als Zeile mit Blitz da, Edgar d
   // die Fehlerzeile behält ihre Höhe, auch wenn der Verlauf voll ist (sie wurde früher auf eine Zeile gequetscht)
   for (let i = 0; i < 6; i++) await sag('pause');
   await expect(zeilen).toHaveCount(10);
-  expect(await page.evaluate(() => { const f = document.querySelector('.nachricht.fehler')!; return f.getBoundingClientRect().height >= f.scrollHeight - 1; })).toBe(true);
+  // (verglichen wird ihre Höhe im Satz – `offsetHeight` – vor und nach dem Füllen. Nicht gegen `scrollHeight`: Das
+  // zählt je nach Schrift ein paar Pixel Überstand der Buchstaben mit – auf dem CI-Rechner mehr als hier – und nicht
+  // das gezeichnete Rechteck: Das ist kleiner, solange die Zeile hereinfedert)
+  const danach = await fehlerHoehe();
+  expect(danach.hoehe, JSON.stringify({ vorher: fehlerVorher, danach })).toBe(fehlerVorher.hoehe);
+  expect(danach.verlaufVoll, 'der Verlauf muss für diese Prüfung überlaufen').toBe(true);
   expect(await page.evaluate(() => [...(window as unknown as { __koepfe: Set<string> }).__koepfe])).not.toContain('denkt');
   // kurz nach einem Not-Aus fasst das Programm nichts an – und sagt es so, dass Leif es versteht
   await setze(page, '__notausRuhe', true);
@@ -2469,6 +2490,52 @@ test('E315: was im Block steht, kommt an – nichts Unsichtbares, kein „Einfü
   await page.locator('#text').fill('Wie spät ist es?');
   await page.locator('#text').press('Enter');
   await expect(page.locator('#ablage')).toBeHidden();
+});
+
+test('E315: „Nach Update suchen“ in den Einstellungen – aktuell, Fehler ohne Adresse, neue Version wird geholt; kein doppelter Tipp', async ({ page }) => {
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
+  await page.locator('#knopf-einstellungen').click();
+  const knopf = page.getByRole('button', { name: 'Nach Update suchen' });
+  const text = page.locator('#update-text');
+  // vorher steht da, dass Edgar auch von selbst sucht
+  await expect(text).toContainText('sucht auch von selbst');
+  // nichts Neues: Die Zeile nennt die Version, die läuft
+  await knopf.scrollIntoViewIfNeeded();
+  await knopf.click();
+  await expect(text).toHaveText('Du hast schon die neueste Version (0.1.0).');
+  await expect(knopf).not.toHaveAttribute('aria-disabled', 'true');
+  expect(await befehle(page, 'edgar_update')).toEqual([{ installieren: false }]);
+  // das Dorf antwortet nicht: Der Grund steht da (rot), der Knopf geht wieder
+  await setze(page, '__updateKaputt', true);
+  await knopf.click();
+  await expect(text).toContainText('Die Update-Prüfung hat nicht geklappt');
+  await expect(text).toHaveAttribute('data-art', 'fehler');
+  await expect(text).toHaveCSS('color', await page.evaluate(() => getComputedStyle(document.querySelector('p.fehler')!).color));
+  await expect(knopf).not.toHaveAttribute('aria-disabled', 'true');
+  // der Knopf ist mit dem Finger zu treffen und läuft nicht aus dem Blatt
+  const maße = await page.evaluate(() => {
+    const b = document.querySelector<HTMLElement>('#update-suchen')!;
+    const blatt = b.closest<HTMLElement>('.gruppe')!;
+    return { rechts: b.getBoundingClientRect().right, blattRechts: blatt.getBoundingClientRect().right };
+  });
+  expect(maße.rechts).toBeLessThanOrEqual(maße.blattRechts + 0.5);
+  // eine neue Version: erst fragen, dann holen – währenddessen nimmt der Knopf keinen zweiten Tipp an
+  await setze(page, '__updateKaputt', false);
+  await setze(page, '__updateNeu', '0.1.400');
+  const vorher = (await befehle(page, 'edgar_update')).length;
+  await knopf.click();
+  await knopf.click({ force: true });
+  await expect(text).toHaveText('Version 0.1.400 gefunden – wird geladen, Edgar startet gleich neu …');
+  await expect(text).toHaveAttribute('data-art', '');
+  await expect(knopf).toHaveAttribute('aria-disabled', 'true');
+  await knopf.click({ force: true });
+  await expect.poll(async () => (await befehle(page, 'edgar_update')).slice(vorher)).toEqual([{ installieren: false }, { installieren: true }]);
+  if (process.env.E2E_BILDER) await page.screenshot({ path: path.join(process.env.E2E_BILDER, 'edgar-update.png') });
+  // schließt Leif die Einstellungen und öffnet sie wieder, bleibt die Meldung stehen, solange das Update lädt
+  await page.getByRole('button', { name: 'Fertig' }).click();
+  await page.locator('#knopf-einstellungen').click();
+  await expect(text).toContainText('0.1.400');
+  expect(seitenFehler).toEqual([]);
 });
 
 test('E299: three.js liegt unverändert bei (Bytes wie im Paket)', () => {

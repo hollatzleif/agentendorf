@@ -2493,10 +2493,47 @@ async function standLaden() {
   return stand;
 }
 
+// „Nach Update suchen“: Edgars Oberfläche steckt im Programm – jede Neuerung ist ein Programm-Update, und der Takt
+// (kurz nach dem Start, dann alle sechs Stunden) ist Leif zu langsam, wenn er weiß, dass etwas Neues da ist.
+// Erst fragen, damit er liest, was kommt; dann holen – danach startet das Programm neu und antwortet nicht mehr.
+const UPDATE_RUHE = 'Edgar sucht auch von selbst: kurz nach dem Start und dann alle sechs Stunden.';
+let updateLaeuft = false;
+function updateText(text, fehler = false) {
+  const t = $('update-text');
+  t.textContent = text;
+  t.dataset.art = fehler ? 'fehler' : '';
+}
+async function updateSuchen() {
+  if (updateLaeuft) return;
+  updateLaeuft = true;
+  const b = $('update-suchen');
+  // nicht `disabled` (nähme dem Knopf den Fokus) – er nimmt nur währenddessen keinen zweiten Tipp an
+  b.setAttribute('aria-disabled', 'true');
+  updateText('Fragt das Dorf …');
+  try {
+    const r = await aufruf('edgar_update', { installieren: false });
+    if (r?.stand === 'neu') {
+      updateText(`Version ${String(r.version ?? '')} gefunden – wird geladen, Edgar startet gleich neu …`);
+      await aufruf('edgar_update', { installieren: true });
+      // hier kommt nur an, wer nicht neu gestartet wurde: Der Takt hat die Version inzwischen selbst eingespielt
+      updateText(`Du hast schon die neueste Version (${stand.version ?? '?'}).`);
+    } else if (r?.stand === 'entwicklung') updateText('Entwicklungs-Bau – hier gibt es nichts zu aktualisieren.');
+    else updateText(`Du hast schon die neueste Version (${stand.version ?? '?'}).`);
+  } catch (err) {
+    updateText(String(err), true);
+  } finally {
+    updateLaeuft = false;
+    b.removeAttribute('aria-disabled');
+  }
+}
+$('update-suchen').addEventListener('click', updateSuchen);
+updateText(UPDATE_RUHE);
+
 function einrichtungZeigen(an) {
   const war = !$('einrichtung').hidden;
   $('einrichtung').hidden = !an;
   $('e-fehler').textContent = '';
+  if (an && !war && !updateLaeuft) updateText(UPDATE_RUHE); // die Meldung vom letzten Mal ist alt
   modalSetzen();
   if (an) {
     standLaden().catch((err) => { $('e-fehler').textContent = String(err); });

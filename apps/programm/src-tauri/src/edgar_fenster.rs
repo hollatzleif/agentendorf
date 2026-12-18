@@ -320,6 +320,15 @@ pub fn edgar_protokoll(e: State<'_, Arc<Edgar>>) -> Vec<Value> {
     edgar::haende::protokoll_lesen(&e.ordner, 200)
 }
 
+/// E315 (Nachtrag): „Nach Update suchen“ in Edgars Einstellungen. Edgars Oberfläche steckt im Programm – jede Neuerung
+/// ist ein Programm-Update, und Leif will nicht auf den Takt (alle 6 h) warten. `installieren: false` fragt nur,
+/// `true` holt die neue Version und startet Edgar neu.
+#[tauri::command]
+pub async fn edgar_update(installieren: bool, app: AppHandle, e: State<'_, Arc<Edgar>>) -> Result<Value, String> {
+    let dorf = e.konto().dorf.and_then(|d| adresse::pruefen(&d).ok());
+    crate::update_von_hand(&app, dorf, installieren).await
+}
+
 /// E312: PC-Probe – prüft auf Leifs PC jeden Teil, der vom Betriebssystem abhängt (Bildschirme, Fenster, Medien, Mixer),
 /// und liefert einen Bericht zum Kopieren. Auf einem eigenen Faden: Die Windows-Aufrufe warten.
 #[tauri::command]

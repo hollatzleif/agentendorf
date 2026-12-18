@@ -376,6 +376,7 @@ const SELBSTTEST_JS: &str = r#"
     await offen('edgar_ablage_weg'),
     // E312: die PC-Probe liest Fenster, Musik und Mixer – nur Edgars Fenster
     await offen('edgar_pc_probe'),
+    await offen('edgar_update', { installieren: false }),
     // E313: Widgets, ihre Brücke und Links – nur Edgars Fenster (und der Kanarienvogel für niemanden von hier)
     await offen('edgar_widgets'),
     await offen('edgar_widget', { name: 'musik', hell: true, schrift: 15 }),
@@ -410,6 +411,63 @@ pub fn update_adresse(dorf: &Url, modus: Modus) -> Result<Url, url::ParseError> 
     })
 }
 
+/// Nie zwei Prüfungen zugleich – der Takt im Hintergrund und Leifs Knopf in Edgars Einstellungen lüden das Programm
+/// sonst doppelt. Wer die Sperre hält, prüft; sie fällt von selbst (auch bei einem Fehler).
+static UPDATE_LAEUFT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+struct UpdateSperre;
+
+impl UpdateSperre {
+    fn nehmen() -> Option<Self> {
+        (!UPDATE_LAEUFT.swap(true, std::sync::atomic::Ordering::SeqCst)).then_some(UpdateSperre)
+    }
+}
+
+impl Drop for UpdateSperre {
+    fn drop(&mut self) {
+        UPDATE_LAEUFT.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+pub const UPDATE_OHNE_DORF: &str = "Edgar ist noch nicht mit dem Dorf gekoppelt – seine Updates kommen von dort.";
+pub const UPDATE_BESETZT: &str = "Edgar prüft oder lädt gerade schon ein Update – einen Moment.";
+
+/// Was Leif zu lesen bekommt, wenn die Prüfung scheitert: der Grund, aber nie die Adresse seines Dorfs
+/// (er soll die Zeile weitergeben können)
+pub fn update_fehler(grund: &str, dorf: &Url) -> String {
+    let mut text = grund.to_string();
+    for teil in [dorf.as_str().trim_end_matches('/'), dorf.host_str().unwrap_or("")] {
+        if !teil.is_empty() {
+            text = text.replace(teil, "<Dorf>");
+        }
+    }
+    format!("Die Update-Prüfung hat nicht geklappt: {text}")
+}
+
+/// Leifs Knopf „Nach Update suchen“ (Edgars Einstellungen): `installieren: false` fragt nur, `true` holt die neue
+/// Version und startet das Programm neu (dann kommt keine Antwort mehr). Antwort fürs Fenster:
+/// `{stand: "aktuell" | "neu" | "entwicklung", version}`; Fehler als Satz für Leif.
+pub async fn update_von_hand(app: &AppHandle, dorf: Option<Url>, installieren: bool) -> Result<serde_json::Value, String> {
+    let Some(dorf) = dorf else { return Err(UPDATE_OHNE_DORF.into()) };
+    let Some(_sperre) = UpdateSperre::nehmen() else { return Err(UPDATE_BESETZT.into()) };
+    #[cfg(debug_assertions)]
+    {
+        // der Entwicklungs-Bau prüft nie (wie der Takt): Er trägt keine Signatur und soll sich nicht selbst ersetzen
+        let _ = (app, &dorf, installieren);
+        Ok(serde_json::json!({ "stand": "entwicklung" }))
+    }
+    #[cfg(not(debug_assertions))]
+    match update_pruefen(app, &dorf, installieren).await {
+        Ok(None) => Ok(serde_json::json!({ "stand": "aktuell" })),
+        Ok(Some(version)) => Ok(serde_json::json!({ "stand": "neu", "version": version })),
+        Err(e) => {
+            let text = update_fehler(&e.to_string(), &dorf);
+            eprintln!("{text}");
+            Err(text)
+        }
+    }
+}
+
 /// Edgar kennt sein Dorf erst nach dem Koppeln – darum fragt er die Adresse bei jeder Prüfung neu ab
 #[cfg(not(debug_assertions))]
 fn updates_starten(app: AppHandle, dorf: impl Fn(&AppHandle) -> Option<Url> + Send + 'static) {
@@ -417,8 +475,11 @@ fn updates_starten(app: AppHandle, dorf: impl Fn(&AppHandle) -> Option<Url> + Se
         tokio_schlaf(Duration::from_secs(20)).await;
         loop {
             if let Some(d) = dorf(&app) {
-                if let Err(e) = update_pruefen(&app, &d).await {
-                    eprintln!("Update-Prüfung: {e}");
+                // hält Leifs Knopf die Sperre, prüft er gerade selbst – der Takt setzt dann einmal aus
+                if let Some(_sperre) = UpdateSperre::nehmen() {
+                    if let Err(e) = update_pruefen(&app, &d, true).await {
+                        eprintln!("{}", update_fehler(&e.to_string(), &d));
+                    }
                 }
             }
             tokio_schlaf(Duration::from_secs(6 * 3600)).await;
@@ -431,12 +492,15 @@ async fn tokio_schlaf(d: Duration) {
     let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(d)).await;
 }
 
+/// Fragt das Dorf nach einer neueren Version dieses Programms. `installieren`: holen, einspielen, neu starten
+/// (kehrt dann nicht zurück); sonst nur die Versionsnummer melden.
 #[cfg(not(debug_assertions))]
-async fn update_pruefen(app: &AppHandle, dorf: &Url) -> Result<(), Box<dyn std::error::Error>> {
+async fn update_pruefen(app: &AppHandle, dorf: &Url, installieren: bool) -> Result<Option<String>, Box<dyn std::error::Error>> {
     use tauri_plugin_updater::UpdaterExt;
     let modus = geschwister::von(app);
     let ende = update_adresse(dorf, modus)?;
-    if let Some(u) = app.updater_builder().endpoints(vec![ende])?.build()?.check().await? {
+    let Some(u) = app.updater_builder().endpoints(vec![ende])?.build()?.check().await? else { return Ok(None) };
+    if installieren {
         let name = if modus == Modus::Edgar { "Edgar" } else { "Agentendorf" };
         let _ = app
             .notification()
@@ -447,7 +511,7 @@ async fn update_pruefen(app: &AppHandle, dorf: &Url) -> Result<(), Box<dyn std::
         u.download_and_install(|_, _| {}, || {}).await?;
         app.restart();
     }
-    Ok(())
+    Ok(Some(u.version.clone()))
 }
 
 // ---- Leiste (Tray) --------------------------------------------------------------------------------------
@@ -793,7 +857,7 @@ pub fn run() {
             edgar_fenster::edgar_widgets, edgar_fenster::edgar_widget, edgar_fenster::edgar_widget_tun, edgar_fenster::edgar_widget_erlauben,
             edgar_fenster::edgar_widget_loeschen, edgar_fenster::edgar_widget_probe, edgar_fenster::edgar_kanarie, edgar_fenster::edgar_link,
             edgar_fenster::edgar_knopf, edgar_fenster::edgar_knopf_entscheiden, edgar_fenster::edgar_knopf_loeschen,
-            edgar_fenster::edgar_einfuegen, edgar_fenster::edgar_markiertes])
+            edgar_fenster::edgar_einfuegen, edgar_fenster::edgar_markiertes, edgar_fenster::edgar_update])
         // E313: Widget-Dokumente für Rahmen in Edgars Fenster – jedes im Käfig (sandbox, kein Netz), nur gegen Einmal-Karte.
         // Der Rechner heißt „kaefig“, nie „localhost“: Sonst hielte Tauri das Dokument unter Windows für eine lokale Seite.
         .register_uri_scheme_protocol(edgar::widgets::PROTOKOLL, |ctx, anfrage| edgar_fenster::widget_protokoll(ctx.app_handle(), ctx.webview_label(), &anfrage))
@@ -842,5 +906,21 @@ mod tests {
         let d = Url::parse("https://dorf.example/").unwrap();
         assert_eq!(update_adresse(&d, Modus::Dorf).unwrap().as_str(), "https://dorf.example/programme/latest.json");
         assert_eq!(update_adresse(&d, Modus::Edgar).unwrap().as_str(), "https://dorf.example/programme/edgar/latest.json");
+    }
+
+    #[test]
+    fn update_von_hand_nie_doppelt_und_ohne_adresse_im_fehler() {
+        // die Sperre: Wer sie hält, prüft – ein zweiter bekommt sie erst, wenn der erste fertig ist
+        let erste = UpdateSperre::nehmen().expect("frei");
+        assert!(UpdateSperre::nehmen().is_none());
+        drop(erste);
+        let zweite = UpdateSperre::nehmen().expect("wieder frei");
+        drop(zweite);
+        // der Fehlertext nennt den Grund, aber weder die Adresse noch den Rechnernamen des Dorfs
+        let d = Url::parse("https://leifs-dorf.example/").unwrap();
+        let text = update_fehler("error sending request for url (https://leifs-dorf.example/programme/edgar/latest.json): dns error für leifs-dorf.example", &d);
+        assert!(text.starts_with("Die Update-Prüfung hat nicht geklappt: "), "{text}");
+        assert!(!text.contains("leifs-dorf"), "{text}");
+        assert!(text.contains("<Dorf>/programme/edgar/latest.json") && text.contains("dns error"), "{text}");
     }
 }

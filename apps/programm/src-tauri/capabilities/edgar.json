@@ -41,6 +41,7 @@
     "allow-edgar-knopf-entscheiden",
     "allow-edgar-knopf-loeschen",
     "allow-edgar-einfuegen",
-    "allow-edgar-markiertes"
+    "allow-edgar-markiertes",
+    "allow-edgar-update"
   ]
 }
