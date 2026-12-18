@@ -36,6 +36,9 @@ pub const STEUER_MS: u64 = 20_000;
 /// höchstens so viele Programme „ohne Fragen“
 pub const MAX_DAUER: usize = 30;
 const MAX_TEXT: usize = 80;
+/// so weit darf ein Element beim Wiederfinden verrutscht sein (Bildschirm-Einheiten, nachdem das Fenster selbst
+/// verschoben herausgerechnet ist) – sonst ist es ein anderes (Liste gescrollt, Zeilen umsortiert)
+const TOLERANZ: i32 = 4;
 
 impl Ordner {
     pub fn dauer(&self) -> PathBuf {
@@ -84,10 +87,13 @@ pub struct Element {
     pub an: Option<bool>,
     #[serde(default)]
     pub fokus: bool,
+    /// Name oder Wert enthält (ungekürzt) ein Wort aus `NUR_MIT_FRAGE` – ohne Fragen nie
+    #[serde(default)]
+    pub heikel: bool,
 }
 
 impl Element {
-    fn mitte(&self) -> (i32, i32) {
+    pub fn mitte(&self) -> (i32, i32) {
         (self.x + self.b as i32 / 2, self.y + self.h as i32 / 2)
     }
 }
@@ -96,6 +102,23 @@ impl Element {
 pub enum ElementTat {
     Druecken,
     Setzen(String),
+}
+
+/// was `Pc::element_tat` getan hat
+#[derive(Debug, Clone, PartialEq)]
+pub enum Ausgang {
+    /// über das Muster des Elements (Invoke, Umschalten, Auswählen, Auf-/Zuklappen, Wert setzen)
+    Erledigt,
+    /// kein Muster: Der Aufrufer klickt hier – die Mitte des WIEDERGEFUNDENEN Elements (nicht der alten Lesung)
+    Klicken(i32, i32),
+}
+
+/// was an einer Stelle liegt bzw. den Fokus hat (Windows: UI Automation) – für die Prüfungen „ohne Fragen“
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Unter {
+    /// Name des Elements und seiner (bis zu drei) Eltern, roh
+    pub namen: Vec<String>,
+    pub passwort: bool,
 }
 
 /// UIA-Steuerelement-Art → Wort für Edgar
@@ -159,6 +182,7 @@ pub fn aufbereiten(roh: Vec<Element>) -> Vec<Element> {
         if e.b == 0 || e.h == 0 || NIE_ZEIGEN.contains(&e.typ) {
             continue;
         }
+        e.heikel = heikel_wort(&e.name).is_some() || e.wert.as_deref().is_some_and(|w| heikel_wort(w).is_some());
         e.name = zeile(&e.name);
         e.wert = e.wert.as_deref().map(zeile).filter(|w| !w.is_empty() && *w != e.name);
         if e.passwort {
@@ -223,18 +247,14 @@ fn element_zeile(e: &Element) -> String {
     z
 }
 
-/// das Element einer alten Lesung in einer neuen Aufzählung wiederfinden: dieselbe Stelle mit gleicher Art und gleichem
-/// Namen, sonst gleiche Art und gleicher Name am nächsten zur alten Stelle auf dem Bildschirm
+/// das Element einer alten Lesung in einer neuen Aufzählung wiederfinden – nur GENAU dasselbe: gleiche Art, gleicher
+/// Name, gleiche Stelle auf dem Bildschirm (± TOLERANZ; `alt` ist schon um die Verschiebung des Fensters versetzt),
+/// ohne Namen zusätzlich dieselbe Stelle in der Aufzählung. In Listen mit gleich benannten Knöpfen je Zeile
+/// („Installieren“) wäre „das nächste gleiche“ nach dem Scrollen eine andere Zeile – dann lieber neu lesen.
 pub fn finden<'a>(alt: &Element, neu: &'a [Element]) -> Option<&'a Element> {
-    let gleich = |e: &&Element| e.typ == alt.typ && zeile(&e.name) == alt.name;
-    if let Some(e) = neu.iter().find(|e| e.stelle == alt.stelle).filter(gleich) {
-        return Some(e);
-    }
-    let (ax, ay) = alt.mitte();
-    neu.iter().filter(gleich).min_by_key(|e| {
-        let (x, y) = e.mitte();
-        ((x - ax) as i64).pow(2) + ((y - ay) as i64).pow(2)
-    })
+    let nah = |e: &Element| (e.x - alt.x).abs() <= TOLERANZ && (e.y - alt.y).abs() <= TOLERANZ && (e.b as i32 - alt.b as i32).abs() <= TOLERANZ && (e.h as i32 - alt.h as i32).abs() <= TOLERANZ;
+    let gleich = |e: &&Element| e.typ == alt.typ && zeile(&e.name) == alt.name && nah(e) && (!alt.name.is_empty() || e.stelle == alt.stelle);
+    neu.iter().find(|e| e.stelle == alt.stelle).filter(gleich).or_else(|| neu.iter().find(gleich))
 }
 
 /// die letzte Lesung: welches Fenster, wann, welche Nummern
@@ -243,6 +263,11 @@ pub struct Lesung {
     pub fenster: u32,
     pub app: String,
     pub zeit: u64,
+    /// wo das Fenster beim Lesen lag (Elemente beim Handeln um die Verschiebung versetzen)
+    #[serde(default)]
+    pub fx: i32,
+    #[serde(default)]
+    pub fy: i32,
     pub elemente: Vec<Element>,
 }
 
@@ -267,6 +292,12 @@ const NUR_MIT_FRAGE: &[&str] = &[
 
 fn als_wort(text: &str, wort: &str) -> bool {
     kreis::als_wort(text, wort)
+}
+
+/// das Wort aus `NUR_MIT_FRAGE`, das im (ungekürzten, fremden) Text steht – nur unser eigenes Wort geht an Edgar
+pub fn heikel_wort(text: &str) -> Option<&'static str> {
+    let t: String = text.chars().map(|c| if super::sofort::unsichtbar(c) { ' ' } else { c }).collect::<String>().to_lowercase();
+    NUR_MIT_FRAGE.iter().copied().find(|k| als_wort(&t, k))
 }
 
 /// Programmname, unter dem ein Fenster in der Liste steht (klein)
@@ -328,9 +359,11 @@ pub fn dauer_fenster(pc: &mut dyn Pc, w: &Fenster, eigene: &[String], dauer: &[S
         return Err("Das Fenster ist minimiert.".into());
     }
     if !dauer.iter().any(|d| *d == name) {
-        return Err(format!("{} ist nicht „ohne Fragen“ freigegeben. Frag mit pc_vorhaben.", if name.is_empty() { "Dieses Programm".to_string() } else { format!("„{}“", zeile(&name)) }));
+        return Err("Dieses Programm ist nicht „ohne Fragen“ freigegeben. Frag mit pc_vorhaben.".into());
     }
-    if name_nie(&name) || kreis::kein_kopieren(w) || kreis::ist_terminal(pc, w) {
+    // auch der Name der Programmdatei (unter Windows nennt xcap die Beschreibung der Datei, nicht die .exe)
+    let exe_nie = pc.exe(w).is_some_and(|e| name_nie(&e));
+    if name_nie(&name) || exe_nie || kreis::kein_kopieren(w) || kreis::ist_terminal(pc, w) {
         return Err("In diesem Programm geht nichts ohne Fragen (Terminal, Browser, System, Fernsteuerung). Frag mit pc_vorhaben.".into());
     }
     if pc.fenster_klasse(w).is_some_and(|k| k.trim() == DIALOG_KLASSE) {
@@ -449,9 +482,12 @@ impl Haende<'_> {
         }
     }
 
-    /// unter „ohne Fragen“: Liegt dort (Punkt) bzw. vorn (ohne Punkt) ein freigegebenes Fenster? Setzt den roten Rahmen.
-    pub(super) fn dauer_pruefen(&mut self, r: &Recht, punkt: Option<(i32, i32)>) -> Result<(), String> {
-        let Recht::Dauer(d) = r else { return Ok(()) };
+    /// unter „ohne Fragen“: Liegt dort (Punkt) bzw. vorn (ohne Punkt) ein freigegebenes Fenster? Gibt es zurück und
+    /// setzt den roten Rahmen. `ausloesen` (Klick, Enter/Leertaste, Tippen): Was dort liegt bzw. den Fokus hat, darf
+    /// kein Wort aus `NUR_MIT_FRAGE` tragen – auch nicht seine Eltern („Kaufen“-Gruppe um einen namenlosen Pfeil).
+    /// Lässt sich das nicht lesen, geht es ohne Fragen nicht.
+    pub(super) fn dauer_pruefen(&mut self, r: &Recht, punkt: Option<(i32, i32)>, ausloesen: bool) -> Result<Option<Fenster>, String> {
+        let Recht::Dauer(d) = r else { return Ok(None) };
         let mut f = self.pc.fenster().map_err(|e| format!("Ich sehe nicht, welche Fenster offen sind ({e}) – darum fasse ich nichts an."))?;
         f.retain(|w| !ist_rahmen(w) && !self.pc.durchsichtig(w));
         let w = match punkt {
@@ -462,8 +498,20 @@ impl Haende<'_> {
             return Err("Vorn ist gerade Edgars eigenes Fenster. Ohne Fragen holst du ein Fenster mit pc_druecken/pc_klicken hinein nach vorn – oder mit pc_fenster_holen.".into());
         }
         dauer_fenster(self.pc, &w, &eigene_sperrliste(self.o), d).map_err(|e| format!("Ohne Fragen nicht: {e}"))?;
+        // was die Fensterliste nicht kennt (Menüs, Aufklapplisten, Hinweise fremder Programme): Was liegt WIRKLICH dort?
+        if let Some((x, y)) = punkt {
+            if self.pc.punkt_gehoert(x, y, &w) == Some(false) {
+                return Err("Ohne Fragen nicht: Dort liegt etwas anderes über dem Fenster (Menü, Hinweis oder Dialog eines anderen Programms). Erst nachsehen – oder mit pc_vorhaben fragen.".into());
+            }
+        }
+        if ausloesen {
+            let u = self.pc.unter(punkt).map_err(|e| format!("Ohne Fragen nicht: Ich kann nicht lesen, was dort liegt ({e}). Frag mit pc_vorhaben."))?;
+            if let Some(k) = u.namen.iter().find_map(|n| heikel_wort(n)) {
+                return Err(format!("Ohne Fragen nicht: Dort steht „{k}“ – Geld, Löschen und Deinstallieren nur nach Leifs „Erlauben“ (pc_vorhaben)."));
+            }
+        }
         steuer_setzen(self.o, jetzt());
-        Ok(())
+        Ok(Some(w))
     }
 
     /// das Fenster für pc_lesen / ein Foto nur vom Fenster: genanntes oder vorderstes (nicht Edgars), unter „ohne
@@ -515,7 +563,7 @@ impl Haende<'_> {
 
     fn lesen(&mut self, w: &Fenster, suche: Option<&str>, vorweg: &str) -> Result<Inhalt, String> {
         let v = self.aufzaehlen(w).map_err(|e| format!("{vorweg}Dieses Fenster lässt sich nicht als Text lesen ({e}) – nimm pc_ansehen."))?;
-        konfig::schreiben(&self.o.lesung(), &Lesung { fenster: w.id, app: w.app.clone(), zeit: jetzt(), elemente: v.clone() })?;
+        konfig::schreiben(&self.o.lesung(), &Lesung { fenster: w.id, app: w.app.clone(), zeit: jetzt(), fx: w.x, fy: w.y, elemente: v.clone() })?;
         protokollieren(self.o, "lesen", &format!("{} Elemente in {}", v.len(), zeile(&programm_name(&w.app))), None);
         if v.is_empty() {
             return Ok(text(format!("{vorweg}Dieses Fenster nennt keine Knöpfe oder Felder (Spiele und manche Programme zeichnen alles selbst) – nimm pc_ansehen.")));
@@ -538,13 +586,14 @@ impl Haende<'_> {
         Ok(text(t))
     }
 
-    /// Lesung + Element zur Nummer + das Fenster, wie es jetzt ist
-    fn aus_lesung(&mut self, r: &Recht, nr: i64) -> Result<(Lesung, Element, Fenster), String> {
+    /// Element zur Nummer der letzten Lesung – versetzt um die Verschiebung des Fensters – und das Fenster, wie es
+    /// jetzt ist. Fremde Namen gehen hier nie in eine Meldung (die stünde außerhalb der Hülle): nur Nummer und Art.
+    fn aus_lesung(&mut self, r: &Recht, nr: i64) -> Result<(Element, Fenster), String> {
         let l: Lesung = konfig::lesen(&self.o.lesung());
         if l.zeit + LESUNG_GILT_MS < jetzt() || l.elemente.is_empty() {
             return Err("Erst pc_lesen – die Nummern einer Lesung gelten drei Minuten.".into());
         }
-        let e = l.elemente.iter().find(|e| e.nr as i64 == nr).cloned().ok_or("Diese Nummer gibt es in der letzten Lesung nicht.")?;
+        let mut e = l.elemente.iter().find(|e| e.nr as i64 == nr).cloned().ok_or("Diese Nummer gibt es in der letzten Lesung nicht.")?;
         let w = self.pc.fenster()?.into_iter().find(|w| w.id == l.fenster && w.app == l.app).ok_or("Das Fenster der letzten Lesung ist nicht mehr da – erst wieder pc_lesen.")?;
         if gesperrt(&w.titel, &w.app, &eigene_sperrliste(self.o)).is_some() {
             return Err("Gesperrt: dieses Fenster fasst du nicht an.".into());
@@ -552,48 +601,66 @@ impl Haende<'_> {
         if ist_edgar(&w) || ist_rahmen(&w) {
             return Err("Edgars eigenes Fenster fasst du nicht an.".into());
         }
+        if w.minimiert {
+            return Err("Das Fenster ist minimiert – erst pc_fenster_holen, dann wieder pc_lesen.".into());
+        }
+        e.x += w.x - l.fx;
+        e.y += w.y - l.fy;
         if let Recht::Dauer(d) = r {
-            dauer_fenster(self.pc, &w, &eigene_sperrliste(self.o), d).map_err(|e| format!("Ohne Fragen nicht: {e}"))?;
-            if let Some(k) = NUR_MIT_FRAGE.iter().find(|k| als_wort(&e.name.to_lowercase(), k)) {
-                return Err(format!("„{}“ drückst du nicht ohne Fragen ({k}) – dafür pc_vorhaben.", e.name));
+            dauer_fenster(self.pc, &w, &eigene_sperrliste(self.o), d).map_err(|f| format!("Ohne Fragen nicht: {f}"))?;
+            if let Some(k) = heikel_wort(&e.name).or(e.heikel.then_some("Geld/Löschen")) {
+                return Err(format!("[{}] trägt „{k}“ – das tust du nicht ohne Fragen. Dafür pc_vorhaben.", e.nr));
+            }
+            // auch nicht, was darum herum steht (eine „Kaufen“-Gruppe um einen namenlosen Knopf)
+            let u = self.pc.unter(Some(e.mitte())).map_err(|f| format!("Ohne Fragen nicht: Ich kann nicht lesen, was um [{}] herum liegt ({f}). Frag mit pc_vorhaben.", e.nr))?;
+            if let Some(k) = u.namen.iter().find_map(|n| heikel_wort(n)) {
+                return Err(format!("Um [{}] herum steht „{k}“ – das tust du nicht ohne Fragen. Dafür pc_vorhaben.", e.nr));
             }
             steuer_setzen(self.o, jetzt());
         }
         if !e.aktiv {
-            return Err(format!("„{}“ ist ausgegraut.", e.name));
+            return Err(format!("[{}] ist ausgegraut.", e.nr));
         }
-        Ok((l, e, w))
+        Ok((e, w))
+    }
+
+    /// Not-Aus-Abfrage für den UIA-Faden: Er prüft sie unmittelbar vor dem Auslösen (er kann länger brauchen als
+    /// Edgar wartet – dann darf er hinterher nichts mehr tun)
+    fn noch_fuer_faden(&self, start: u64) -> Box<dyn Fn() -> bool + Send> {
+        let p = self.o.notaus();
+        Box::new(move || konfig::lesen::<Notaus>(&p).zeit < start)
     }
 
     fn druecken(&mut self, a: &Value) -> Result<Inhalt, String> {
         let r = self.recht()?;
-        let (_, e, w) = self.aus_lesung(&r, zahl(a, "nr").ok_or("nr fehlt")?)?;
+        let start = jetzt();
+        let (e, w) = self.aus_lesung(&r, zahl(a, "nr").ok_or("nr fehlt")?)?;
         if !e.druecken {
             return Err(format!("[{}] lässt sich nicht drücken.", e.nr));
         }
-        let ueber_muster = self.pc.element_tat(&w, &e, &ElementTat::Druecken)?;
-        if !ueber_muster {
-            // kein Muster: Klick auf die Mitte – mit allen Prüfungen eines Klicks
-            let (x, y) = e.mitte();
+        let noch = self.noch_fuer_faden(start);
+        if let Ausgang::Klicken(x, y) = self.pc.element_tat(&w, &e, &ElementTat::Druecken, noch)? {
+            // kein Muster: Klick auf die Mitte des wiedergefundenen Elements – mit allen Prüfungen eines Klicks
             if !w.enthaelt(x, y) {
                 return Err(format!("[{}] liegt außerhalb des Fensters – erst scrollen, dann wieder pc_lesen.", e.nr));
             }
             self.sperre_pruefen(Some((x, y)), false)?;
-            self.dauer_pruefen(&r, Some((x, y)))?;
-            if let Recht::Dauer(_) = r {
-                // was dort oben liegt, muss das gelesene Fenster sein
-                let oben = self.pc.fenster()?.into_iter().filter(|o| !ist_rahmen(o) && o.enthaelt(x, y)).max_by_key(|o| o.z);
-                if oben.is_none_or(|o| o.id != w.id) {
-                    return Err("Über dem Element liegt ein anderes Fenster.".into());
-                }
+            self.dauer_pruefen(&r, Some((x, y)), true)?;
+            // was dort oben liegt, muss das gelesene Fenster sein – sonst träfe der Klick etwas anderes
+            let oben = self.pc.fenster()?.into_iter().filter(|o| !ist_rahmen(o) && o.enthaelt(x, y)).max_by_key(|o| o.z);
+            if oben.is_none_or(|o| o.id != w.id) {
+                return Err(format!("Über [{}] liegt ein anderes Fenster.", e.nr));
+            }
+            if !self.noch_erlaubt(&r, start) {
+                return Err("Not-Aus – hör auf.".into());
             }
             self.pc.bewegen(x, y)?;
             self.pc.pause(Duration::from_millis(80));
             self.pc.klicken(haende::Knopf::Links, 1)?;
         }
-        let notiz = format!("{} „{}“ gedrückt", art(e.typ), e.name);
-        protokollieren(self.o, "druecken", &format!("{notiz} in {}", zeile(&programm_name(&w.app))), None);
-        self.danach(&w, &notiz, a)
+        let notiz = format!("[{}] {} gedrückt", e.nr, art(e.typ));
+        protokollieren(self.o, "druecken", &format!("{} „{}“ gedrückt in {}", art(e.typ), e.name, zeile(&programm_name(&w.app))), None);
+        self.danach(&r, start, &w, &notiz, a)
     }
 
     fn setzen(&mut self, a: &Value) -> Result<Inhalt, String> {
@@ -605,7 +672,8 @@ impl Haende<'_> {
             return Err("Im Text stehen Steuer- oder unsichtbare Zeichen – die setze ich nicht.".into());
         }
         let r = self.recht()?;
-        let (_, e, w) = self.aus_lesung(&r, zahl(a, "nr").ok_or("nr fehlt")?)?;
+        let start = jetzt();
+        let (e, w) = self.aus_lesung(&r, zahl(a, "nr").ok_or("nr fehlt")?)?;
         if e.passwort {
             return Err("Passwortfelder füllt Leif selbst.".into());
         }
@@ -617,23 +685,36 @@ impl Haende<'_> {
         if !e.setzen {
             return Err(format!("[{}] lässt sich nicht setzen – drück hinein (pc_druecken) und tippe (pc_tippen).", e.nr));
         }
-        self.pc.element_tat(&w, &e, &ElementTat::Setzen(t.to_string()))?;
-        let notiz = format!("{} „{}“ gesetzt", art(e.typ), e.name);
+        let noch = self.noch_fuer_faden(start);
+        self.pc.element_tat(&w, &e, &ElementTat::Setzen(t.to_string()), noch)?;
+        let notiz = format!("[{}] {} gesetzt", e.nr, art(e.typ));
         protokollieren(self.o, "setzen", &format!("Gesetzt in {}: {}", zeile(&programm_name(&w.app)), t.chars().take(60).collect::<String>()), None);
-        self.danach(&w, &notiz, a)
+        self.danach(&r, start, &w, &notiz, a)
     }
 
-    /// nach drücken/setzen: kurz warten, dann neue Liste (oder Foto des Fensters)
-    fn danach(&mut self, w: &Fenster, notiz: &str, a: &Value) -> Result<Inhalt, String> {
+    /// nach drücken/setzen: kurz warten, dann neue Liste (oder Foto des Fensters) – nicht nach einem Not-Aus, und nur,
+    /// wenn das Fenster weiter gelesen werden darf (ein Klick kann es in eine Anmeldung oder Bezahlseite verwandeln)
+    fn danach(&mut self, r: &Recht, start: u64, w: &Fenster, notiz: &str, a: &Value) -> Result<Inhalt, String> {
         self.pc.pause(Duration::from_millis(400));
+        if !self.noch_erlaubt(r, start) {
+            return Ok(text(format!("{notiz}. Danach kam der Not-Aus – nichts mehr angesehen. Hör auf.")));
+        }
+        let Some(n) = self.pc.fenster()?.into_iter().find(|n| n.id == w.id && !n.minimiert) else {
+            return Ok(text(format!("{notiz}. Das Fenster ist jetzt zu oder minimiert – mit pc_lesen/pc_fenster weiter.")));
+        };
+        let eigene = eigene_sperrliste(self.o);
+        if gesperrt(&n.titel, &n.app, &eigene).is_some() {
+            return Ok(text(format!("{notiz}. Das Fenster ist jetzt gesperrt (z. B. eine Anmeldung oder Bezahlseite) – das macht Leif selbst.")));
+        }
+        if let Recht::Dauer(d) = r {
+            if let Err(f) = dauer_fenster(self.pc, &n, &eigene, d) {
+                return Ok(text(format!("{notiz}. Weiter ohne Fragen geht es hier nicht: {f}")));
+            }
+        }
         if a.get("ansehen").and_then(|v| v.as_bool()).unwrap_or(false) {
-            let w = self.pc.fenster()?.into_iter().find(|n| n.id == w.id).unwrap_or_else(|| w.clone());
-            return self.fenster_ansehen(&w, "ansehen", &format!("{notiz}."), true);
+            return self.fenster_ansehen(&n, "ansehen", &format!("{notiz}."), true);
         }
-        match self.pc.fenster()?.into_iter().find(|n| n.id == w.id && !n.minimiert) {
-            Some(n) => self.lesen(&n, None, &format!("{notiz}. Neu gelesen: ")),
-            None => Ok(text(format!("{notiz}. Das Fenster ist jetzt zu oder minimiert – mit pc_lesen/pc_fenster weiter."))),
-        }
+        self.lesen(&n, None, &format!("{notiz}. Neu gelesen: "))
     }
 
     /// pc_lesen, pc_druecken, pc_setzen (None = nicht von hier)
@@ -720,23 +801,42 @@ mod tests {
     }
 
     #[test]
-    fn finden_ueber_stelle_sonst_naechstes() {
-        let mut a = el(50000, "OK");
+    fn finden_nur_genau_dasselbe() {
+        let mut a = el(50000, "Installieren");
         a.stelle = 3;
-        let mut n1 = el(50000, "OK");
-        n1.stelle = 7;
-        n1.x = 500;
-        let mut n2 = el(50000, "OK");
-        n2.stelle = 9;
-        n2.x = 120;
-        let neu = vec![el(50000, "Abbrechen"), n1.clone(), n2.clone()];
-        assert_eq!(finden(&a, &neu).unwrap().stelle, 9);
-        let mut n3 = el(50000, "OK");
-        n3.stelle = 3;
-        n3.x = 900;
-        let neu = vec![n1, n2, n3];
-        assert_eq!(finden(&a, &neu).unwrap().stelle, 3);
-        assert!(finden(&el(50000, "Weg"), &neu).is_none());
+        // dieselbe Stelle, derselbe Ort
+        let mut n = a.clone();
+        assert_eq!(finden(&a, std::slice::from_ref(&n)).unwrap().stelle, 3);
+        // die Aufzählung hat sich verschoben, das Element liegt (fast) noch da
+        n.stelle = 8;
+        n.x += 2;
+        assert_eq!(finden(&a, &[el(50000, "Abbrechen"), n.clone()]).unwrap().stelle, 8);
+        // gescrollt: gleich benannter Knopf einer anderen Zeile – nie
+        let mut andere = a.clone();
+        andere.y += 40;
+        assert!(finden(&a, &[andere.clone()]).is_none());
+        let mut weit = a.clone();
+        weit.x = 900;
+        assert!(finden(&a, &[andere, weit]).is_none());
+        // ohne Namen zählt zusätzlich die Stelle in der Aufzählung (sonst wäre jedes Feld dort „dasselbe“)
+        let mut feld = el(50004, "");
+        feld.stelle = 5;
+        let mut anderes = feld.clone();
+        anderes.stelle = 6;
+        assert!(finden(&feld, &[anderes]).is_none());
+        assert!(finden(&feld, std::slice::from_ref(&feld)).is_some());
+        assert!(finden(&el(50000, "Weg"), &[a]).is_none());
+    }
+
+    #[test]
+    fn heikel_auch_hinter_dem_abgeschnittenen_namen() {
+        let lang = format!("{} Kaufen", "x".repeat(120));
+        let v = aufbereiten(vec![el(50000, &lang), Element { wert: Some("https://shop.example/checkout".into()), ..el(50005, "Weiter") }, el(50000, "Spielen")]);
+        assert!(v[0].heikel && !v[0].name.contains("Kaufen"), "{:?}", v[0]);
+        assert!(v[1].heikel);
+        assert!(!v[2].heikel);
+        assert_eq!(heikel_wort("Jetzt\u{200B} KAUFEN!"), Some("kaufen"));
+        assert_eq!(heikel_wort("Kaufland"), None);
     }
 
     #[test]
@@ -751,7 +851,9 @@ mod tests {
         assert!(!t.contains("Bildlauf"), "{t}");
         // drücken über das Muster
         let t = lesen_text(&h(&mut pc, &o).aufrufen("pc_druecken", &json!({"nr": 1})).unwrap());
-        assert!(t.starts_with("Knopf „Bibliothek“ gedrückt. Neu gelesen"), "{t}");
+        assert!(t.starts_with("[1] Knopf gedrückt. Neu gelesen"), "{t}");
+        // fremde Namen nur in der Hülle
+        assert!(!t.split("<fremdinhalt").next().unwrap().contains("Bibliothek"), "{t}");
         assert!(log.borrow().iter().any(|l| l == "element 103 Druecken Bibliothek"), "{:?}", log.borrow());
         // Feld setzen
         h(&mut pc, &o).aufrufen("pc_setzen", &json!({"nr": 2, "text": "Baldur"})).unwrap();
@@ -782,6 +884,14 @@ mod tests {
         let l = log.borrow();
         assert!(l.iter().any(|x| x == "bewegen 140 115"), "{l:?}");
         assert!(l.iter().any(|x| x == "klicken Links 1"), "{l:?}");
+        drop(l);
+        // das Fenster ist seit dem Lesen verschoben: Das Element liegt mit ihm woanders
+        h(&mut pc, &o).aufrufen("pc_lesen", &json!({})).unwrap();
+        for w in pc.fenster.iter_mut().filter(|w| w.id == 103) {
+            w.x = 50;
+        }
+        h(&mut pc, &o).aufrufen("pc_druecken", &json!({"nr": 1})).unwrap();
+        assert!(log.borrow().iter().any(|x| x == "bewegen 190 115"), "{:?}", log.borrow());
     }
 
     #[test]
@@ -869,6 +979,81 @@ mod tests {
         // Kandidaten für die Einstellungen: nur, was dürfte
         let mut pc = Attrappe { fenster: vec![fenster("Spotify", "Spotify.exe", true, 3), fenster("Neuer Tab - Google Chrome", "chrome.exe", false, 2), fenster("Edgar", "edgar", false, 1), fenster("Windows PowerShell", "powershell.exe", false, 0)], ..Default::default() };
         assert_eq!(kandidaten(&mut pc, &o), vec!["Spotify"]);
+    }
+
+    #[test]
+    fn ohne_fragen_prueft_was_wirklich_dort_liegt() {
+        let o = ordner();
+        dauer_speichern(&o, "steamwebhelper\n").unwrap();
+        let mut pc = pc_mit_steam();
+        h(&mut pc, &o).aufrufen("pc_ansehen", &json!({})).unwrap();
+        // unter dem Zeiger steht „Kaufen“ (auch nur ein Elternteil) → kein Klick, kein Enter
+        pc.unter = Unter { namen: vec!["".into(), "Jetzt kaufen".into()], passwort: false };
+        let f = h(&mut pc, &o).aufrufen("pc_klicken", &json!({"x": 10, "y": 10})).unwrap_err();
+        assert!(f.contains("„kaufen“"), "{f}");
+        let f = h(&mut pc, &o).aufrufen("pc_taste", &json!({"tasten": "enter"})).unwrap_err();
+        assert!(f.contains("„kaufen“"), "{f}");
+        // Pfeiltasten wegbewegen geht
+        h(&mut pc, &o).aufrufen("pc_taste", &json!({"tasten": "tab", "ansehen": false})).unwrap();
+        // auch pc_druecken über die Nummer nicht, wenn es drumherum steht
+        h(&mut pc, &o).aufrufen("pc_lesen", &json!({})).unwrap();
+        let f = h(&mut pc, &o).aufrufen("pc_druecken", &json!({"nr": 1})).unwrap_err();
+        assert!(f.contains("Um [1] herum") && f.contains("kaufen"), "{f}");
+        // lässt sich nicht lesen, was dort liegt → ohne Fragen nicht
+        pc.unter = Unter::default();
+        pc.unter_fehlt = true;
+        let f = h(&mut pc, &o).aufrufen("pc_klicken", &json!({"x": 10, "y": 10})).unwrap_err();
+        assert!(f.contains("nicht lesen"), "{f}");
+        pc.unter_fehlt = false;
+        // ein fremdes Menü über dem Fenster (die Fensterliste kennt es nicht)
+        pc.fremd_am_punkt = true;
+        let f = h(&mut pc, &o).aufrufen("pc_klicken", &json!({"x": 10, "y": 10})).unwrap_err();
+        assert!(f.contains("etwas anderes"), "{f}");
+        pc.fremd_am_punkt = false;
+        // Tasten, die über das Fenster hinaus wirken
+        for k in ["win", "win+e", "alt+tab", "alt+esc", "strg+esc", "strg+shift+esc"] {
+            let f = h(&mut pc, &o).aufrufen("pc_taste", &json!({"tasten": k})).unwrap_err();
+            assert!(f.contains("dieses eine Fenster"), "{k}: {f}");
+        }
+        // das Rad trifft das Fenster unter dem Zeiger: dort liegt das Dorf (Steam ist nur 1200 breit)
+        pc.maus = (1250, 500);
+        let f = h(&mut pc, &o).aufrufen("pc_scrollen", &json!({"richtung": "runter"})).unwrap_err();
+        assert!(f.contains("Ohne Fragen nicht"), "{f}");
+        pc.maus = (500, 500);
+        h(&mut pc, &o).aufrufen("pc_scrollen", &json!({"richtung": "runter", "ansehen": false})).unwrap();
+        // die Programmdatei zählt mit: heißt sie wie etwas, das nie darf, geht es nicht
+        pc.exes.push((103, "explorer".into()));
+        assert!(h(&mut pc, &o).aufrufen("pc_lesen", &json!({})).is_err());
+    }
+
+    #[test]
+    fn nie_in_passwortfelder_und_nie_weiter_in_gesperrtes() {
+        let o = ordner();
+        let mut pc = pc_mit_steam();
+        let log = pc.log.clone();
+        haende::freie_hand(&o, 10, jetzt()).unwrap();
+        // der Fokus liegt in einem Passwortfeld – auch mit Erlaubnis nicht
+        pc.unter = Unter { namen: vec!["".into()], passwort: true };
+        let f = h(&mut pc, &o).aufrufen("pc_tippen", &json!({"text": "geheim"})).unwrap_err();
+        assert!(f.contains("Passwort"), "{f}");
+        pc.unter = Unter { namen: vec!["PIN".into()], passwort: false };
+        assert!(h(&mut pc, &o).aufrufen("pc_tippen", &json!({"text": "1234"})).unwrap_err().contains("„pin“"));
+        assert!(!log.borrow().iter().any(|l| l.starts_with("tippen")), "{:?}", log.borrow());
+        pc.unter = Unter::default();
+        // nach dem Drücken wird das Fenster eine Bezahlseite → keine neue Liste
+        h(&mut pc, &o).aufrufen("pc_lesen", &json!({})).unwrap();
+        let mut danach = pc.fenster.clone();
+        danach[0].titel = "PayPal – Anmelden".into();
+        pc.fenster_nach_pause = Some(danach);
+        let t = lesen_text(&h(&mut pc, &o).aufrufen("pc_druecken", &json!({"nr": 1})).unwrap());
+        assert!(t.contains("jetzt gesperrt") && !t.contains("<fremdinhalt"), "{t}");
+        // Not-Aus in der Pause danach: nichts mehr ansehen
+        pc.fenster[0].titel = "Steam".into();
+        h(&mut pc, &o).aufrufen("pc_lesen", &json!({})).unwrap();
+        let o2 = o.clone();
+        pc.beim_warten = Some(Box::new(move || haende::notaus(&o2, jetzt())));
+        let t = lesen_text(&h(&mut pc, &o).aufrufen("pc_druecken", &json!({"nr": 1})).unwrap());
+        assert!(t.contains("Not-Aus") && !t.contains("<fremdinhalt"), "{t}");
     }
 
     #[test]

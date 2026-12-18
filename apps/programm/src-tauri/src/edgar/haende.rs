@@ -181,6 +181,8 @@ pub const SPERRLISTE: &[&str] = &[
     // Shell, System, Konten
     "powershell", "eingabeaufforderung", "command prompt", "cmd.exe", "terminal", "konsole", "regedit", "registrierungs-editor", "registry editor", "benutzerkonten",
     "user accounts", "windows-sicherheit", "windows security", "bitlocker", "gruppenrichtlinie", "group policy", "task-manager", "task manager", "=ausführen", "=run",
+    // E316: Edgars eigene Erlaubnis-Dateien – in einem Editor geöffnet, gäbe er sich sonst selbst Rechte
+    "dauer.txt", "erlaubnis.json", "sperrliste.txt", "notaus.json", "knoepfe.json",
     // Leifs Dorf und Edgar stehen seit E315 nicht mehr hier (Leifs Wunsch: Edgar soll sie sehen und das Dorf bedienen).
     // Edgars eigenes Fenster fasst er trotzdem nie an (`ist_edgar` in sperre_pruefen – dort läge „Erlauben“).
 ];
@@ -358,6 +360,13 @@ pub fn tasten_lesen(s: &str) -> Result<Vec<Taste>, String> {
 /// selbst drückt sie nur auf Leifs Kürzel bzw. Tipp (kreis.rs, an dieser Prüfung vorbei).
 pub const KEINE_ABLAGE: &str = "Kopieren, Ausschneiden und Einfügen drückst du nicht – die Zwischenablage gehört Leif. Text tippst du mit pc_tippen; soll etwas in sein Fenster, schreib es als ```text-Block (er hat dann „Einfügen“).";
 
+/// E316: Tasten, die über das eine Fenster hinaus wirken (Startmenü, Fensterwechsel, Task-Manager) – ohne Fragen nie
+pub fn tasten_ausserhalb(t: &[Taste]) -> bool {
+    let hat = |k: &Taste| t.contains(k);
+    let letzte = t.last();
+    hat(&Taste::Meta) || (hat(&Taste::Alt) && matches!(letzte, Some(Taste::Tab | Taste::Esc))) || (hat(&Taste::Strg) && matches!(letzte, Some(Taste::Esc)))
+}
+
 pub fn ablage_tasten(t: &[Taste]) -> bool {
     let hat = |k: &Taste| t.contains(k);
     let Some(letzte) = t.last() else { return false };
@@ -413,9 +422,23 @@ pub trait Pc {
     fn elemente(&mut self, _w: &Fenster) -> Result<Vec<lesen::Element>, String> {
         Err("Fenster als Text lesen gibt es nur unter Windows.".into())
     }
-    /// E316: ein Element auslösen/setzen. Ok(false) = es hat kein Muster dafür (der Aufrufer klickt dann selbst)
-    fn element_tat(&mut self, _w: &Fenster, _e: &lesen::Element, _t: &lesen::ElementTat) -> Result<bool, String> {
+    /// E316: ein Element auslösen/setzen. `Klicken` = es hat kein Muster dafür (der Aufrufer klickt dann selbst).
+    /// `noch` fragt der Faden unmittelbar vor dem Auslösen (Not-Aus); nach Ablauf der Frist löst er nichts mehr aus.
+    fn element_tat(&mut self, _w: &Fenster, _e: &lesen::Element, _t: &lesen::ElementTat, _noch: Box<dyn Fn() -> bool + Send>) -> Result<lesen::Ausgang, String> {
         Err("Fenster als Text bedienen gibt es nur unter Windows.".into())
+    }
+    /// E316: was an der Stelle liegt (None = was den Tastatur-Fokus hat): Namen samt Eltern, Passwortfeld?
+    fn unter(&mut self, _punkt: Option<(i32, i32)>) -> Result<lesen::Unter, String> {
+        Err("das geht nur unter Windows".into())
+    }
+    /// E316: Gehört, was an der Stelle zuoberst liegt, zu `w` (oder einem anderen Fenster desselben Programms, das kein
+    /// Dialog ist – Menüs, Aufklapplisten)? None = lässt sich hier nicht sagen.
+    fn punkt_gehoert(&mut self, _x: i32, _y: i32, _w: &Fenster) -> Option<bool> {
+        None
+    }
+    /// E316: Name der Programmdatei (ohne Pfad und Endung) – None = lässt sich hier nicht sagen
+    fn exe(&mut self, _w: &Fenster) -> Option<String> {
+        None
     }
     fn pause(&mut self, d: Duration) {
         std::thread::sleep(d);
@@ -672,8 +695,20 @@ impl Pc for Echt {
         super::win::elemente(w.id)
     }
     #[cfg(windows)]
-    fn element_tat(&mut self, w: &Fenster, e: &lesen::Element, t: &lesen::ElementTat) -> Result<bool, String> {
-        super::win::element_tat(w.id, e.clone(), t.clone())
+    fn element_tat(&mut self, w: &Fenster, e: &lesen::Element, t: &lesen::ElementTat, noch: Box<dyn Fn() -> bool + Send>) -> Result<lesen::Ausgang, String> {
+        super::win::element_tat(w.id, e.clone(), t.clone(), noch)
+    }
+    #[cfg(windows)]
+    fn unter(&mut self, punkt: Option<(i32, i32)>) -> Result<lesen::Unter, String> {
+        super::win::unter(punkt)
+    }
+    #[cfg(windows)]
+    fn punkt_gehoert(&mut self, x: i32, y: i32, w: &Fenster) -> Option<bool> {
+        super::win::punkt_gehoert(x, y, w.id)
+    }
+    #[cfg(windows)]
+    fn exe(&mut self, w: &Fenster) -> Option<String> {
+        super::win::exe(w.id)
     }
 }
 
@@ -1112,6 +1147,11 @@ impl Haende<'_> {
         let w = match (w, voll) {
             (Some(w), true) => Some(w),
             (w, false) => {
+                // in der Pause kam der Not-Aus (er beendet auch die Erlaubnis): kein Foto mehr
+                if lesen::dauer_ruhe(self.o, jetzt()) {
+                    protokollieren(self.o, tat, notiz, None);
+                    return Ok(text(format!("{notiz} Danach kam der Not-Aus – kein Foto mehr. Hör auf.")));
+                }
                 let d = Recht::Dauer(lesen::dauer_liste(self.o));
                 let eigene = eigene_sperrliste(self.o);
                 match w.filter(|w| matches!(&d, Recht::Dauer(l) if lesen::dauer_fenster(self.pc, w, &eigene, l).is_ok())) {
@@ -1224,7 +1264,7 @@ impl Haende<'_> {
                 let (bx, by) = (zahl(a, "x").ok_or("x fehlt")?, zahl(a, "y").ok_or("y fehlt")?);
                 let (x, y) = self.umrechnen(bx, by)?;
                 self.sperre_pruefen(Some((x, y)), false)?;
-                self.dauer_pruefen(&r, Some((x, y)))?;
+                self.dauer_pruefen(&r, Some((x, y)), true)?;
                 let k = match s(a, "knopf").as_deref() {
                     None | Some("links") => Knopf::Links,
                     Some("rechts") => Knopf::Rechts,
@@ -1244,13 +1284,27 @@ impl Haende<'_> {
                 }
                 let r = self.recht()?;
                 self.sperre_pruefen(None, true)?;
-                self.dauer_pruefen(&r, None)?;
-                // in Stücken, damit Not-Aus greift
+                self.dauer_pruefen(&r, None, true)?;
+                // E316: nie in ein Passwortfeld oder ein Feld, das nach Anmeldung/PIN heißt (der Fenstertitel allein
+                // sagt das nicht – „Steam“ mit Anmeldefeld)
+                if let Ok(u) = self.pc.unter(None) {
+                    if u.passwort {
+                        return Err("Dort ist ein Passwortfeld – Passwörter tippt Leif selbst.".into());
+                    }
+                    if let Some(k) = KEIN_TIPPEN.iter().find(|k| u.namen.iter().any(|n| super::kreis::als_wort(&n.to_lowercase(), k))) {
+                        return Err(format!("Hier tippst du nicht („{k}“) – Anmeldungen macht Leif selbst."));
+                    }
+                }
+                // in Stücken, damit Not-Aus greift – und nur, solange dasselbe Fenster vorn ist
                 let start = jetzt();
+                let vorn = self.pc.vorderstes();
                 let zeichen: Vec<char> = t.chars().collect();
                 for stueck in zeichen.chunks(25) {
                     if !self.noch_erlaubt(&r, start) {
                         return Err("Not-Aus – hör auf.".into());
+                    }
+                    if vorn.is_some() && self.pc.vorderstes() != vorn {
+                        return Err("Ein anderes Fenster ist nach vorn gekommen – ich habe aufgehört zu tippen. Erst nachsehen.".into());
                     }
                     self.pc.tippen(&stueck.iter().collect::<String>())?;
                 }
@@ -1263,8 +1317,18 @@ impl Haende<'_> {
                     return Err(KEINE_ABLAGE.into());
                 }
                 let r = self.recht()?;
+                if matches!(r, Recht::Dauer(_)) && tasten_ausserhalb(&t) {
+                    return Err("Ohne Fragen nur Tasten für dieses eine Fenster – keine Windows-Taste, kein Alt+Tab/Esc, kein Strg+Esc. Frag mit pc_vorhaben.".into());
+                }
                 self.sperre_pruefen(None, false)?;
-                self.dauer_pruefen(&r, None)?;
+                let ausloesen = t.contains(&Taste::Enter) || t.contains(&Taste::Leer);
+                let w = self.dauer_pruefen(&r, None, ausloesen)?;
+                // unmittelbar davor: noch dasselbe Fenster vorn?
+                if let (Some(w), Some(v)) = (&w, self.pc.vorderstes()) {
+                    if v != w.id {
+                        return Err("Ein anderes Fenster ist nach vorn gekommen – erst nachsehen.".into());
+                    }
+                }
                 self.pc.tasten(&t)?;
                 Ok(("taste", format!("Taste {roh}.")))
             }
@@ -1283,7 +1347,12 @@ impl Haende<'_> {
                     _ => None,
                 };
                 self.sperre_pruefen(punkt, false)?;
-                self.dauer_pruefen(&r, punkt)?;
+                // ohne Fragen: Das Rad trifft das Fenster unter dem Zeiger (nicht das vordere) – also das prüfen
+                let wo = match (&r, punkt) {
+                    (Recht::Dauer(_), None) => Some(self.pc.mausort()?),
+                    _ => punkt,
+                };
+                self.dauer_pruefen(&r, wo, false)?;
                 if let Some((x, y)) = punkt {
                     self.pc.bewegen(x, y)?;
                 }
@@ -1482,6 +1551,14 @@ pub mod tests {
         pub elemente: Vec<(u32, Vec<lesen::Element>)>,
         /// E316: kein Element hat ein Muster (pc_druecken klickt dann)
         pub ohne_muster: bool,
+        /// E316: was unter dem Zeiger liegt bzw. den Fokus hat
+        pub unter: lesen::Unter,
+        /// E316: UI Automation antwortet nicht
+        pub unter_fehlt: bool,
+        /// E316: am Punkt liegt etwas, das die Fensterliste nicht kennt (fremdes Menü)
+        pub fremd_am_punkt: bool,
+        /// E316: Programmdateien (Kennung → Name)
+        pub exes: Vec<(u32, String)>,
     }
 
     impl Pc for Attrappe {
@@ -1591,9 +1668,29 @@ pub mod tests {
             }
             Ok(v)
         }
-        fn element_tat(&mut self, w: &Fenster, e: &lesen::Element, t: &lesen::ElementTat) -> Result<bool, String> {
+        fn element_tat(&mut self, w: &Fenster, e: &lesen::Element, t: &lesen::ElementTat, noch: Box<dyn Fn() -> bool + Send>) -> Result<lesen::Ausgang, String> {
+            if !noch() {
+                return Err("abgebrochen".into());
+            }
             self.log.borrow_mut().push(format!("element {} {t:?} {}", w.id, e.name));
-            Ok(matches!(t, lesen::ElementTat::Setzen(_)) || !self.ohne_muster)
+            Ok(if matches!(t, lesen::ElementTat::Setzen(_)) || !self.ohne_muster {
+                lesen::Ausgang::Erledigt
+            } else {
+                let (x, y) = e.mitte();
+                lesen::Ausgang::Klicken(x, y)
+            })
+        }
+        fn unter(&mut self, _punkt: Option<(i32, i32)>) -> Result<lesen::Unter, String> {
+            if self.unter_fehlt {
+                return Err("antwortet nicht".into());
+            }
+            Ok(self.unter.clone())
+        }
+        fn punkt_gehoert(&mut self, _x: i32, _y: i32, _w: &Fenster) -> Option<bool> {
+            self.fremd_am_punkt.then_some(false)
+        }
+        fn exe(&mut self, w: &Fenster) -> Option<String> {
+            self.exes.iter().find(|(id, _)| *id == w.id).map(|(_, e)| e.clone())
         }
         fn pause(&mut self, _d: Duration) {
             if let Some(mut f) = self.beim_warten.take() {

@@ -329,30 +329,38 @@ pub fn fenster_tat(id: u32, t: FensterTat) -> Result<(), String> {
 
 // ───────────────────────── E316: Fenster als Text (UI Automation, lesen.rs) ─────────────────────────
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
 use windows::core::BSTR;
+use windows::Win32::Foundation::POINT;
 use windows::Win32::System::Com::CLSCTX_INPROC_SERVER;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
-    CUIAutomation, CUIAutomation8, ExpandCollapseState_Expanded, IUIAutomation, IUIAutomation2, IUIAutomationElement, IUIAutomationElementArray, IUIAutomationExpandCollapsePattern,
-    IUIAutomationInvokePattern, IUIAutomationSelectionItemPattern, IUIAutomationTogglePattern, IUIAutomationValuePattern, TreeScope_Descendants, UIA_BoundingRectanglePropertyId,
-    UIA_ControlTypePropertyId, UIA_ExpandCollapsePatternId, UIA_HasKeyboardFocusPropertyId, UIA_InvokePatternId, UIA_IsEnabledPropertyId, UIA_IsExpandCollapsePatternAvailablePropertyId,
-    UIA_IsInvokePatternAvailablePropertyId, UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId, UIA_IsSelectionItemPatternAvailablePropertyId, UIA_IsTogglePatternAvailablePropertyId,
-    UIA_IsValuePatternAvailablePropertyId, UIA_NamePropertyId, UIA_SelectionItemPatternId, UIA_TogglePatternId, UIA_ToggleToggleStatePropertyId, UIA_ValueIsReadOnlyPropertyId,
-    UIA_ValuePatternId, UIA_ValueValuePropertyId, UIA_PROPERTY_ID,
+    CUIAutomation, CUIAutomation8, ExpandCollapseState_Expanded, IUIAutomation, IUIAutomation2, IUIAutomationElement, IUIAutomationExpandCollapsePattern, IUIAutomationInvokePattern,
+    IUIAutomationSelectionItemPattern, IUIAutomationTogglePattern, IUIAutomationValuePattern, TreeScope_Subtree, UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId,
+    UIA_ExpandCollapsePatternId, UIA_HasKeyboardFocusPropertyId, UIA_InvokePatternId, UIA_IsEnabledPropertyId, UIA_IsExpandCollapsePatternAvailablePropertyId, UIA_IsInvokePatternAvailablePropertyId,
+    UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId, UIA_IsSelectionItemPatternAvailablePropertyId, UIA_IsTogglePatternAvailablePropertyId, UIA_IsValuePatternAvailablePropertyId,
+    UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId, UIA_SelectionItemPatternId, UIA_TogglePatternId, UIA_ToggleToggleStatePropertyId, UIA_ValueIsReadOnlyPropertyId, UIA_ValuePatternId,
+    UIA_ValueValuePropertyId, UIA_PROPERTY_ID,
 };
+use windows::Win32::UI::WindowsAndMessaging::{GetWindowThreadProcessId, WindowFromPoint, GA_ROOT};
 
-use super::lesen::{Element, ElementTat};
+use super::lesen::{Ausgang, Element, ElementTat, Unter};
 
 /// so lange darf ein fremdes Programm für seine Liste brauchen (UIA fragt über Prozessgrenzen – ein hängendes
 /// Programm soll Edgars Zug nicht anhalten)
 const UIA_FRIST: std::time::Duration = std::time::Duration::from_secs(8);
 /// mehr rohe Elemente sieht sich Edgar nie an (ein großer Browser-Reiter hat Zehntausende)
-const UIA_MAX: i32 = 4000;
+const UIA_MAX: usize = 4000;
+/// tiefer steigt die Aufzählung nicht
+const UIA_TIEFE: usize = 64;
 
 const EIGENSCHAFTEN: &[UIA_PROPERTY_ID] = &[
     UIA_NamePropertyId,
     UIA_ControlTypePropertyId,
     UIA_BoundingRectanglePropertyId,
+    UIA_NativeWindowHandlePropertyId,
     UIA_IsEnabledPropertyId,
     UIA_IsPasswordPropertyId,
     UIA_IsOffscreenPropertyId,
@@ -367,13 +375,24 @@ const EIGENSCHAFTEN: &[UIA_PROPERTY_ID] = &[
     UIA_IsExpandCollapsePatternAvailablePropertyId,
 ];
 
-fn uia_frist<T: Send + 'static>(arbeit: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+/// eigener Faden mit COM und Frist. Läuft die Frist ab, setzt sie `abgelaufen` – der Faden fragt das unmittelbar vor
+/// jedem Auslösen und tut danach nichts mehr (sonst drückte ein langsames Programm den Knopf, nachdem Edgar „antwortet
+/// nicht“ gehört und es neu versucht hat, oder nach dem Not-Aus)
+fn uia_frist<T: Send + 'static>(arbeit: impl FnOnce(&AtomicBool) -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    let abgelaufen = Arc::new(AtomicBool::new(false));
+    let fuer_faden = abgelaufen.clone();
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         com();
-        let _ = tx.send(arbeit());
+        let _ = tx.send(arbeit(&fuer_faden));
     });
-    rx.recv_timeout(UIA_FRIST).unwrap_or_else(|_| Err("Das Programm antwortet nicht auf die Frage nach seinen Knöpfen.".into()))
+    match rx.recv_timeout(UIA_FRIST) {
+        Ok(r) => r,
+        Err(_) => {
+            abgelaufen.store(true, Ordering::SeqCst);
+            Err("Das Programm antwortet nicht (8 s) – ob es noch etwas ausgelöst hat, ist unklar. Erst wieder pc_lesen.".into())
+        }
+    }
 }
 
 fn uia() -> Result<IUIAutomation, String> {
@@ -388,16 +407,59 @@ fn uia() -> Result<IUIAutomation, String> {
     Ok(u)
 }
 
-/// alle Elemente des Fensters auf einmal, mit den Eigenschaften im Zwischenspeicher (EIN Aufruf über die Prozessgrenze)
-fn aufzaehlen(u: &IUIAutomation, id: u32) -> Result<IUIAutomationElementArray, String> {
+fn kinder(e: &IUIAutomationElement) -> Vec<IUIAutomationElement> {
     unsafe {
-        let wurzel = u.ElementFromHandle(handle(id)).map_err(f)?;
+        let Ok(arr) = e.GetCachedChildren() else { return Vec::new() };
+        let n = arr.Length().unwrap_or(0);
+        (0..n).filter_map(|i| arr.GetElement(i).ok()).collect()
+    }
+}
+
+/// ist das Element ein EIGENES Fenster (oberste Ebene, nicht das gelesene)? UIA zeigt Fenster, die einem anderen
+/// gehören (Dialoge „Speichern unter“, Anmelde-Fenster), als dessen Kinder – die sind aber eigene Fenster und gehen
+/// durch dieselben Prüfungen wie jedes andere (Sperrliste, Dialogklasse, ohne Fragen)
+fn eigenes_fenster(e: &IUIAutomationElement, wurzel: HWND) -> bool {
+    unsafe {
+        let Ok(h) = e.CachedNativeWindowHandle() else { return false };
+        if h.0.is_null() {
+            return false;
+        }
+        GetAncestor(h, GA_ROOT) != wurzel
+    }
+}
+
+/// alle Elemente des Fensters auf einmal, mit den Eigenschaften im Zwischenspeicher (EIN Aufruf über die Prozessgrenze),
+/// als Baum durchlaufen – Unterbäume fremder Fenster bleiben samt Inhalt weg. `stelle` = Platz in dieser Reihenfolge.
+fn aufzaehlen(u: &IUIAutomation, id: u32) -> Result<Vec<(Element, IUIAutomationElement)>, String> {
+    unsafe {
+        let wurzel_h = handle(id);
+        let wurzel = u.ElementFromHandle(wurzel_h).map_err(f)?;
         let c = u.CreateCacheRequest().map_err(f)?;
         for p in EIGENSCHAFTEN {
             c.AddProperty(*p).map_err(f)?;
         }
-        let nur_steuerelemente = u.ControlViewCondition().map_err(f)?;
-        wurzel.FindAllBuildCache(TreeScope_Descendants, &nur_steuerelemente, &c).map_err(f)
+        c.SetTreeScope(TreeScope_Subtree).map_err(f)?;
+        c.SetTreeFilter(&u.ControlViewCondition().map_err(f)?).map_err(f)?;
+        let baum = wurzel.BuildUpdatedCache(&c).map_err(f)?;
+        let mut stapel: Vec<(IUIAutomationElement, usize)> = kinder(&baum).into_iter().rev().map(|k| (k, 1)).collect();
+        let mut v = Vec::new();
+        let mut stelle = 0;
+        while let Some((e, tiefe)) = stapel.pop() {
+            if stelle >= UIA_MAX {
+                break;
+            }
+            if eigenes_fenster(&e, wurzel_h) {
+                continue;
+            }
+            if let Some(el) = element(&e, stelle) {
+                v.push((el, e.clone()));
+            }
+            stelle += 1;
+            if tiefe < UIA_TIEFE {
+                stapel.extend(kinder(&e).into_iter().rev().map(|k| (k, tiefe + 1)));
+            }
+        }
+        Ok(v)
     }
 }
 
@@ -445,37 +507,35 @@ fn element(e: &IUIAutomationElement, stelle: usize) -> Option<Element> {
         passwort: ja(e, UIA_IsPasswordPropertyId),
         an,
         fokus: ja(e, UIA_HasKeyboardFocusPropertyId),
+        heikel: false,
     })
-}
-
-fn liste(arr: &IUIAutomationElementArray) -> Result<Vec<(Element, IUIAutomationElement)>, String> {
-    let n = unsafe { arr.Length() }.map_err(f)?.min(UIA_MAX);
-    let mut v = Vec::new();
-    for i in 0..n {
-        let Ok(e) = (unsafe { arr.GetElement(i) }) else { continue };
-        if let Some(el) = element(&e, i as usize) {
-            v.push((el, e));
-        }
-    }
-    Ok(v)
 }
 
 /// die Steuerelemente eines Fensters (roh – lesen::aufbereiten nummeriert)
 pub fn elemente(id: u32) -> Result<Vec<Element>, String> {
-    uia_frist(move || {
+    uia_frist(move |_| {
         let u = uia()?;
-        Ok(liste(&aufzaehlen(&u, id)?)?.into_iter().map(|(e, _)| e).collect())
+        Ok(aufzaehlen(&u, id)?.into_iter().map(|(e, _)| e).collect())
     })
 }
 
-/// ein Element wiederfinden und auslösen/setzen. Ok(false) = kein Muster zum Drücken (der Aufrufer klickt)
-pub fn element_tat(id: u32, ziel: Element, tat: ElementTat) -> Result<bool, String> {
-    uia_frist(move || {
+/// ein Element wiederfinden (genau dasselbe, lesen::finden) und auslösen/setzen. `Klicken` = kein Muster zum Drücken
+/// (der Aufrufer klickt auf die Mitte des wiedergefundenen Elements)
+pub fn element_tat(id: u32, ziel: Element, tat: ElementTat, noch: Box<dyn Fn() -> bool + Send>) -> Result<Ausgang, String> {
+    uia_frist(move |abgelaufen| {
         let u = uia()?;
-        let v = liste(&aufzaehlen(&u, id)?)?;
+        let v = aufzaehlen(&u, id)?;
         let elemente: Vec<Element> = v.iter().map(|(e, _)| e.clone()).collect();
-        let gefunden = super::lesen::finden(&ziel, &elemente).ok_or("Das Element ist nicht mehr da – erst wieder pc_lesen.")?;
-        let (el, e) = v.iter().find(|(e, _)| e.stelle == gefunden.stelle).ok_or("Das Element ist nicht mehr da – erst wieder pc_lesen.")?;
+        let weg = "Das Element ist nicht mehr da, wo es war – erst wieder pc_lesen.";
+        let gefunden = super::lesen::finden(&ziel, &elemente).ok_or(weg)?;
+        let (el, e) = v.iter().find(|(e, _)| e.stelle == gefunden.stelle).ok_or(weg)?;
+        // ungekürzt jetzt „Kaufen“/„Löschen“, beim Lesen nicht → es hat sich geändert
+        let heikel = super::lesen::heikel_wort(&el.name).is_some() || el.wert.as_deref().is_some_and(|w| super::lesen::heikel_wort(w).is_some());
+        if heikel && !ziel.heikel {
+            return Err("Das Element hat sich geändert – erst wieder pc_lesen.".into());
+        }
+        // unmittelbar vor dem Auslösen: Frist abgelaufen oder Not-Aus → nichts mehr tun
+        let darf = || if abgelaufen.load(Ordering::SeqCst) || !noch() { Err::<(), String>("Abgebrochen (Not-Aus oder das Programm war zu langsam) – nichts ausgelöst.".into()) } else { Ok(()) };
         unsafe {
             match tat {
                 ElementTat::Setzen(t) => {
@@ -486,32 +546,93 @@ pub fn element_tat(id: u32, ziel: Element, tat: ElementTat) -> Result<bool, Stri
                     if p.CurrentIsReadOnly().map(|b| b.as_bool()).unwrap_or(true) {
                         return Err("Das Feld ist schreibgeschützt.".into());
                     }
+                    darf()?;
                     p.SetValue(&BSTR::from(t.as_str())).map_err(f)?;
-                    Ok(true)
+                    Ok(Ausgang::Erledigt)
                 }
                 ElementTat::Druecken => {
                     if ja(e, UIA_IsInvokePatternAvailablePropertyId) {
                         let p: IUIAutomationInvokePattern = e.GetCurrentPatternAs(UIA_InvokePatternId).map_err(f)?;
+                        darf()?;
                         p.Invoke().map_err(f)?;
                     } else if ja(e, UIA_IsTogglePatternAvailablePropertyId) {
                         let p: IUIAutomationTogglePattern = e.GetCurrentPatternAs(UIA_TogglePatternId).map_err(f)?;
+                        darf()?;
                         p.Toggle().map_err(f)?;
                     } else if ja(e, UIA_IsSelectionItemPatternAvailablePropertyId) {
                         let p: IUIAutomationSelectionItemPattern = e.GetCurrentPatternAs(UIA_SelectionItemPatternId).map_err(f)?;
+                        darf()?;
                         p.Select().map_err(f)?;
                     } else if ja(e, UIA_IsExpandCollapsePatternAvailablePropertyId) {
                         let p: IUIAutomationExpandCollapsePattern = e.GetCurrentPatternAs(UIA_ExpandCollapsePatternId).map_err(f)?;
+                        darf()?;
                         if p.CurrentExpandCollapseState().is_ok_and(|z| z == ExpandCollapseState_Expanded) {
                             p.Collapse().map_err(f)?;
                         } else {
                             p.Expand().map_err(f)?;
                         }
                     } else {
-                        return Ok(false);
+                        return Ok(Ausgang::Klicken(el.x + el.b as i32 / 2, el.y + el.h as i32 / 2));
                     }
-                    Ok(true)
+                    Ok(Ausgang::Erledigt)
                 }
             }
         }
     })
+}
+
+/// was an der Stelle liegt (None = was den Tastatur-Fokus hat): Name des Elements und bis zu drei Eltern, Passwortfeld?
+pub fn unter(punkt: Option<(i32, i32)>) -> Result<Unter, String> {
+    uia_frist(move |_| {
+        let u = uia()?;
+        unsafe {
+            let e = match punkt {
+                Some((x, y)) => u.ElementFromPoint(POINT { x, y }),
+                None => u.GetFocusedElement(),
+            }
+            .map_err(f)?;
+            let passwort = e.CurrentIsPassword().map(|b| b.as_bool()).unwrap_or(false);
+            let gang = u.ControlViewWalker().map_err(f)?;
+            let mut namen = Vec::new();
+            let mut jetzt = Some(e);
+            for _ in 0..4 {
+                let Some(x) = jetzt else { break };
+                namen.push(x.CurrentName().map(|s| s.to_string()).unwrap_or_default().chars().take(400).collect());
+                jetzt = gang.GetParentElement(&x).ok();
+            }
+            Ok(Unter { namen, passwort })
+        }
+    })
+}
+
+fn prozess(h: HWND) -> u32 {
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
+    pid
+}
+
+/// gehört, was an der Stelle zuoberst liegt, zum Fenster (oder einem Nicht-Dialog-Fenster desselben Programms –
+/// Menüs, Aufklapplisten)? Durchsichtige Einblendungen zählen nicht (wie beim Schwärzen) → None.
+pub fn punkt_gehoert(x: i32, y: i32, id: u32) -> Option<bool> {
+    unsafe {
+        let h = WindowFromPoint(POINT { x, y });
+        if h.0.is_null() {
+            return Some(false);
+        }
+        let oben = GetAncestor(h, GA_ROOT);
+        let ziel = handle(id);
+        if oben == ziel {
+            return Some(true);
+        }
+        if durchsichtig(oben.0 as usize as u32) {
+            return None;
+        }
+        let (a, b) = (prozess(oben), prozess(ziel));
+        Some(a != 0 && a == b && fenster_klasse(oben.0 as usize as u32).is_none_or(|k| k.trim() != "#32770"))
+    }
+}
+
+/// Name der Programmdatei des Fensters (ohne Pfad und Endung)
+pub fn exe(id: u32) -> Option<String> {
+    prozess_name(prozess(handle(id)))
 }
