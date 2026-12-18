@@ -110,6 +110,8 @@ async function oeffnen(page: Page, stand: Stand) {
     let zielNr = 0;
     let ablageHinweis: string | null = null;
     let markiertes = true;
+    // E316: Leifs Liste „ohne Fragen“ (dauer.txt)
+    let dauer = 'Steam\n';
     w.__ziel = (z: { programm: string; titel: string } | null) => { ziel = z ? { ...z, nr: ++zielNr } : null; };
     w.__ablageHinweis = (t: string | null) => { ablageHinweis = t; };
     let sprechen = '';
@@ -425,6 +427,16 @@ async function oeffnen(page: Page, stand: Stand) {
               ],
               bericht: 'Edgar PC-Probe\n[--] System: windows x86_64 · Programm 0.1.0\n[FEHLER] Mixer: Kein Zugriff auf die Tongeräte: 0x80070005',
             };
+          case 'edgar_dauer': {
+            // wie lesen::dauer_speichern/kandidaten: Was nie ohne Fragen darf, kommt nicht auf die Liste
+            const nie: string[] = [];
+            if (args.text != null) {
+              const gut: string[] = [];
+              for (const z of String(args.text).split('\n').map((x) => x.trim()).filter(Boolean)) (/chrome|terminal|agentendorf|edgar/i.test(z) ? nie : gut).push(z);
+              dauer = gut.length ? gut.join('\n') + '\n' : '';
+            }
+            return { eigene: dauer, offen: ['Spotify', 'Steam', '<b>Discord</b>'], nie };
+          }
           case 'edgar_sperrliste':
             return { eigene: '', eingebaut: ['bitwarden', '=edgar'], kuerzel: 'CommandOrControl+Shift+Alt+Space' };
           case 'edgar_buehne':
@@ -2535,6 +2547,45 @@ test('E315: „Nach Update suchen“ in den Einstellungen – aktuell, Fehler oh
   await page.getByRole('button', { name: 'Fertig' }).click();
   await page.locator('#knopf-einstellungen').click();
   await expect(text).toContainText('0.1.400');
+  expect(seitenFehler).toEqual([]);
+});
+
+test('E316: „Ohne Fragen“ in den Einstellungen – offene Programme antippen, Verbotenes wird abgewiesen; Lesen/Drücken/Setzen in Worten', async ({ page }) => {
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
+  await page.locator('#knopf-einstellungen').click();
+  // erst beim Aufklappen wird gefragt (das Programm zählt dafür die offenen Fenster)
+  expect(await befehle(page, 'edgar_dauer')).toEqual([]);
+  await page.locator('#dauer summary').click();
+  const feld = page.locator('#dauer-eigene');
+  await expect(feld).toHaveValue('Steam\n');
+  // offene Programme zum Antippen – was schon drinsteht, nicht; fremde Namen bleiben Text
+  const plus = page.locator('#dauer-offen .dauer-plus');
+  await expect(plus).toHaveText(['+ Spotify', '+ <b>Discord</b>']);
+  await expect(page.locator('#dauer-offen b')).toHaveCount(0);
+  await plus.first().click();
+  await expect(feld).toHaveValue('Steam\nSpotify');
+  await expect(plus).toHaveCount(1);
+  // Speichern: Verbotenes wird abgewiesen und genannt
+  await feld.fill('Steam\nSpotify\nchrome');
+  await page.locator('#dauer-speichern').click();
+  await expect(page.locator('#dauer-nie')).toHaveText('Nicht übernommen – geht nie ohne Fragen: chrome');
+  await expect(feld).toHaveValue('Steam\nSpotify\n');
+  await expect(page.locator('#dauer-speichern')).toHaveText('Gespeichert');
+  if (process.env.E2E_BILDER) await page.locator('#dauer').screenshot({ path: path.join(process.env.E2E_BILDER, 'edgar-ohne-fragen.png') });
+  expect((await befehle(page, 'edgar_dauer')).at(-1)).toEqual({ text: 'Steam\nSpotify\nchrome' });
+  await feld.press('End');
+  await feld.pressSequentially('x');
+  await expect(page.locator('#dauer-speichern')).toHaveText('Speichern');
+  // Edgars neue Werkzeuge stehen in Worten im Verlauf
+  await page.getByRole('button', { name: 'Fertig' }).click();
+  await page.evaluate(() => {
+    const e = (window as unknown as { __eintrag: (von: string, text: string, karte?: unknown) => void }).__eintrag;
+    e('werkzeug', 'pc_lesen', { suche: 'Spielen' });
+    e('werkzeug', 'pc_druecken', { nr: 12 });
+    e('werkzeug', 'pc_setzen', { nr: 3, text: 'Hades' });
+    e('werkzeug', 'pc_lesen', { fenster: { boese: 1 } });
+  });
+  await expect(page.locator('#verlauf .tat')).toHaveText(['liest das Fenster (sucht „Spielen“)', 'drückt [12]', 'schreibt in [3]: Hades', 'liest das Fenster']);
   expect(seitenFehler).toEqual([]);
 });
 

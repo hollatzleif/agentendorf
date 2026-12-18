@@ -613,6 +613,10 @@ const WERKZEUG = {
   pc_oeffnen: (e) => ['globus', `öffnet ${(e.adresse || '').replace(/^https?:\/\//, '').split(/[/?#]/)[0].slice(0, 60)} im Browser`],
   pc_fenster_holen: (e) => ['fenster', `${({ minimieren: 'minimiert', maximieren: 'maximiert', links: 'nach links:', rechts: 'nach rechts:', normal: 'normale Größe:' })[e.tat] || 'holt nach vorn:'} ${(e.fenster || '').slice(0, 40)}`],
   pc_folge: () => ['zeiger', 'mehrere Schritte am Stück'],
+  // E316: Fenster als Text
+  pc_lesen: (e) => ['auge', `liest ${e.fenster ? 'das Fenster ' + e.fenster.slice(0, 40) : 'das Fenster'}${e.suche ? ' (sucht „' + e.suche.slice(0, 40) + '“)' : ''}`],
+  pc_druecken: (e) => ['zeiger', `drückt [${e.nr || ''}]`],
+  pc_setzen: (e) => ['tastatur', `schreibt in [${e.nr || ''}]: ${(e.text || '').slice(0, 50)}`],
   widget_lesen: (e) => ['raster', e.name ? `liest das Widget „${e.name}“` : 'liest die Widget-Anleitung'],
   // E314
   knopf_anlegen: (e) => ['plus', `schlägt einen Knopf vor: ${e.titel || ''}`],
@@ -1960,6 +1964,7 @@ const TAT_TEXT = {
   scrollen: ['rollen', 'scrollt'], starten: ['start', 'gestartet'], notaus: ['stopp', 'Not-Aus'],
   medien: ['start', 'Wiedergabe:'], lautstaerke: ['ton', 'Lautstärke:'], oeffnen: ['globus', 'geöffnet:'], fenster: ['fenster', 'Fenster:'], folge: ['zeiger', ''],
   holen: ['kopie', 'Kürzel:'], einfuegen: ['einfuegen', 'Dein Tipp:'],
+  lesen: ['auge', 'gelesen:'], druecken: ['zeiger', ''], setzen: ['tastatur', ''],
 };
 async function protokollZeigen() {
   einrichtungZeigen(false);
@@ -2542,6 +2547,34 @@ function einrichtungZeigen(an) {
     if (!war) $('e-schliessen').focus();
   } else if (war) textfeld.focus();
 }
+/** E316: Liste „ohne Fragen“ – erst beim Aufklappen (fragt die offenen Fenster ab) */
+async function dauerLaden(text) {
+  try {
+    const d = await aufruf('edgar_dauer', { text: text ?? null });
+    $('dauer-eigene').value = d.eigene;
+    const drin = new Set(d.eigene.split('\n').map((z) => z.trim().toLowerCase()).filter(Boolean));
+    const offen = $('dauer-offen');
+    offen.replaceChildren();
+    for (const name of d.offen) {
+      if (drin.has(String(name).toLowerCase())) continue;
+      const k = el('button', 'dauer-plus', '+ ' + name);
+      k.type = 'button';
+      k.addEventListener('click', () => {
+        const t = $('dauer-eigene');
+        t.value = (t.value.trim() ? t.value.trim() + '\n' : '') + name;
+        k.remove();
+        offen.hidden = offen.childElementCount === 0;
+      });
+      offen.append(k);
+    }
+    offen.hidden = offen.childElementCount === 0;
+    $('dauer-nie').textContent = d.nie.length ? 'Nicht übernommen – geht nie ohne Fragen: ' + d.nie.join(', ') : '';
+    $('dauer-nie').hidden = !d.nie.length;
+    if (text != null) $('dauer-speichern').textContent = 'Gespeichert';
+  } catch (err) {
+    $('e-fehler').textContent = String(err);
+  }
+}
 async function sperrlisteLaden(text) {
   try {
     const s = await aufruf('edgar_sperrliste', { text: text ?? null });
@@ -2599,6 +2632,9 @@ $('e-groesse').addEventListener('click', (e) => {
 });
 
 $('sperr-speichern').addEventListener('click', () => sperrlisteLaden($('sperr-eigene').value));
+$('dauer').addEventListener('toggle', () => { if ($('dauer').open) dauerLaden(); });
+$('dauer-speichern').addEventListener('click', () => dauerLaden($('dauer-eigene').value));
+$('dauer-eigene').addEventListener('input', () => { $('dauer-speichern').textContent = 'Speichern'; });
 $('protokoll-zeigen').addEventListener('click', protokollZeigen);
 $('probe-zeigen').addEventListener('click', probeZeigen);
 document.querySelectorAll('button.frei').forEach((b) => b.addEventListener('click', async () => {

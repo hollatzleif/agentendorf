@@ -3968,3 +3968,48 @@ Leifs größte Bremse war „PC-Bedienung zäh“. E312 hat die Zahl der Modellr
   - **Der Kreis im Dorf:** Weil im Codehaus ein Terminal liegt, zählt das Dorf (Programm und Browser-Reiter „Agentendorf“) beim Holen-Kürzel wie VS Code: kein Strg+C, nur schon Kopiertes, eingefügt wird nur eine Zeile (`KEIN_KOPIEREN_*` in `kreis.rs`).
   - **Freigabe per Telegram auch ohne Weg-Modus (Leif: „PC-Nutzung muss ich auch über Telegram freigeben können“):** Ging bisher nur im Weg-Modus („Ich gehe“ oder 10 min Leerlauf) – darum klappte es in Leifs Versuch. Jetzt geht eine Anfrage auch dann an Telegram, wenn Leif am PC nicht binnen 30 s „Erlauben“ getippt hat (`weg::ANTRAG_TELEGRAM_NACH_MS`); solange sie dort liegt, holt das Programm die Antwort alle 5 s statt alle 30 s. Wer zuerst entscheidet, gilt – der zweite Tipp läuft ins Leere (Nonce, genau einmal wie bisher). Das Dorf brauchte dafür keine Änderung.
   - Tests: Rust `schwarz_nur_wo_ein_gesperrtes_fenster_zu_sehen_ist` (Leifs Fall, halb verdeckt, durchsichtige Einblendung, gesperrtes oben, minimiert, über den Rand, eigene Sperrliste), `anfrage_geht_weg_sofort_sonst_nach_einer_halben_minute_an_telegram`; angepasst: Dorf bedienbar, Edgars Fenster auch hinten gesperrt, Kreis im Dorf. Nur typgeprüft: `win::durchsichtig`.
+
+## E316 (18.12.): Edgar als Bedienpult, Etappe 5 von 5 – Hände, die lesen statt fotografieren
+
+- **Warum:** Jede PC-Aufgabe lief als Schleife „Foto → Opus → ein Klick → Foto“. Das ist langsam, teuer (ein Bild je Runde) und verklickt sich bei kleinen Knöpfen. Dazu musste Leif auch für Routinen in Steam oder Spotify jedes Mal „Erlauben“ tippen.
+- **Fenster als Text (`edgar/lesen.rs`, Windows-Teil in `win.rs`):**
+  - `pc_lesen {fenster?, suche?}` fragt das Fenster über UI Automation nach seinen Steuerelementen. Ein einziger Aufruf `FindAllBuildCache` liefert alles samt Eigenschaften, auf eigenem Faden mit COM und einer Frist von 8 s; ein hängendes Programm hält Edgars Zug nicht an. Daraus wird eine Liste wie `[12] Knopf „Spielen“ · drücken`. Bildlaufleisten, Trenner und leere Behälter fallen weg, ebenso Text, der den Namen des Knopfs davor wiederholt.
+  - Die Liste umfasst höchstens 160 Zeilen (gemerkt werden 600), eingrenzbar mit `suche`. Sie steht in `<fremdinhalt quelle="fenster">`, ohne Steuer- und Richtungszeichen. Liefert ein Chromium-Programm (Steam, Spotify, Discord) beim ersten Mal fast nichts, fragt Edgar nach 0,7 s noch einmal, denn solche Programme bauen ihre Liste erst auf Nachfrage auf.
+  - `pc_druecken {nr}` löst das Element über sein Muster aus, ohne Maus: Invoke → Umschalten → Auswählen → Auf-/Zuklappen. Hat es kein Muster, klickt Edgar auf die Mitte, mit allen Prüfungen eines Klicks: Sperrliste, nie Edgars Fenster, und unter „ohne Fragen“ muss das gelesene Fenster dort oben liegen.
+  - `pc_setzen {nr, text}` schreibt über das Wert-Muster (höchstens 500 Zeichen, ohne Steuerzeichen). Passwortfelder bekommen nie einen Wert und sind nie setzbar. Steht „Passwort“, „Anmelden“, „PIN“ … im Feldnamen oder Fenstertitel, schreibt Edgar dort nicht (wie bei `pc_tippen`).
+  - Nach Drücken und Setzen kommt die neue Liste zurück, kein Bild. So schafft Edgar mehrere Schritte in einer Runde.
+  - Nummern gelten 3 min (`lesung.json`) und nur für dieses Fenster (Kennung + Programm). Beim Handeln zählt das Programm neu auf und findet das Element über Stelle, Art und Namen wieder (`finden`). Ist es weg, heißt es „erst wieder pc_lesen“.
+  - Im Protokoll steht `lesen`/`druecken`/`setzen` ohne Foto. Beim Setzen werden wie beim Tippen höchstens 60 Zeichen protokolliert.
+- **Foto nur vom Fenster:** `pc_ansehen {nur_fenster | fenster}` schneidet auf das Fenster zu und schwärzt alles, was nicht zu diesem Fenster gehört, auch was darüber liegt (`nur_fenster`). Das Bild ist kleiner und schneller. `Blick.ausschnitt`/`fenster_id` rechnen Klicks auf dieses Bild um; hat sich das Fenster bewegt, kommt „erst wieder pc_ansehen“. Nach einer Tat zeigt das Foto wieder nur dieses Fenster.
+- **Ohne Fragen (Annahme aus dem Plan, Leif hat nicht widersprochen):**
+  - In Edgars Einstellungen → „Am PC“ → „Ohne Fragen“ stehen Programme, die Leif freigibt. Offene Programme, die infrage kommen, lassen sich antippen. Die Liste in `dauer.txt` schreibt nur die App (Befehl `edgar_dauer`, nur `capabilities/edgar.json`); Edgar hat kein Werkzeug dafür.
+  - Dort braucht Edgar kein `pc_vorhaben`, darf aber nur in genau diesem Fenster handeln:
+    - Klicks nur, wo dieses Fenster oben liegt.
+    - Tasten und Tippen nur, wenn es vorn ist.
+    - Lesen nur dieses Fenster.
+    - Fotos immer nur von diesem Fenster; der ganze Bildschirm ist ohne Erlaubnis nie zu sehen.
+  - Solange Edgar so handelt, steht der rote Rahmen (`steuer.json`, 20 s nach der letzten Tat).
+- **Nie ohne Fragen (`lesen::dauer_fenster` = DIE Stelle):**
+  - Terminals (wie beim Einfügen: Name, Titel, Fensterklasse).
+  - Programme mit Terminal und Fernsteuerungen (VS Code, Remotedesktop …).
+  - Browser (dort ist alles offen: Bank, Post, das Dorf).
+  - Explorer und Systemwerkzeuge, das Dorf, Edgar selbst und alles Gesperrte.
+  - Standard-Dialoge (Fensterklasse `#32770`: Datei öffnen/speichern).
+  - Knöpfe mit Wörtern wie „Kaufen“, „Bezahlen“, „Abonnieren“, „Löschen“, „Deinstallieren“, „Entfernen“ (`NUR_MIT_FRAGE`). Mit Leifs „Erlauben“ geht das weiterhin.
+  - Was nie darf, nimmt die Liste beim Speichern gar nicht erst auf; die App nennt es.
+  - Nach einem Not-Aus ruht „ohne Fragen“ 5 min (`DAUER_RUHE_MS`), und der Rahmen geht sofort aus.
+- **Grenzen, bewusst so:**
+  - Programmnamen kommen von xcap (`programm_name(app)`). Leif trägt ein, was die App als offen anbietet. Ein anderes Programm mit demselben Namen gälte mit.
+  - Ein freigegebenes Programm, das selbst eine Webseite zeigt (Steam-Shop, Discord-Links), bleibt „ohne Fragen“. Gegen Kaufen hilft dort nur die Wortliste beim Drücken über die Nummer – nicht jede Formulierung, und ein Klick nach Foto kennt gar keine Wörter. Leif sollte darum nur Programme eintragen, bei denen ein falscher Klick nichts kostet.
+  - Wo ein Programm nichts preisgibt (Spiele, manche selbst gezeichneten Oberflächen), bleibt das Foto.
+- **Nur typgeprüft, nie ausgeführt** ist der UIA-Teil (`win.rs`: Aufzählen, Muster, Werte setzen). Die PC-Probe hat dafür die Zeile „Fenster lesen“: Sie liest das oberste fremde Fenster einmal und nennt Zahl, Drückbares, Felder und die Dauer. Unter Linux sagt sie ehrlich „nur Windows“ (Selbsttest prüft die Zeile).
+- **Tests:**
+  - Rust (`lesen.rs`): Aufbereiten und Nummern, Passwortfeld, Wiederfinden, Lesen/Drücken/Setzen mit Erlaubnis, Klick ohne Muster, nichts ohne Erlaubnis, „ohne Fragen“ nur im freigegebenen Fenster (Tasten, Klick, Foto-Ausschnitt, Kaufen, Dorf, Not-Aus-Ruhe), nie ohne Fragen (Liste, VS Code, Dialog, Sperrliste, Kandidaten), Probe.
+  - Rust (`griffe.rs`): Probe-Zeile.
+  - e2e: „E316: Ohne Fragen“ (erst beim Aufklappen gefragt, Antippen, Abweisen, fremde Namen als Text, Werkzeuge in Worten).
+  - Selbsttest: Die Dorf-Seite erreicht `edgar_dauer` nicht; Zeile „Fenster lesen“.
+- **Abnahme (Leif):**
+  1. Programm-Update („Nach Update suchen“).
+  2. Steam offen lassen → PC-Probe → Zeile „Fenster lesen“.
+  3. Steam unter „Ohne Fragen“ eintragen → „starte in Steam die Bibliothek und such Hades“ – Edgar sollte ohne „Erlauben“ lesen und drücken, mit rotem Rahmen.
+  4. Dasselbe in Chrome muss nach „Erlauben“ fragen.

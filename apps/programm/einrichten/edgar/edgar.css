@@ -577,9 +577,11 @@ details summary::-webkit-details-marker { display: none; }
 details summary::after { content: ''; width: 0.5rem; height: 0.5rem; border: solid var(--text3); border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform 0.25s var(--feder); margin-right: 0.3rem; }
 details[open] summary::after { transform: rotate(45deg); }
 label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.82rem; color: var(--text2); margin-top: 0.6rem; }
-input, #sperr-eigene { font: inherit; font-size: 1rem; color: var(--text); background: var(--fuellung); border: 0; border-radius: 0.7rem; padding: 0.55rem 0.75rem; outline: 0; width: 100%; }
-#sperr-eigene { resize: vertical; font-family: var(--mono); font-size: 0.9rem; }
+input, #sperr-eigene, #dauer-eigene { font: inherit; font-size: 1rem; color: var(--text); background: var(--fuellung); border: 0; border-radius: 0.7rem; padding: 0.55rem 0.75rem; outline: 0; width: 100%; }
+#sperr-eigene, #dauer-eigene { resize: vertical; font-family: var(--mono); font-size: 0.9rem; }
 .zeile { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; margin-top: 0.7rem; }
+/* E316: offene Programme zum Antippen (Liste „ohne Fragen“) */
+.zeile.dauer-offen { gap: 0.4rem; margin-top: 0.5rem; }
 /* nur die Meldung in der Einrichtung – die Fehlerzeile im Gespräch (.nachricht.fehler) bekäme sonst eine Mindesthöhe
    und würde in einem vollen Verlauf auf eine Zeile gequetscht */
 p.fehler { color: var(--rot); min-height: 1.2em; margin: 0.6rem 0.6rem 0; font-size: 0.9rem; }

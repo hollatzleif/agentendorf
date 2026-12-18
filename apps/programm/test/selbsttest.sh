@@ -43,6 +43,8 @@ echo "$AUS" | grep -q 'SELBSTTEST edgar_neues wartet' || { echo "FEHLER: Edgars 
 # E312: die PC-Probe läuft mit den echten Händen durch (Bildschirm da; Musik und Mixer melden unter Linux ehrlich einen Fehler)
 echo "$AUS" | grep -q 'SELBSTTEST probe System:-- claude:FEHLER Bildschirme:ok' || { echo "FEHLER: die PC-Probe lief nicht durch"; echo "$AUS" | tail -30; exit 1; }
 echo "$AUS" | grep 'SELBSTTEST probe' | grep -q 'Mixer:FEHLER' || { echo "FEHLER: die PC-Probe meldet den fehlenden Mixer nicht"; echo "$AUS" | tail -30; exit 1; }
+# E316: Fenster als Text gibt es nur unter Windows – die Probe sagt es ehrlich (unter Xvfb ein Fehler, kein Absturz)
+echo "$AUS" | grep 'SELBSTTEST probe' | grep -q 'Fenster_lesen:FEHLER' || { echo "FEHLER: die PC-Probe hat keine Zeile „Fenster lesen“"; echo "$AUS" | tail -30; exit 1; }
 # E313: Der Käfig der Widgets hält am echten Webview – die Probe (Befehle, Netz, Elternfenster, Navigation) kommt nicht
 # hinaus. Und die Gegenprobe (dieselbe Probe OHNE Käfig) erreicht den Kanarienvogel: Die Prüfung misst wirklich etwas.
 echo "$AUS" | grep -q 'SELBSTTEST kaefig-ergebnis dicht' || { echo "FEHLER: der Käfig der Widgets ist nicht dicht (oder die Probe lief nicht)"; echo "$AUS" | tail -30; exit 1; }

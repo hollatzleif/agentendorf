@@ -70,7 +70,7 @@ const KEIN_KOPIEREN_TITEL: &[&str] = &["openvscode", "code-server", "jupyterlab"
 const KEIN_KOPIEREN_APP: &[&str] = &["agentendorf", "cursor", "windsurf", "zed", "rider", "goland", "clion", "phpstorm", "rubymine", "datagrip", "gvim", "emacs", "mstsc", "vmconnect", "windows app"];
 
 /// steht `wort` als ganzes Wort in `text`? (beide klein) – „wsl“ soll nicht auf „Newsletter“ passen
-fn als_wort(text: &str, wort: &str) -> bool {
+pub(super) fn als_wort(text: &str, wort: &str) -> bool {
     let mut ab = 0;
     while let Some(i) = text[ab..].find(wort) {
         let (a, e) = (ab + i, ab + i + wort.len());
@@ -83,7 +83,7 @@ fn als_wort(text: &str, wort: &str) -> bool {
     false
 }
 
-fn ist_terminal(pc: &mut dyn Pc, w: &Fenster) -> bool {
+pub(super) fn ist_terminal(pc: &mut dyn Pc, w: &Fenster) -> bool {
     let (t, a) = (w.titel.to_lowercase(), w.app.to_lowercase());
     if TERMINALS.iter().any(|x| als_wort(&t, x) || als_wort(&a, x)) || TERMINALS_APP.iter().any(|x| als_wort(&a, x)) {
         return true;
@@ -98,7 +98,7 @@ fn am_ende(text: &str, wort: &str) -> bool {
 }
 
 /// hier drückt das Kürzel kein „Kopieren“, und eingefügt wird nur eine Zeile
-fn kein_kopieren(w: &Fenster) -> bool {
+pub(super) fn kein_kopieren(w: &Fenster) -> bool {
     let (t, a) = (w.titel.to_lowercase(), w.app.to_lowercase());
     KEIN_KOPIEREN.iter().any(|x| am_ende(&t, x) || als_wort(&a, x)) || KEIN_KOPIEREN_TITEL.iter().any(|x| als_wort(&t, x)) || KEIN_KOPIEREN_APP.iter().any(|x| als_wort(&a, x))
 }

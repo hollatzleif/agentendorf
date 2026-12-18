@@ -222,6 +222,14 @@
               <label>Eigene Einträge (je Zeile ein Wort aus Fenstertitel oder Programmname)<textarea id="sperr-eigene" rows="4" spellcheck="false"></textarea></label>
               <div class="zeile"><button type="button" id="sperr-speichern">Sperrliste speichern</button></div>
             </details>
+            <details class="schritt" id="dauer">
+              <summary>Ohne Fragen – hier braucht Edgar kein „Erlauben“</summary>
+              <p class="leise">In diesen Programmen liest, klickt und tippt Edgar, ohne vorher zu fragen – aber nur in genau diesem Fenster, und seine Fotos zeigen nur dieses Fenster. Nie ohne Fragen: Terminals, Browser, Explorer, Systemwerkzeuge, das Dorf, Gesperrtes, Dialoge (Datei öffnen/speichern) und Knöpfe wie „Kaufen“ oder „Löschen“. Nach dem Not-Aus ruht es fünf Minuten.</p>
+              <div class="zeile dauer-offen" id="dauer-offen" hidden></div>
+              <label>Programme (je Zeile ein Name)<textarea id="dauer-eigene" rows="3" spellcheck="false"></textarea></label>
+              <p class="leise" id="dauer-nie" hidden></p>
+              <div class="zeile"><button type="button" id="dauer-speichern">Speichern</button></div>
+            </details>
           </div>
 
           <h3 class="gruppen-titel">Griffbrett</h3>

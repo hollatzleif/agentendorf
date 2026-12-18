@@ -367,6 +367,8 @@ const SELBSTTEST_JS: &str = r#"
     await offen('edgar_freie_hand', { minuten: 60 }),
     await offen('edgar_erlauben', { nonce: 'x', ja: true }),
     await offen('edgar_sperrliste', { text: '' }),
+    // E316: „ohne Fragen“ gibt nur Leif in Edgars Fenster frei
+    await offen('edgar_dauer', { text: 'steam' }),
     // E310: „Ich gehe“ meldet Leif im Dorf als weg – nur Edgars Fenster
     await offen('edgar_weg', { weg: true }),
     await offen('edgar_pc_bild', { name: '1.jpg' }),
@@ -852,7 +854,7 @@ pub fn run() {
             edgar_fenster::edgar_neu, edgar_fenster::edgar_buehne, edgar_fenster::edgar_koppeln, edgar_fenster::edgar_entkoppeln,
             edgar_fenster::edgar_dorf, edgar_fenster::edgar_aktion, edgar_fenster::edgar_dorf_zeigen,
             edgar_fenster::edgar_erlauben, edgar_fenster::edgar_freie_hand, edgar_fenster::edgar_notaus, edgar_fenster::edgar_protokoll, edgar_fenster::edgar_pc_probe,
-            edgar_fenster::edgar_pc_bild, edgar_fenster::edgar_sperrliste, edgar_fenster::edgar_weg,
+            edgar_fenster::edgar_pc_bild, edgar_fenster::edgar_sperrliste, edgar_fenster::edgar_dauer, edgar_fenster::edgar_weg,
             edgar_fenster::edgar_hinweis_weg, edgar_fenster::edgar_ablage_weg, edgar_fenster::edgar_sprechen, edgar_fenster::edgar_sprechen_abbrechen,
             edgar_fenster::edgar_widgets, edgar_fenster::edgar_widget, edgar_fenster::edgar_widget_tun, edgar_fenster::edgar_widget_erlauben,
             edgar_fenster::edgar_widget_loeschen, edgar_fenster::edgar_widget_probe, edgar_fenster::edgar_kanarie, edgar_fenster::edgar_link,

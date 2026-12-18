@@ -326,3 +326,192 @@ pub fn fenster_tat(id: u32, t: FensterTat) -> Result<(), String> {
     }
     Ok(())
 }
+
+// ───────────────────────── E316: Fenster als Text (UI Automation, lesen.rs) ─────────────────────────
+
+use windows::core::BSTR;
+use windows::Win32::System::Com::CLSCTX_INPROC_SERVER;
+use windows::Win32::System::Variant::VARIANT;
+use windows::Win32::UI::Accessibility::{
+    CUIAutomation, CUIAutomation8, ExpandCollapseState_Expanded, IUIAutomation, IUIAutomation2, IUIAutomationElement, IUIAutomationElementArray, IUIAutomationExpandCollapsePattern,
+    IUIAutomationInvokePattern, IUIAutomationSelectionItemPattern, IUIAutomationTogglePattern, IUIAutomationValuePattern, TreeScope_Descendants, UIA_BoundingRectanglePropertyId,
+    UIA_ControlTypePropertyId, UIA_ExpandCollapsePatternId, UIA_HasKeyboardFocusPropertyId, UIA_InvokePatternId, UIA_IsEnabledPropertyId, UIA_IsExpandCollapsePatternAvailablePropertyId,
+    UIA_IsInvokePatternAvailablePropertyId, UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId, UIA_IsSelectionItemPatternAvailablePropertyId, UIA_IsTogglePatternAvailablePropertyId,
+    UIA_IsValuePatternAvailablePropertyId, UIA_NamePropertyId, UIA_SelectionItemPatternId, UIA_TogglePatternId, UIA_ToggleToggleStatePropertyId, UIA_ValueIsReadOnlyPropertyId,
+    UIA_ValuePatternId, UIA_ValueValuePropertyId, UIA_PROPERTY_ID,
+};
+
+use super::lesen::{Element, ElementTat};
+
+/// so lange darf ein fremdes Programm für seine Liste brauchen (UIA fragt über Prozessgrenzen – ein hängendes
+/// Programm soll Edgars Zug nicht anhalten)
+const UIA_FRIST: std::time::Duration = std::time::Duration::from_secs(8);
+/// mehr rohe Elemente sieht sich Edgar nie an (ein großer Browser-Reiter hat Zehntausende)
+const UIA_MAX: i32 = 4000;
+
+const EIGENSCHAFTEN: &[UIA_PROPERTY_ID] = &[
+    UIA_NamePropertyId,
+    UIA_ControlTypePropertyId,
+    UIA_BoundingRectanglePropertyId,
+    UIA_IsEnabledPropertyId,
+    UIA_IsPasswordPropertyId,
+    UIA_IsOffscreenPropertyId,
+    UIA_HasKeyboardFocusPropertyId,
+    UIA_ValueValuePropertyId,
+    UIA_ValueIsReadOnlyPropertyId,
+    UIA_ToggleToggleStatePropertyId,
+    UIA_IsInvokePatternAvailablePropertyId,
+    UIA_IsTogglePatternAvailablePropertyId,
+    UIA_IsValuePatternAvailablePropertyId,
+    UIA_IsSelectionItemPatternAvailablePropertyId,
+    UIA_IsExpandCollapsePatternAvailablePropertyId,
+];
+
+fn uia_frist<T: Send + 'static>(arbeit: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        com();
+        let _ = tx.send(arbeit());
+    });
+    rx.recv_timeout(UIA_FRIST).unwrap_or_else(|_| Err("Das Programm antwortet nicht auf die Frage nach seinen Knöpfen.".into()))
+}
+
+fn uia() -> Result<IUIAutomation, String> {
+    let u: IUIAutomation = unsafe { CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER) }.or_else(|_| unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }).map_err(f)?;
+    // ein hängendes Programm bricht die Frage ab, statt sie ewig offen zu halten (gibt es ab Windows 8)
+    if let Ok(u2) = u.cast::<IUIAutomation2>() {
+        unsafe {
+            let _ = u2.SetConnectionTimeout(2000);
+            let _ = u2.SetTransactionTimeout(5000);
+        }
+    }
+    Ok(u)
+}
+
+/// alle Elemente des Fensters auf einmal, mit den Eigenschaften im Zwischenspeicher (EIN Aufruf über die Prozessgrenze)
+fn aufzaehlen(u: &IUIAutomation, id: u32) -> Result<IUIAutomationElementArray, String> {
+    unsafe {
+        let wurzel = u.ElementFromHandle(handle(id)).map_err(f)?;
+        let c = u.CreateCacheRequest().map_err(f)?;
+        for p in EIGENSCHAFTEN {
+            c.AddProperty(*p).map_err(f)?;
+        }
+        let nur_steuerelemente = u.ControlViewCondition().map_err(f)?;
+        wurzel.FindAllBuildCache(TreeScope_Descendants, &nur_steuerelemente, &c).map_err(f)
+    }
+}
+
+fn eig(e: &IUIAutomationElement, p: UIA_PROPERTY_ID) -> Option<VARIANT> {
+    unsafe { e.GetCachedPropertyValue(p).ok() }
+}
+
+fn ja(e: &IUIAutomationElement, p: UIA_PROPERTY_ID) -> bool {
+    eig(e, p).and_then(|v| bool::try_from(&v).ok()).unwrap_or(false)
+}
+
+/// ein Element aus dem Zwischenspeicher → Element (None = nicht zu sehen)
+fn element(e: &IUIAutomationElement, stelle: usize) -> Option<Element> {
+    if ja(e, UIA_IsOffscreenPropertyId) {
+        return None;
+    }
+    let r = unsafe { e.CachedBoundingRectangle() }.ok()?;
+    let (b, h) = (r.right - r.left, r.bottom - r.top);
+    if b <= 0 || h <= 0 {
+        return None;
+    }
+    let typ = unsafe { e.CachedControlType() }.map(|t| t.0).unwrap_or(0);
+    let name = unsafe { e.CachedName() }.map(|s| s.to_string()).unwrap_or_default();
+    let wert_da = ja(e, UIA_IsValuePatternAvailablePropertyId);
+    let wert = wert_da.then(|| eig(e, UIA_ValueValuePropertyId).and_then(|v| BSTR::try_from(&v).ok()).map(|s| s.to_string())).flatten();
+    let umschalten = ja(e, UIA_IsTogglePatternAvailablePropertyId);
+    let an = umschalten.then(|| eig(e, UIA_ToggleToggleStatePropertyId).and_then(|v| i32::try_from(&v).ok())).flatten().and_then(|z| match z {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    });
+    Some(Element {
+        nr: 0,
+        stelle,
+        typ,
+        name: name.chars().take(400).collect(),
+        wert: wert.map(|w| w.chars().take(400).collect()),
+        x: r.left,
+        y: r.top,
+        b: b as u32,
+        h: h as u32,
+        aktiv: unsafe { e.CachedIsEnabled() }.map(|b| b.as_bool()).unwrap_or(true),
+        druecken: ja(e, UIA_IsInvokePatternAvailablePropertyId) || umschalten || ja(e, UIA_IsSelectionItemPatternAvailablePropertyId) || ja(e, UIA_IsExpandCollapsePatternAvailablePropertyId),
+        setzen: wert_da && !ja(e, UIA_ValueIsReadOnlyPropertyId),
+        passwort: ja(e, UIA_IsPasswordPropertyId),
+        an,
+        fokus: ja(e, UIA_HasKeyboardFocusPropertyId),
+    })
+}
+
+fn liste(arr: &IUIAutomationElementArray) -> Result<Vec<(Element, IUIAutomationElement)>, String> {
+    let n = unsafe { arr.Length() }.map_err(f)?.min(UIA_MAX);
+    let mut v = Vec::new();
+    for i in 0..n {
+        let Ok(e) = (unsafe { arr.GetElement(i) }) else { continue };
+        if let Some(el) = element(&e, i as usize) {
+            v.push((el, e));
+        }
+    }
+    Ok(v)
+}
+
+/// die Steuerelemente eines Fensters (roh – lesen::aufbereiten nummeriert)
+pub fn elemente(id: u32) -> Result<Vec<Element>, String> {
+    uia_frist(move || {
+        let u = uia()?;
+        Ok(liste(&aufzaehlen(&u, id)?)?.into_iter().map(|(e, _)| e).collect())
+    })
+}
+
+/// ein Element wiederfinden und auslösen/setzen. Ok(false) = kein Muster zum Drücken (der Aufrufer klickt)
+pub fn element_tat(id: u32, ziel: Element, tat: ElementTat) -> Result<bool, String> {
+    uia_frist(move || {
+        let u = uia()?;
+        let v = liste(&aufzaehlen(&u, id)?)?;
+        let elemente: Vec<Element> = v.iter().map(|(e, _)| e.clone()).collect();
+        let gefunden = super::lesen::finden(&ziel, &elemente).ok_or("Das Element ist nicht mehr da – erst wieder pc_lesen.")?;
+        let (el, e) = v.iter().find(|(e, _)| e.stelle == gefunden.stelle).ok_or("Das Element ist nicht mehr da – erst wieder pc_lesen.")?;
+        unsafe {
+            match tat {
+                ElementTat::Setzen(t) => {
+                    if el.passwort || !el.setzen {
+                        return Err("Dieses Feld lässt sich nicht setzen.".into());
+                    }
+                    let p: IUIAutomationValuePattern = e.GetCurrentPatternAs(UIA_ValuePatternId).map_err(f)?;
+                    if p.CurrentIsReadOnly().map(|b| b.as_bool()).unwrap_or(true) {
+                        return Err("Das Feld ist schreibgeschützt.".into());
+                    }
+                    p.SetValue(&BSTR::from(t.as_str())).map_err(f)?;
+                    Ok(true)
+                }
+                ElementTat::Druecken => {
+                    if ja(e, UIA_IsInvokePatternAvailablePropertyId) {
+                        let p: IUIAutomationInvokePattern = e.GetCurrentPatternAs(UIA_InvokePatternId).map_err(f)?;
+                        p.Invoke().map_err(f)?;
+                    } else if ja(e, UIA_IsTogglePatternAvailablePropertyId) {
+                        let p: IUIAutomationTogglePattern = e.GetCurrentPatternAs(UIA_TogglePatternId).map_err(f)?;
+                        p.Toggle().map_err(f)?;
+                    } else if ja(e, UIA_IsSelectionItemPatternAvailablePropertyId) {
+                        let p: IUIAutomationSelectionItemPattern = e.GetCurrentPatternAs(UIA_SelectionItemPatternId).map_err(f)?;
+                        p.Select().map_err(f)?;
+                    } else if ja(e, UIA_IsExpandCollapsePatternAvailablePropertyId) {
+                        let p: IUIAutomationExpandCollapsePattern = e.GetCurrentPatternAs(UIA_ExpandCollapsePatternId).map_err(f)?;
+                        if p.CurrentExpandCollapseState().is_ok_and(|z| z == ExpandCollapseState_Expanded) {
+                            p.Collapse().map_err(f)?;
+                        } else {
+                            p.Expand().map_err(f)?;
+                        }
+                    } else {
+                        return Ok(false);
+                    }
+                    Ok(true)
+                }
+            }
+        }
+    })
+}

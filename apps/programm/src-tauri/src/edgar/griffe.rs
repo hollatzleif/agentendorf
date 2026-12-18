@@ -449,6 +449,9 @@ pub fn probe(pc: &mut dyn haende::Pc, o: &konfig::Ordner, zeiten: &[Value], clau
         }
         Err(e) => zeile("Fenster", Some(false), e),
     }
+    // E316: Fenster als Text – das oberste fremde Fenster einmal lesen (nichts anfassen)
+    let (ok, text) = super::lesen::probe(pc, o);
+    zeile("Fenster lesen", ok, text);
     match pc.mausort() {
         Ok((x, y)) => zeile("Maus", Some(true), format!("bei {x}/{y}")),
         Err(e) => zeile("Maus", Some(false), e),
@@ -697,6 +700,8 @@ mod tests {
             assert!(b.contains(wort), "{wort}\n{b}");
         }
         assert!(b.contains("[ok] Markiertes: Änderungszähler da"), "{b}");
+        // E316: Fenster lesen – das oberste fremde Fenster; hier gibt es nichts preis (wie ein Spiel), ohne Urteil
+        assert!(b.contains("[--] Fenster lesen: Notepad: nichts lesbar"), "{b}");
         // nichts Privates: keine Titel, kein Pfad
         assert!(!b.contains("Geheim") && !b.contains("Bitwarden") && !b.contains("/usr/bin"), "{b}");
         // der Schreibweg wurde mit demselben Wert geprüft

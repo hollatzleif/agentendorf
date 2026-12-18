@@ -367,6 +367,26 @@ pub fn edgar_sperrliste(text: Option<String>, e: State<'_, Arc<Edgar>>) -> Resul
     }))
 }
 
+/// E316: Leifs Liste „ohne Fragen“ lesen (text = None) oder speichern – dazu die offenen Programme, die darauf
+/// dürften (zum Antippen), und was beim Speichern abgewiesen wurde
+#[tauri::command]
+pub async fn edgar_dauer(text: Option<String>, e: State<'_, Arc<Edgar>>) -> Result<Value, String> {
+    let e = e.inner().clone();
+    blockierend(move || {
+        let nie = match text {
+            Some(t) => edgar::lesen::dauer_speichern(&e.ordner, &t)?,
+            None => Vec::new(),
+        };
+        let mut pc = edgar::haende::Echt::default();
+        Ok(json!({
+            "eigene": std::fs::read_to_string(e.ordner.dauer()).unwrap_or_default(),
+            "offen": edgar::lesen::kandidaten(&mut pc, &e.ordner),
+            "nie": nie,
+        }))
+    })
+    .await
+}
+
 // ───────────── E313: Widgets im Käfig ─────────────
 
 /// Käfig-Prüfung, Einmal-Karten und Brücke dieses Programmlaufs
@@ -597,7 +617,9 @@ pub fn rahmen_waechter(app: AppHandle) {
         loop {
             std::thread::sleep(std::time::Duration::from_millis(800));
             let Some(e) = app.try_state::<Arc<Edgar>>() else { continue };
-            let an = edgar::haende::gueltig(&e.ordner, edgar::haende::jetzt()).is_some();
+            // E316: auch, solange Edgar „ohne Fragen“ handelt
+            let t = edgar::haende::jetzt();
+            let an = edgar::haende::gueltig(&e.ordner, t).is_some() || edgar::lesen::steuer_aktiv(&e.ordner, t);
             if an != war {
                 war = an;
                 let h = app.clone();
