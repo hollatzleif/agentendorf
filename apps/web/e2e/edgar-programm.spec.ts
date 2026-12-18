@@ -1995,7 +1995,8 @@ test('E314: Griffbrett – die Knöpfe handeln ohne Edgar: Karte sofort auf der 
   await expect(page.locator('#buehne-titel')).toHaveText('Heute');
   await expect(page.locator('#buehne-inhalt')).toContainText('Mathe VO');
   // ein Knopf, der noch läuft, nimmt keinen zweiten Tipp an – ein anderer schon
-  await setze(page, '__knopfPause', 500);
+  // Pausen großzügig: am langsamen CI-Rechner war der Knopf nach 900 ms schon fertig, bevor geprüft wurde (E317)
+  await setze(page, '__knopfPause', 3000);
   await knoepfe.nth(1).click();
   await knoepfe.nth(1).click({ force: true });
   await knoepfe.nth(3).click();
@@ -2004,7 +2005,7 @@ test('E314: Griffbrett – die Knöpfe handeln ohne Edgar: Karte sofort auf der 
   expect((await befehle(page, 'edgar_knopf')).map((a) => a.id)).toEqual(['todos', 'pomodoro', 'pomodoro', 'pomodoro', 'heute', 'todos', 'buergermeister']);
   // die Sperre hängt am Knopf, nicht am Knoten: Wird die Leiste neu gebaut, während er läuft (ein neuer Knopf kommt
   // dazu), nimmt er weiter keinen zweiten Tipp an
-  await setze(page, '__knopfPause', 900);
+  await setze(page, '__knopfPause', 8000);
   await knoepfe.nth(1).click();
   await hilfe(page, '__knopfVorschlag', { id: 'eigen-neu', titel: 'Leise', eigen: true, buehne: false, schritte: ['Musik: Pause'], tut: { text: 'Musik: Pause' } });
   await page.locator('#knopf-vorschlag').getByRole('button', { name: 'Anlegen' }).click();
