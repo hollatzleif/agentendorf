@@ -191,6 +191,13 @@ export function CodehausVsCodeStart() {
           <span className="leise">Das vollständige VS Code des Codehauses – mit Erweiterungen, Debugger und Terminal. Geht auch im Programm und am Handy.</span>
         </p>
       )}
+      {d?.eingerichtet && (
+        <p className="leise" data-testid="vscode-weiterlaufen">
+          VS Code bleibt offen, während du im Dorf woanders bist. Was lange laufen soll (etwa <code>claude</code>), starte im
+          Terminal von VS Code: Es läuft in tmux auf dem Server weiter, auch wenn kein Gerät offen ist – beim nächsten Terminal
+          bist du wieder drin (Strg+B D lässt los, ohne zu beenden).
+        </p>
+      )}
       {d?.fehler && <p className="fehler">{d.fehler}</p>}
       {d?.eingerichtet && (
         <>

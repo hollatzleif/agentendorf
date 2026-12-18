@@ -35,7 +35,7 @@ RUN apt-get update -q \
  && apt-get install -y -q --no-install-recommends \
       git gh openssh-client build-essential pkg-config \
       python3 python3-pip python3-venv python3-dev \
-      ripgrep jq less nano procps unzip zip xz-utils wget sqlite3 tini \
+      ripgrep jq less nano procps unzip zip xz-utils wget sqlite3 tini tmux \
  && rm -rf /var/lib/apt/lists/*
 
 RUN set -eu; \
@@ -70,8 +70,9 @@ ENV HOME=/arbeit/.heim \
     EDITOR=nano
 WORKDIR /app
 COPY --from=bau /bau/apps/werkstatt/dist ./
-COPY apps/coding/start.sh apps/coding/gesund.sh ./
-RUN chmod 755 start.sh gesund.sh && mkdir -p /claude-konfig /arbeit /vault && chown node:node /claude-konfig /arbeit
+# E317: dauer-terminal.sh + tmux.conf – das Standard-Terminal in VS Code läuft auf dem Server weiter
+COPY apps/coding/start.sh apps/coding/gesund.sh apps/coding/dauer-terminal.sh apps/coding/tmux.conf ./
+RUN chmod 755 start.sh gesund.sh dauer-terminal.sh && chmod 644 tmux.conf && mkdir -p /claude-konfig /arbeit /vault && chown node:node /claude-konfig /arbeit
 USER node
 EXPOSE 3000 4000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s CMD ["/app/gesund.sh"]

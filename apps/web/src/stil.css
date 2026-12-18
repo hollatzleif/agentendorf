@@ -1833,6 +1833,12 @@ a.datei-karte:hover { border-color: var(--gruen-dunkel); }
 .vs-mitte { flex: 1; min-height: 0; display: flex; position: relative; }
 .vs-buehne { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
 .vs-rahmen { flex: 1; width: 100%; min-height: 0; border: 0; background: #1f1f1f; }
+/* E317: Den Rahmen hält der Wirt fest über dem Platz der Seite – verlässt Leif die Seite, bleibt VS Code geladen
+   (unsichtbar, inert). z-index 0 und als Erstes in der App: Menüs, Blätter und Meldungen liegen weiter darüber. */
+.vs-platz { flex: 1; min-height: 0; }
+.vs-wirt { position: fixed; z-index: 0; display: flex; }
+.vs-wirt .vs-rahmen { height: 100%; }
+.vs-wirt.versteckt { visibility: hidden; pointer-events: none; }
 .vs-text { margin: 1rem; max-width: 46rem; }
 .vs-haengt { position: absolute; left: 50%; bottom: 1rem; transform: translateX(-50%); width: min(34rem, calc(100% - 2rem)); margin: 0; padding: 0.6rem 0.9rem; background: color-mix(in srgb, #fff7dd var(--hell-anteil), var(--flaeche)); border: 2px solid #b98a00; border-radius: 12px; color: var(--text); }
 .vs-panel { width: min(26rem, 100%); flex: none; border-left: 2px solid var(--rand); background: var(--karte); overflow-y: auto; padding: 0.6rem 0.8rem 1.5rem; }

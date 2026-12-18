@@ -64,6 +64,14 @@ drin claude --version | grep -q "^$V " || fehler "claude --version: $(drin claud
 drin sh -c 'git --version && gh --version && node --version && npm --version && pnpm --version && python3 --version && pip --version && rg --version && jq --version && gcc --version && make --version' > "$TMP/werkzeuge.log" 2>&1 \
   || fehler "ein Werkzeug fehlt: $(tail -3 "$TMP/werkzeuge.log")"
 ok "claude $V, git, gh, node/npm/pnpm, python3/pip, rg, jq, gcc, make vorhanden"
+# E317: das Standard-Terminal in VS Code läuft in tmux weiter (dauer-terminal.sh + tmux.conf im Image, Profil in den Rechner-Einstellungen)
+drin jq -e '.["terminal.integrated.defaultProfile.linux"] == "läuft weiter (tmux)" and .["terminal.integrated.profiles.linux"]["läuft weiter (tmux)"].path == "/app/dauer-terminal.sh"' /arbeit/.heim/.openvscode-server/data/Machine/settings.json >/dev/null \
+  || fehler "Terminal-Voreinstellung (tmux) fehlt in den Rechner-Einstellungen von VS Code"
+drin sh -c 'export TMUX_TMPDIR="$TMPDIR/tmux-rauch" && mkdir -p "$TMUX_TMPDIR" && tmux -f /app/tmux.conf new-session -d -s rauch "sleep 30" && tmux show -gv default-terminal && tmux show -gv mouse && tmux kill-server' > "$TMP/tmux.log" 2>&1 \
+  || fehler "tmux startet nicht: $(cat "$TMP/tmux.log")"
+grep -q '256color' "$TMP/tmux.log" && grep -qx 'on' "$TMP/tmux.log" || fehler "tmux.conf greift nicht: $(cat "$TMP/tmux.log")"
+drin sh -c 'test -x /app/dauer-terminal.sh && command -v script >/dev/null' || fehler "dauer-terminal.sh oder script fehlt"
+ok "tmux im Image, Standard-Terminal von VS Code läuft darin weiter"
 
 # Arbeiten wie ein Agent: git mit Namen aus coding.env, GitHub-Anmeldung über gh, venv, npm-Global im Heimordner, Ausführen in TMPDIR
 drin sh -c 'cd /arbeit/rauch && git init -q && echo hallo > a.txt && git add a.txt && git commit -qm "Rauchtest" && git log -1 --format="%an <%ae>"' | grep -qx 'Rauch Test <rauch@example.org>' || fehler "git commit mit Namen/E-Mail"

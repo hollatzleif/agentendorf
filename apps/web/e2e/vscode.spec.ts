@@ -80,6 +80,70 @@ test('VS Code in der App: eingebettet über die Einmal-Karte, eigener Ursprung, 
   await tab.close();
 });
 
+test('E317: VS Code läuft weiter, wenn Leif die Seite verlässt – derselbe Rahmen, unsichtbar und inert; „Beenden“ schließt es erst nach Rückfrage', async ({ page, request }) => {
+  await request.post(`${CODING}/_test/projekte`, { data: [{ name: 'dauerlauf', git: false, geaendert: Date.now() }] });
+  await anmelden(page);
+  await page.goto('/codehaus/vscode?projekt=dauerlauf');
+  const rahmen = page.getByTestId('vscode-rahmen');
+  const innen = page.frameLocator('[data-testid="vscode-rahmen"]');
+  await expect(innen.locator('#projekt')).toHaveText('dauerlauf');
+  const src = await rahmen.getAttribute('src');
+  const dokument = () => page.frames().find((f) => f.url().startsWith(CODING))!;
+  // eine Marke im Dokument: Kommt sie zurück, wurde VS Code nicht neu geladen (auf dem Server liefe die Erweiterung weiter)
+  await dokument().evaluate(() => ((window as unknown as { marke: number }).marke = 42));
+  // der Rahmen liegt genau auf dem Platz der Seite
+  const lage = async () => {
+    const a = (await rahmen.boundingBox())!;
+    const b = (await page.getByTestId('vscode-platz').boundingBox())!;
+    return Math.abs(a.x - b.x) + Math.abs(a.y - b.y) + Math.abs(a.width - b.width) + Math.abs(a.height - b.height);
+  };
+  await expect.poll(lage).toBeLessThan(3);
+
+  // in der App woanders hin: VS Code bleibt geladen, aber unsichtbar und ohne Tasten
+  await page.getByTitle('Zurück zum Codehaus').click();
+  await expect(page).toHaveURL(/\/gebaeude\/Codehaus/);
+  await expect(rahmen).toHaveCount(1);
+  await expect(rahmen).toBeHidden();
+  await expect(page.getByTestId('vscode-wirt')).toHaveAttribute('inert', '');
+  // über die Übersicht zurück (ohne Projekt in der Adresse): dasselbe Dokument, dasselbe Projekt
+  await page.goto('/gebaeude/Codehaus?reiter=vscode').catch(() => undefined);
+  await expect(rahmen).toHaveCount(0); // ein echtes Neuladen der App schließt VS Code – darum ab hier nur innerhalb der App
+  await page.goto('/codehaus/vscode?projekt=dauerlauf');
+  await expect(innen.locator('#projekt')).toHaveText('dauerlauf');
+  const src2 = await rahmen.getAttribute('src');
+  expect(src2).not.toBe(src);
+  await dokument().evaluate(() => ((window as unknown as { marke: number }).marke = 7));
+  await page.getByTitle('Zurück zum Codehaus').click();
+  await page.getByRole('button', { name: 'VS Code', exact: true }).click();
+  await page.getByTestId('vscode-seite-oeffnen').click();
+  await expect(page).toHaveURL(/\/codehaus\/vscode$/);
+  await expect(rahmen).toBeVisible();
+  await expect(page.getByTestId('vscode-wirt')).not.toHaveAttribute('inert', '');
+  expect(await rahmen.getAttribute('src')).toBe(src2);
+  expect(await dokument().evaluate(() => (window as unknown as { marke: number }).marke)).toBe(7);
+  await expect(page.getByLabel('Projektordner')).toHaveValue('dauerlauf');
+  await expect.poll(lage).toBeLessThan(3);
+  // Browser-Zurück ebenso
+  await page.goBack();
+  await expect(rahmen).toBeHidden();
+  await page.goForward();
+  await expect(rahmen).toBeVisible();
+  expect(await dokument().evaluate(() => (window as unknown as { marke: number }).marke)).toBe(7);
+
+  // Beenden: erst Rückfrage, dann ist VS Code zu und öffnet sich hier nicht von selbst wieder
+  await page.getByTestId('vscode-beenden').click();
+  await expect(page.getByTestId('vscode-beenden')).toContainText('Wirklich beenden?');
+  await expect(rahmen).toHaveCount(1);
+  await page.getByTestId('vscode-beenden').click();
+  await expect(rahmen).toHaveCount(0);
+  await expect(page.getByTestId('vscode-zu')).toContainText('VS Code ist beendet.');
+  await page.waitForTimeout(500);
+  await expect(rahmen).toHaveCount(0);
+  await page.getByTestId('vscode-oeffnen').click();
+  await expect(innen.locator('#projekt')).toHaveText('dauerlauf');
+  await request.post(`${CODING}/_test/projekte`, { data: [] });
+});
+
 test('VS Code in der App: Inhalt im Rahmen kann die Dorf-App nicht wegleiten und nicht auslesen', async ({ page, request }) => {
   await request.post(`${CODING}/_test/projekte`, { data: [{ name: 'ausbruch', git: false, geaendert: Date.now() }] });
   await anmelden(page);

@@ -4029,3 +4029,25 @@ Leifs größte Bremse war „PC-Bedienung zäh“. E312 hat die Zahl der Modellr
   - `dauer.txt`, `erlaubnis.json`, `sperrliste.txt`, `notaus.json`, `knoepfe.json` stehen auf der festen Sperrliste: In einem Editor geöffnet, sind sie geschwärzt und nicht zu bedienen. Bleibt als Grenze: Mit voller Erlaubnis könnte Edgar die Dateien auf Umwegen ändern (umbenennen, anderes Programm) – das gilt seit E298 für die Erlaubnis selbst, und volle Erlaubnis gibt nur Leif.
   - Bleibt als Grenze: Fenster, die xcap nicht aufzählt (Kontextmenüs, Hinweise ohne Titel), werden auf Fotos nicht geschwärzt, wenn sie über dem freigegebenen Fenster liegen. Klicks dorthin verhindert `punkt_gehoert`.
   - Tests dazu: `finden_nur_genau_dasselbe`, `heikel_auch_hinter_dem_abgeschnittenen_namen`, `ohne_fragen_prueft_was_wirklich_dort_liegt`, `nie_in_passwortfelder_und_nie_weiter_in_gesperrtes`, verschobenes Fenster in `ohne_muster_ein_klick_auf_die_mitte`.
+
+## E317 (18.12.) – Codehaus: VS Code bleibt offen, das Terminal läuft auf dem Server weiter
+
+**Anlass:** Leif programmiert im Codehaus mit dem Claude-Agenten in VS Code. Verlässt er das Codehaus oder wechselt das Fenster, bricht alles ab – obwohl VS Code auf dem Server läuft. Leif: „Beides bauen“ (App hält VS Code offen + Terminal mit tmux).
+
+- **Warum es abbrach (im Quelltext von openvscode-server 1.109.5 nachgelesen):**
+  - Die Dorf-App hängte den Rahmen beim Verlassen von `/codehaus/vscode` aus. Ein geordnetes Schließen des Fensters schickt VS Code ein „Disconnect“; der Server beendet daraufhin den Erweiterungs-Host sofort (`onDidDispose → onTerminate('renderer disconnected')`). Mit ihm endet die Claude-Erweiterung und alles, was sie gerade tut.
+  - Reißt dagegen nur die Verbindung ab (Netz weg, Gerät schläft), wartet der Server bis zu 3 h (`ReconnectionGraceTime`) – jede neue Verbindung kürzt das aber auf 5 min. Darauf lässt sich nichts bauen.
+  - Das eigentliche Terminal ist ein Prozess auf dem Server (pty-Host) und überlebt beides – aber VS Code räumt es weg, wenn kein Fenster es wieder aufnimmt.
+- **Teil 1 – die App hält VS Code offen (`apps/web/src/codehaus/vscodeWirt.tsx`):**
+  - EIN Rahmen für die ganze App: `VsCodeWirt` sitzt ganz oben in `App.tsx`, die Seite zeigt nur einen Platzhalter (`VsCodePlatz`). Der Rahmen liegt fest (`position: fixed`) über dem sichtbaren Platzhalter (ResizeObserver, Scroll/Größe, zur Sicherheit alle 700 ms).
+  - Ohne sichtbaren Platzhalter: unsichtbar, `inert`, `aria-hidden`, Fokus weg – er bleibt aber im Dokument und wird NIE umgehängt (ein Umhängen lädt einen iframe neu).
+  - Regeln aus E205 unverändert: dieselbe `sandbox` ohne `allow-top-navigation`, nur die Einmal-Adresse, keine postMessage-Brücke, eigener Ursprung.
+  - Neu laden/Projektwechsel laden VS Code neu (sagt der Titel der Knöpfe). „Beenden“ (mit Rückfrage) schließt es wirklich; danach öffnet die Seite es nicht von selbst wieder, sondern bietet „VS Code öffnen“ (letztes Projekt).
+  - Grenze: Schließt Leif die App/den Tab oder lädt die ganze App neu, ist VS Code zu wie bisher – darum Teil 2.
+- **Teil 2 – tmux im Codehaus (`apps/coding/dauer-terminal.sh`, `tmux.conf`):**
+  - `start.sh` trägt in die Rechner-Einstellungen von VS Code (`~/.openvscode-server/data/Machine/settings.json`, mit jq) das Profil „läuft weiter (tmux)“ ein und macht es zum Standard, aber nur, wenn Leif keinen eigenen Standard gesetzt hat (`//=`); ist die Datei kein reines JSON (Kommentare), bleibt sie unberührt.
+  - `dauer-terminal.sh` hängt sich an die älteste tmux-Sitzung, an der gerade niemand hängt, sonst legt es eine neue an. Ein `claude` darin läuft weiter, auch wenn kein Gerät offen ist; das nächste Terminal ist wieder drin. Ohne tmux: normale Shell.
+  - `tmux.conf`: Maus an, 50 000 Zeilen Verlauf, Farben, Leiste „läuft auf dem Server weiter │ Strg+B D: loslassen“. Eigene `~/.tmux.conf` gewinnt.
+  - Sicherheit: nichts Neues nach außen – tmux läuft im selben Container mit denselben Rechten wie das VS-Code-Terminal; der Socket liegt in `TMPDIR` (Codehaus-eigen, beim Start geleert).
+  - Grenze: Die Claude-Erweiterung selbst (Seitenleiste) hängt weiter am offenen VS-Code-Fenster. Was ohne Gerät weiterlaufen soll, startet Leif im Terminal (`claude`).
+- **Tests:** e2e `vscode.spec.ts` „E317“ (Merker im Rahmen-Dokument überlebt Navigation und Zurück/Vor, versteckt + `inert`, Lage = Platzhalter, Projekt bleibt, Beenden mit Rückfrage öffnet nicht von selbst); `apps/coding/test/start-test.sh` (Einstellungen eingetragen, Leifs eigene bleiben, dauer-terminal.sh mit echtem tmux: älteste freie Sitzung, sonst neue, überlebt das Ende des Terminals); Rauchtest des Images (tmux, Profil, tmux.conf greift).

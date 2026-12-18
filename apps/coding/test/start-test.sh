@@ -10,7 +10,7 @@ RUNNER="$WURZEL/apps/werkstatt/dist/runner.js"
 [ -f "$RUNNER" ] || { echo "Erst bauen: pnpm --filter @dorf/werkstatt build" >&2; exit 1; }
 TMP=$(mktemp -d)
 PIDS=()
-aufraeumen() { for p in "${PIDS[@]:-}"; do [ -z "$p" ] || kill "$p" 2>/dev/null || true; done; rm -rf "$TMP"; }
+aufraeumen() { for p in "${PIDS[@]:-}"; do [ -z "$p" ] || kill "$p" 2>/dev/null || true; done; [ -z "${TMUX_TMPDIR:-}" ] || tmux kill-server 2>/dev/null || true; rm -rf "$TMP"; }
 trap aufraeumen EXIT
 ok() { printf '  ✓ %s\n' "$*"; }
 fehler() { printf '  ✗ %s\n' "$*" >&2; [ ! -f "$TMP/log" ] || cat "$TMP/log" >&2; exit 1; }
@@ -83,6 +83,11 @@ E=$(curl -fs -H "x-werkstatt-geheimnis: $GEHEIMNIS" "http://127.0.0.1:$PORT_R/er
 jq -e --arg id "attrappe.ordner-$(printf '%s' "$ORDNER" | od -An -tx1 | tr -d ' \n')" '.erweiterungen == [{ id: $id, version: "1.0.0" }]' <<<"$E" >/dev/null || fehler "Runner fragt die Erweiterungen nicht im Datenordner von VS Code ab: $E"
 ok "Erweiterungen: nur mit Geheimnis; Runner nutzt Programm und Datenordner des laufenden VS Code"
 
+# E317: Standard-Terminal in VS Code läuft auf dem Server weiter (tmux) – in den Rechner-Einstellungen im Datenordner
+M="$ORDNER/data/Machine/settings.json"
+jq -e --arg p "$(cd "$HIER/.." && pwd)/dauer-terminal.sh" '.["terminal.integrated.profiles.linux"]["läuft weiter (tmux)"].path == $p and .["terminal.integrated.defaultProfile.linux"] == "läuft weiter (tmux)"' "$M" >/dev/null || fehler "Terminal-Voreinstellung fehlt: $(cat "$M")"
+ok "VS Code: Standard-Terminal ist das, das weiterläuft (tmux)"
+
 # E195: VS Code lauscht nur lokal, nach außen führt das Tor im Runner – und das Dorf kann offene Verbindungen kappen
 jq -e '.args | index("127.0.0.1") != null and index("0.0.0.0") == null' <<<"$U" >/dev/null || fehler "VS Code lauscht nicht nur lokal: $U"
 [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT_I/")" = 403 ] || fehler "VS Code antwortet lokal nicht"
@@ -116,6 +121,8 @@ ok "endet VS Code, endet alles (Neustart durch Docker)"
 # E195: Geheimnisse aus der eingehängten Datei (CODING_KONFIG) statt aus der Umgebung – nur die sechs bekannten Namen,
 # Werte wörtlich (nichts wird als Shell ausgewertet), fremde Zeilen bleiben draußen
 K="$TMP/coding.env"
+# E317: Leifs eigene Wahl und eigene Profile bleiben beim nächsten Start
+printf '{"terminal.integrated.defaultProfile.linux":"bash","terminal.integrated.profiles.linux":{"meins":{"path":"zsh"}},"editor.fontSize":15}\n' > "$M"
 printf '# Kommentar\nCODING_GEHEIMNIS=%s\nVSCODE_TOKEN=%s\nGH_TOKEN=ghp_ausdatei\nGIT_NAME=Leif $(touch %s/boese) Datei\nGIT_EMAIL=datei@example.org\nANTHROPIC_API_KEY=darf-nicht\nCLAUDE_CODE_OAUTH_TOKEN=abo-datei\r\n' "$GEHEIMNIS" "$TOKEN" "$TMP" > "$K"
 starten CODING_KONFIG="$K" > "$TMP/log" 2>&1 &
 HAUPT=$!
@@ -135,4 +142,39 @@ pkill -f "vscode-attrappe.mjs --host 127.0.0.1 --port $PORT_I" || fehler "VS-Cod
 for _ in $(seq 1 50); do kill -0 "$HAUPT" 2>/dev/null || break; sleep 0.2; done
 if starten CODING_KONFIG="$TMP/gibt-es-nicht" > "$TMP/log" 2>&1; then fehler "startet mit fehlender Geheimnis-Datei"; fi
 ok "Geheimnisse aus der eingehängten Datei: nur bekannte Namen, wörtlich, nichts ausgeführt"
+jq -e '.["terminal.integrated.defaultProfile.linux"] == "bash" and .["terminal.integrated.profiles.linux"].meins.path == "zsh" and (.["terminal.integrated.profiles.linux"] | has("läuft weiter (tmux)")) and .["editor.fontSize"] == 15' "$M" >/dev/null || fehler "start.sh überschreibt Leifs Einstellungen: $(cat "$M")"
+ok "Leifs eigene Terminal-Wahl und Einstellungen bleiben"
+
+# E317: dauer-terminal.sh – hängt sich an die älteste Sitzung, an der niemand hängt; sonst eine neue; sie überlebt das Terminal
+if command -v tmux >/dev/null && command -v script >/dev/null; then
+  export TMUX_TMPDIR="$TMP/tmux"
+  mkdir -p "$TMUX_TMPDIR"
+  # LANG wie im Image (ohne UTF-8 ersetzt tmux Umlaute)
+  T=(env -u TMUX TMUX_TMPDIR="$TMUX_TMPDIR" HOME="$TMP/arbeit/.heim" SHELL=/bin/bash LANG=C.UTF-8)
+  TERMINALS=()
+  terminal() { "${T[@]}" script -qfc "bash $HIER/../dauer-terminal.sh" /dev/null < <(sleep 60) > /dev/null 2>&1 & PIDS+=("$!"); TERMINALS+=("$!"); }
+  "${T[@]}" tmux -f "$HIER/../tmux.conf" new-session -d -s alt 'sleep 300'
+  sleep 1.1
+  "${T[@]}" tmux new-session -d -s neuer 'sleep 300'
+  terminal
+  for _ in $(seq 1 50); do [ "$("${T[@]}" tmux display -p -t =alt: '#{session_attached}' 2>/dev/null)" = 1 ] && break; sleep 0.1; done
+  [ "$("${T[@]}" tmux display -p -t =alt: '#{session_attached}')" = 1 ] || fehler "Terminal hängt sich nicht an die älteste freie Sitzung"
+  [ "$("${T[@]}" tmux display -p -t =neuer: '#{session_attached}')" = 0 ] || fehler "Terminal hängt an der falschen Sitzung"
+  terminal
+  for _ in $(seq 1 50); do [ "$("${T[@]}" tmux display -p -t =neuer: '#{session_attached}' 2>/dev/null)" = 1 ] && break; sleep 0.1; done
+  [ "$("${T[@]}" tmux display -p -t =neuer: '#{session_attached}')" = 1 ] || fehler "zweites Terminal nimmt nicht die nächste freie Sitzung"
+  terminal
+  for _ in $(seq 1 50); do [ "$("${T[@]}" tmux list-sessions 2>/dev/null | wc -l)" = 3 ] && break; sleep 0.1; done
+  [ "$("${T[@]}" tmux list-sessions | wc -l)" = 3 ] || fehler "sind alle belegt, beginnt keine neue Sitzung"
+  [ "$("${T[@]}" tmux show -gv status-left)" = ' läuft auf dem Server weiter │ ' ] || fehler "tmux.conf des Codehauses gilt nicht"
+  # die Terminals enden (VS Code schließt das Fenster) – die Sitzungen laufen weiter
+  kill "${TERMINALS[@]}" 2>/dev/null || true
+  for _ in $(seq 1 50); do [ "$("${T[@]}" tmux list-sessions -F '#{session_attached}' | sort -u)" = 0 ] && break; sleep 0.1; done
+  [ "$("${T[@]}" tmux list-sessions -F '#{session_attached}' | sort -u)" = 0 ] || fehler "Terminals hängen noch"
+  [ "$("${T[@]}" tmux list-sessions | wc -l)" = 3 ] || fehler "Sitzungen enden mit dem Terminal"
+  "${T[@]}" tmux kill-server
+  ok "dauer-terminal.sh: älteste freie Sitzung, sonst neue; überlebt das Ende des Terminals"
+else
+  echo "  – tmux/script fehlt hier: dauer-terminal.sh nicht geprüft (der Rauchtest prüft es im Image)"
+fi
 echo "Alle Prüfungen bestanden."

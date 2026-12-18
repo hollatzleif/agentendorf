@@ -22,6 +22,7 @@ import { useDesign } from './apple/design';
 import { AppleSchale } from './apple/Schale';
 import { LetzteChats } from './komponenten/LetzteChats';
 import { BibliothekarWirt } from './reader/BibliothekarWirt';
+import { VsCodeWirt } from './codehaus/vscodeWirt';
 import { Toast } from './komponenten/Toast';
 import { AblageKnopf } from './ablage/Ablage';
 import { EdgeKnopf } from './komponenten/EdgeKnopf';
@@ -74,6 +75,8 @@ export function App() {
   if (location.pathname === '/schnell') return <Schnelleingabe />;
   return (
     <>
+      {/* E317: hält VS Code offen, auch wenn Leif die VS-Code-Seite verlässt – als Erstes, damit alles andere darüber liegt */}
+      <VsCodeWirt />
       <ProgrammMeldungen />
       <KirchturmGlocke />
       <Befehlspalette />

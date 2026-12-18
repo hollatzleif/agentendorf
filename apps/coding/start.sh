@@ -45,6 +45,21 @@ if [ -n "${GH_TOKEN:-}" ]; then
   done
 fi
 
+# E317: Standard-Terminal in VS Code = eins, das auf dem Server weiterläuft (tmux, dauer-terminal.sh) – ein `claude` darin
+# arbeitet weiter, wenn kein Gerät das Codehaus offen hat. In den Rechner-Einstellungen des Servers; Leifs eigene Wahl
+# (defaultProfile) bleibt, nur unser Profil wird jedes Mal auf den aktuellen Pfad gesetzt. Kein reines JSON → nichts anfassen.
+MASCHINE="$HOME/.openvscode-server/data/Machine/settings.json"
+DAUER="$(cd "$(dirname "$0")" && pwd)/dauer-terminal.sh"
+mkdir -p "$(dirname "$MASCHINE")"
+[ -s "$MASCHINE" ] || printf '{}\n' > "$MASCHINE"
+if neu=$(jq --arg p "$DAUER" '
+    .["terminal.integrated.profiles.linux"] = ((.["terminal.integrated.profiles.linux"] // {}) + { "läuft weiter (tmux)": { path: $p, icon: "server" } })
+    | .["terminal.integrated.defaultProfile.linux"] //= "läuft weiter (tmux)"' "$MASCHINE" 2>/dev/null); then
+  printf '%s\n' "$neu" > "$MASCHINE.neu" && mv "$MASCHINE.neu" "$MASCHINE"
+else
+  echo "Codehaus: $MASCHINE ist kein reines JSON – Terminal-Voreinstellung (tmux) nicht gesetzt." >&2
+fi
+
 TOKEN_DATEI=$(mktemp /tmp/vscode-token.XXXXXX)
 chmod 600 "$TOKEN_DATEI"
 printf '%s' "$VSCODE_TOKEN" > "$TOKEN_DATEI"
