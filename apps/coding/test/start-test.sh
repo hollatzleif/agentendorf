@@ -149,8 +149,8 @@ ok "Leifs eigene Terminal-Wahl und Einstellungen bleiben"
 if command -v tmux >/dev/null && command -v script >/dev/null; then
   export TMUX_TMPDIR="$TMP/tmux"
   mkdir -p "$TMUX_TMPDIR"
-  # LANG wie im Image (ohne UTF-8 ersetzt tmux Umlaute)
-  T=(env -u TMUX TMUX_TMPDIR="$TMUX_TMPDIR" HOME="$TMP/arbeit/.heim" SHELL=/bin/bash LANG=C.UTF-8)
+  # LANG wie im Image (ohne UTF-8 ersetzt tmux Umlaute), TERM wie in VS Code (ohne TERM verweigert tmux; die CI hat keins)
+  T=(env -u TMUX TMUX_TMPDIR="$TMUX_TMPDIR" HOME="$TMP/arbeit/.heim" SHELL=/bin/bash LANG=C.UTF-8 TERM=xterm-256color)
   TERMINALS=()
   terminal() { "${T[@]}" script -qfc "bash $HIER/../dauer-terminal.sh" /dev/null < <(sleep 60) > /dev/null 2>&1 & PIDS+=("$!"); TERMINALS+=("$!"); }
   "${T[@]}" tmux -f "$HIER/../tmux.conf" new-session -d -s alt 'sleep 300'
@@ -173,7 +173,10 @@ if command -v tmux >/dev/null && command -v script >/dev/null; then
   [ "$("${T[@]}" tmux list-sessions -F '#{session_attached}' | sort -u)" = 0 ] || fehler "Terminals hängen noch"
   [ "$("${T[@]}" tmux list-sessions | wc -l)" = 3 ] || fehler "Sitzungen enden mit dem Terminal"
   "${T[@]}" tmux kill-server
-  ok "dauer-terminal.sh: älteste freie Sitzung, sonst neue; überlebt das Ende des Terminals"
+  # ohne TERM: ein gewöhnliches Terminal statt eines toten
+  [ "$(env -u TMUX -u TERM TMUX_TMPDIR="$TMUX_TMPDIR" SHELL=/bin/echo bash "$HIER/../dauer-terminal.sh")" = '-l' ] || fehler "ohne TERM kein gewöhnliches Terminal"
+  ! "${T[@]}" tmux list-sessions >/dev/null 2>&1 || fehler "ohne TERM wurde trotzdem eine tmux-Sitzung angelegt"
+  ok "dauer-terminal.sh: älteste freie Sitzung, sonst neue; überlebt das Ende des Terminals; ohne TERM gewöhnliches Terminal"
 else
   echo "  – tmux/script fehlt hier: dauer-terminal.sh nicht geprüft (der Rauchtest prüft es im Image)"
 fi

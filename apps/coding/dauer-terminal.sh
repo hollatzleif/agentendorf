@@ -10,6 +10,9 @@ set -u
 SHELL=${SHELL:-/bin/bash}
 # ohne tmux (sollte im Image nie fehlen): ein gewöhnliches Terminal statt gar keins
 command -v tmux >/dev/null 2>&1 || exec "$SHELL" -l
+# ohne brauchbares TERM (VS Code setzt immer xterm-256color) verweigert tmux mit „terminal does not support clear“ –
+# dann lieber ein gewöhnliches Terminal als ein totes
+case "${TERM:-dumb}" in dumb|unknown) exec "$SHELL" -l ;; esac
 konf="$HOME/.tmux.conf"
 [ -f "$konf" ] || konf="$(cd "$(dirname "$0")" && pwd)/tmux.conf"
 frei=$(tmux list-sessions -F '#{session_attached} #{session_created} #{session_name}' 2>/dev/null | awk '$1 == 0 { $1 = ""; print substr($0, 2) }' | sort -n | head -n 1 | cut -d' ' -f2-)
