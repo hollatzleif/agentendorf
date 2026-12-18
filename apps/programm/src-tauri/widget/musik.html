@@ -1,0 +1,104 @@
+<!-- Musik: was läuft, Zurück / Pause / Weiter, Lautstärke. Rechte: medien, mixer -->
+<style>
+  body { display: flex; flex-direction: column; justify-content: center; gap: 1.1rem; min-height: 100vh; padding-top: 0.6rem; }
+  #titel { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.02em; }
+  .knoepfe { gap: 1.2rem; }
+  #laut { max-width: 30rem; width: 100%; margin: 0 auto; }
+</style>
+<div class="spalte mitte" style="gap: 0.2rem">
+  <div id="titel" class="kurz">…</div>
+  <div id="von" class="leise kurz"></div>
+</div>
+<div class="reihe mitte knoepfe">
+  <button id="zurueck" class="rund" type="button" aria-label="Voriger Titel"></button>
+  <button id="spiel" class="rund gross haupt" type="button" aria-label="Wiedergabe an oder aus"></button>
+  <button id="weiter" class="rund" type="button" aria-label="Nächster Titel"></button>
+</div>
+<div id="laut" class="reihe">
+  <button id="stumm" class="rund" type="button" aria-label="Ton an oder aus"></button>
+  <input id="regler" type="range" min="0" max="100" step="1" aria-label="Lautstärke" />
+  <span id="prozent" class="leise zahl" style="width: 3.2rem; text-align: right"></span>
+</div>
+<script>
+  const $ = (id) => document.getElementById(id);
+  $('zurueck').append(edgar.symbol('zurueck'));
+  $('weiter').append(edgar.symbol('weiter'));
+  let spielt = null;
+  let stumm = false;
+  let zieht = 0; // solange Leif am Regler zieht, überschreibt der Stand ihn nicht
+
+  function medienZeigen(m, fehler) {
+    spielt = m ? m.spielt : null;
+    $('titel').textContent = m && m.titel ? m.titel : fehler ? 'Hier nicht zu sehen' : m ? m.programm || 'Wiedergabe' : 'Gerade läuft nichts';
+    $('von').textContent = m ? [m.interpret, m.titel ? m.programm : ''].filter(Boolean).join(' · ') : fehler ? 'Die Tasten gehen trotzdem.' : '';
+    $('spiel').replaceChildren(edgar.symbol(spielt ? 'pause' : 'start'));
+  }
+  function mixerZeigen(x, fehler) {
+    const g = x && x.gesamt;
+    $('laut').hidden = !g;
+    if (!g) return;
+    stumm = g.stumm;
+    $('stumm').replaceChildren(edgar.symbol(stumm ? 'stumm' : 'ton'));
+    if (Date.now() - zieht > 1500) {
+      $('regler').value = g.wert;
+      edgar.regler($('regler'));
+      $('prozent').textContent = g.wert + ' %';
+    }
+  }
+  const medien = edgar.abo('medien', medienZeigen, 1500);
+  const mixer = edgar.abo('mixer', mixerZeigen, 3000);
+  medienZeigen(null, null);
+  $('laut').hidden = true;
+
+  const tat = (t) => async () => {
+    try {
+      await edgar.tun('medien', { tat: t });
+      setTimeout(medien.jetzt, 400);
+    } catch (err) {
+      edgar.fehler(err.message);
+    }
+  };
+  $('zurueck').addEventListener('click', tat('zurueck'));
+  $('weiter').addEventListener('click', tat('weiter'));
+  $('spiel').addEventListener('click', () => {
+    const t = spielt === null ? 'umschalten' : spielt ? 'pause' : 'spielen';
+    if (spielt !== null) {
+      spielt = !spielt; // springt sofort um – der nächste Stand stellt es richtig
+      $('spiel').replaceChildren(edgar.symbol(spielt ? 'pause' : 'start'));
+    }
+    tat(t)();
+  });
+  $('stumm').addEventListener('click', async () => {
+    try {
+      await edgar.tun('lautstaerke', { ziel: 'gesamt', stumm: !stumm });
+      mixer.jetzt();
+    } catch (err) {
+      edgar.fehler(err.message);
+    }
+  });
+  // beim Ziehen höchstens alle 120 ms setzen, der letzte Wert kommt immer an
+  let warte = 0;
+  let unterwegs = false;
+  let offen = null;
+  async function setzen() {
+    if (unterwegs || offen === null) return;
+    const w = offen;
+    offen = null;
+    unterwegs = true;
+    try {
+      await edgar.tun('lautstaerke', { ziel: 'gesamt', wert: w });
+    } catch (err) {
+      edgar.fehler(err.message);
+    }
+    unterwegs = false;
+    if (offen !== null) setzen();
+  }
+  $('regler').addEventListener('input', () => {
+    zieht = Date.now();
+    edgar.regler($('regler'));
+    $('prozent').textContent = $('regler').value + ' %';
+    offen = Number($('regler').value);
+    clearTimeout(warte);
+    warte = setTimeout(setzen, 120);
+  });
+</script>

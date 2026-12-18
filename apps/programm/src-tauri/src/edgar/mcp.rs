@@ -11,10 +11,13 @@ use super::dorf::{kennung_ok, todo_kennung_ok, Dorf, Netz};
 use super::haende::{self, Haende, Pc};
 use super::hinweise;
 use super::konfig::{self, Konto, Ordner};
+use super::widgets;
 
 const PROTOKOLL: &str = "2025-06-18";
 /// Karten, die Edgar auf seiner Bühne zeigen kann (die Oberfläche holt die Daten selbst, live)
 pub const KARTEN: &[&str] = &["tafel", "heute", "todos", "termine", "uhren", "fristen", "post", "freigaben", "gewohnheiten", "buergermeister"];
+/// alles, was `zeigen` kennt: die Karten, dazu Widgets und das letzte Bildschirmfoto (E313)
+pub const ZEIGBAR: &[&str] = &["tafel", "heute", "todos", "termine", "uhren", "fristen", "post", "freigaben", "gewohnheiten", "buergermeister", "widget", "bild"];
 
 fn werkzeug(name: &str, beschreibung: &str, eigenschaften: Value, pflicht: &[&str]) -> Value {
     json!({
@@ -70,9 +73,27 @@ pub fn werkzeuge() -> Vec<Value> {
         ),
         werkzeug(
             "zeigen",
-            "Etwas groß auf deiner Bühne am Edge zeigen. art = tafel (titel + text, Markdown) oder eine Live-Karte: heute, todos, termine, uhren, fristen, post, freigaben, gewohnheiten, buergermeister (mit chatId).",
-            json!({"art": {"type": "string", "enum": KARTEN}, "titel": {"type": "string", "maxLength": 120}, "text": {"type": "string", "maxLength": 6000}, "chatId": {"type": "string"}}),
+            "Etwas groß auf deiner Bühne am Edge zeigen. art = tafel (titel + text, Markdown) · eine Live-Karte: heute, todos, termine, uhren, fristen, post, freigaben, gewohnheiten, buergermeister (mit chatId) · widget: eine kleine Seite mit Knöpfen, Reglern, Live-Daten, die du selbst schreibst (name + html + rechte legt an oder ersetzt; nur name zeigt ein vorhandenes – mitgeliefert: musik, mixer; vor dem ersten eigenen: widget_lesen ohne name) · bild: das letzte Bildschirmfoto (von pc_ansehen), mit x/y markierst du eine Stelle („hier klicken“), text = ein Satz dazu.",
+            json!({
+                "art": {"type": "string", "enum": ZEIGBAR},
+                "titel": {"type": "string", "maxLength": 120},
+                "text": {"type": "string", "maxLength": 6000},
+                "chatId": {"type": "string"},
+                "name": {"type": "string", "description": "widget: kurzer Name aus a–z, 0–9, Bindestrich"},
+                "html": {"type": "string", "maxLength": 60000, "description": "widget: Inhalt von <body> mit eigenem <style> und <script>"},
+                "rechte": {"type": "array", "items": {"type": "string", "enum": widgets::RECHTE}, "description": "widget: was es über edgar.lesen/edgar.tun darf"},
+                "x": {"type": "number", "description": "bild: Stelle im letzten Bildschirmfoto (wie pc_klicken)"},
+                "y": {"type": "number"},
+                "breite": {"type": "number", "description": "bild: mit hoehe ein Rahmen dieser Größe um die Stelle statt eines Rings"},
+                "hoehe": {"type": "number"}
+            }),
             &["art"],
+        ),
+        werkzeug(
+            "widget_lesen",
+            "Ohne name: die Anleitung für Widgets (was ein Widget kann, das Objekt edgar, Rechte, Aussehen) und die Liste der vorhandenen. Mit name: der Quelltext dieses Widgets – zum Umbauen oder als Vorlage.",
+            json!({"name": {"type": "string"}}),
+            &[],
         ),
         werkzeug(
             "merken",
@@ -126,6 +147,12 @@ fn datum_ok(s: &str) -> bool {
 pub fn aufrufen(netz: Option<&dyn Netz>, ordner: &Ordner, name: &str, a: &Value) -> Result<String, String> {
     // ohne Dorf geht nur, was lokal ist
     match name {
+        "widget_lesen" => {
+            return match text(a, "name") {
+                Some(n) => widgets::quelltext(ordner, &n),
+                None => Ok(widgets::anleitung(ordner)),
+            };
+        }
         "merken" => {
             let i = a.get("inhalt").and_then(|v| v.as_str()).ok_or("inhalt fehlt")?;
             ordner.gedaechtnis_schreiben(i)?;
@@ -133,6 +160,17 @@ pub fn aufrufen(netz: Option<&dyn Netz>, ordner: &Ordner, name: &str, a: &Value)
         }
         "zeigen" => {
             let art = text(a, "art").ok_or("art fehlt")?;
+            // E313: Die App legt ein Widget an und zeigt es, sobald du zeigen rufst – hier wird nur geprüft und berichtet
+            if art == "widget" {
+                return widgets::zeigen_text(ordner, a);
+            }
+            if art == "bild" {
+                return match haende::bild_karte(ordner, a) {
+                    Some(k) if k["stelle"].is_null() && a.get("x").is_some() => Ok("Das letzte Bildschirmfoto steht auf deiner Bühne – ohne Markierung (x und y müssen Zahlen aus dem letzten Bild sein).".into()),
+                    Some(_) => Ok("Das letzte Bildschirmfoto steht auf deiner Bühne.".into()),
+                    None => Err("Es gibt noch kein Bildschirmfoto – erst pc_ansehen (braucht Leifs Erlaubnis).".into()),
+                };
+            }
             if !KARTEN.contains(&art.as_str()) {
                 return Err("Unbekannte Karte.".into());
             }

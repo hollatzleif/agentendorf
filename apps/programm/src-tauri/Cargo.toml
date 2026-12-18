@@ -27,6 +27,9 @@ xcap = "0.10"
 enigo = "0.6"
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 base64 = "0.22"
+# E313: Merkmal eines Widgets (Leifs Erlaubnis hängt am Inhalt) und Einmal-Karten für den Käfig
+sha2 = "0.10"
+getrandom = "0.3"
 # E311: Zwischenablage – nur auf Leifs Kürzel gelesen (nie als Werkzeug für Edgar)
 arboard = { version = "3.7", default-features = false }
 

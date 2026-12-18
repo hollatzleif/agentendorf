@@ -1,0 +1,101 @@
+<!-- Lautstärke: Gesamt und jedes Programm, das gerade Ton hat. Rechte: mixer -->
+<style>
+  .zeile { background: var(--flaeche2); border-radius: var(--r-zelle); padding: 0.35rem 0.6rem 0.35rem 0.95rem; }
+  .zeile .name { width: 9.5rem; flex: none; font-weight: 500; }
+  .zeile .prozent { width: 3.2rem; text-align: right; }
+  #gesamt .name { font-weight: 700; }
+</style>
+<div class="spalte" id="alles">
+  <div id="gesamt"></div>
+  <div class="spalte" id="programme" style="gap: 0.5rem"></div>
+  <p id="hinweis" class="leer" hidden></p>
+</div>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const zeilen = new Map(); // id → { wurzel, regler, prozent, stumm, zieht, wert }
+
+  function zeile(r) {
+    const wurzel = document.createElement('div');
+    wurzel.className = 'reihe zeile';
+    const name = document.createElement('span');
+    name.className = 'name kurz';
+    const regler = document.createElement('input');
+    regler.type = 'range';
+    regler.min = 0;
+    regler.max = 100;
+    const prozent = document.createElement('span');
+    prozent.className = 'prozent leise zahl';
+    const knopf = document.createElement('button');
+    knopf.type = 'button';
+    knopf.className = 'rund';
+    wurzel.append(name, regler, prozent, knopf);
+    const z = { wurzel, name, regler, prozent, knopf, zieht: 0, stumm: false, offen: null, unterwegs: false, warte: 0 };
+    const setzen = async () => {
+      if (z.unterwegs || z.offen === null) return;
+      const w = z.offen;
+      z.offen = null;
+      z.unterwegs = true;
+      try {
+        await edgar.tun('lautstaerke', { ziel: r.id, wert: w });
+      } catch (err) {
+        edgar.fehler(err.message);
+      }
+      z.unterwegs = false;
+      if (z.offen !== null) setzen();
+    };
+    regler.addEventListener('input', () => {
+      z.zieht = Date.now();
+      edgar.regler(regler);
+      prozent.textContent = regler.value + ' %';
+      z.offen = Number(regler.value);
+      clearTimeout(z.warte);
+      z.warte = setTimeout(setzen, 120);
+    });
+    knopf.addEventListener('click', async () => {
+      try {
+        await edgar.tun('lautstaerke', { ziel: r.id, stumm: !z.stumm });
+        abo.jetzt();
+      } catch (err) {
+        edgar.fehler(err.message);
+      }
+    });
+    return z;
+  }
+  function fuellen(z, r) {
+    z.name.textContent = r.name;
+    z.name.title = r.name;
+    z.regler.setAttribute('aria-label', 'Lautstärke ' + r.name);
+    z.knopf.setAttribute('aria-label', (r.stumm ? 'Ton an: ' : 'Ton aus: ') + r.name);
+    z.stumm = r.stumm;
+    z.knopf.replaceChildren(edgar.symbol(r.stumm ? 'stumm' : 'ton'));
+    z.wurzel.style.opacity = r.stumm ? 0.55 : 1;
+    if (Date.now() - z.zieht > 1500) {
+      z.regler.value = r.wert;
+      edgar.regler(z.regler);
+      z.prozent.textContent = r.wert + ' %';
+    }
+  }
+  function zeigen(m, fehler) {
+    $('hinweis').hidden = !fehler && !!(m && (m.gesamt || m.programme.length));
+    if (fehler) $('hinweis').textContent = fehler.message;
+    else if (!m || (!m.gesamt && !m.programme.length)) $('hinweis').textContent = 'Gerade gibt es nichts zu regeln.';
+    const da = new Set();
+    for (const r of m ? [m.gesamt, ...m.programme].filter(Boolean) : []) {
+      da.add(r.id);
+      let z = zeilen.get(r.id);
+      if (!z) {
+        z = zeile(r);
+        zeilen.set(r.id, z);
+        (r.id === 'gesamt' ? $('gesamt') : $('programme')).append(z.wurzel);
+      }
+      fuellen(z, r);
+    }
+    for (const [id, z] of zeilen) {
+      if (!da.has(id)) {
+        z.wurzel.remove();
+        zeilen.delete(id);
+      }
+    }
+  }
+  const abo = edgar.abo('mixer', zeigen, 2000);
+</script>

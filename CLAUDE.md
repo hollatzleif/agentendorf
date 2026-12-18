@@ -304,6 +304,19 @@ apps/programm  Etappe 6 (E66): Tauri-v2-Hülle für Mac/Windows. src-tauri/src/l
                 Gedächtnis und nach einem Update die Regeln (sitzung.json: regeln = FNV-1a über SYSTEM) stehen als <lage> vor der Nachricht;
                 system_schreiben nur Beständiges. Modell fest `opus` (kopf::MODELL). Windows-Typprüfung des ganzen Crates:
                 `cargo check --target x86_64-pc-windows-gnu --lib` (braucht gcc-mingw-w64-x86-64).
+                E313 Widgets: edgar/widgets.rs (Ablage <Konfig>/edgar/widgets/<name>.html + .json, ≤ 40 je 60 000 Zeichen; Kaefig =
+                Stand der Selbstprüfung + Einmal-Karten; ausliefern(); Bruecke::tun = DIE Stelle für Widget-Rechte), src-tauri/widget/
+                (basis.css, laufzeit.js = window.edgar, musik.html, mixer.html, probe.html, anleitung.md fürs Modell, riegel.txt = CSP
+                des Widget-Dokuments, OHNE Zeilenende – der e2e-Nachbau liest dieselben Dateien). Regeln für den Käfig: Protokoll
+                `edgar-widget`, Rechner IMMER `kaefig`, NIE `localhost` (unter Windows gälte das Dokument für Tauri sonst als lokale
+                Seite und dürfte Befehle rufen); `sandbox allow-scripts` im Antwortkopf UND am Rahmen; Dokument nur gegen Einmal-Karte
+                (15 s) und nur an das Fenster „edgar“; vor der Probe und bei offenem Käfig wird kein Widget ausgeliefert; Protokoll
+                `edgar-kanarie`/Befehl edgar_kanarie = jeder Treffer ist ein Ausbruch; capabilities/edgar.json nie mit `remote`;
+                frame-src in tauri.conf.json nur die zwei Käfig-Adressen. Über die Brücke nie: PC-Erlaubnis, Klicken/Tippen, Foto,
+                Zwischenablage, Dateien, Kopplung, Post, Freigaben. Edgars Fenster navigiert nie (on_navigation: nur edgar_seite +
+                kaefig_adresse, kein Browser-Start; Links über Befehl edgar_link, nur https). Karte im Verlauf = {art: widget, name,
+                titel} ohne HTML; `karte_wieder` (mod.rs) für „nochmal“ aus dem Verlauf/Regal. Karte `bild` = neuestes Foto + Stelle
+                als Anteile (haende::bild_karte). Selbsttest: Käfig dicht, echtes Widget über die Brücke, Gegenprobe /kontrolle.
                 E297 Edgar im Programm: edgar/kopf.rs (unveränderte claude-CLI mit Leifs Abo, Argumente ohne Bash/Edit/Write, stream-json,
                 --resume), edgar/mcp.rs (das Programm selbst als MCP-Server `--edgar-mcp`, abgefangen in main.rs), edgar/dorf.rs (NUR Geräte-API,
                 gekoppelt wie der Cardputer), edgar/mod.rs (Warteschlange, Arbeiter, Verlauf/Gedächtnis in <Konfig>/edgar/), edgar_fenster.rs
@@ -457,6 +470,7 @@ Lokal: `COOKIE_SICHER=false` setzen, wenn ohne HTTPS getestet wird (Dev-Server �
 - [x] E213 (22.11.): Handschrift kann Mathe – Formeln ($…$ oder schlicht), Rechenwege am „=“ ausgerichtet, Brüche/Wurzeln/∑∫, Markdown-Tabellen mit Handgitter (handformel.py + Hershey); „=“ wird nicht mehr zu „-“
 - [x] E214 (22.11.): Handschrift realistischer – gerade Linien wie GoodNotes (Tabellen, Bruchstriche), ruhigere Formeln, gleichmäßiger Stift, Logik-Zeichen (∧ ∨ ¬ ↔ ⊢ ⊨ ⊤ ⊥ □), Wahrheitstafeln mittig
 - [x] E215 (22.11.): Handschrift `stil: einheitlich` (Standard) – EINE Hand für Text, Formeln und Tabellen (Schreiber-Profil je Dokument, jedes Zeichen einmalig verformt, Wortgrundlinien, Unterschneiden); `stil: ki` = KI-Modell für freien Fließtext
+- [x] E313 (18.12.): Edgar als Bedienpult, Etappe 2 von 5 – Widgets: Edgar schreibt kleine Seiten (HTML/CSS/JS) und zeigt sie auf der Bühne, sie bleiben im Regal (Knopf „Widgets“, ohne Modell); mitgeliefert Musik und Lautstärke-Mixer; Bildschirmfoto mit markierter Stelle. Widgets laufen im Käfig (kein Netz, kein Zugriff aufs Fenster, Rechte je Widget, Programme/Seiten erst nach „Erlauben“), Selbstprüfung bei jedem Start – anders als im Plan mit Rechner `kaefig`, Einmal-Karten und Kanarienvogel (unter Windows wäre `localhost` offen gewesen). Programm-Update nötig; der Käfig ist unter Linux (echtes Webview) und Chromium geprüft, unter Windows nie gelaufen: Die Zeile „Widgets“ in Leifs PC-Probe entscheidet. Es folgen E314 Griffbrett/Sofort-Spur, E315 Einfügen, E316 Fenster als Text
 - [x] E312 (18.12.): Edgar als Bedienpult, Etappe 1 von 5 – direkte Griffe ohne Erlaubnis (Musik, Lautstärke/Mixer, Seite öffnen, Fenster holen), `pc_folge` (mehrere Schritte, ein Foto), immer Opus, Lage-Block vor jeder Nachricht (die CLI friert den Systemprompt ein), PC-Probe mit Bericht – Programm-Update nötig; der Windows-Teil (`edgar/win.rs`) ist nur übersetzt, nie ausgeführt: Leifs PC-Probe entscheidet. Es folgen E313 Widgets, E314 Griffbrett/Sofort-Spur, E315 Einfügen, E316 Fenster als Text
 - [x] E311 (17.12.): Edgar nützlicher ohne Zumüllen – Hinweise über der Eingabe (Termin gleich, Frist heute, Freigabe, wichtige Mail, Bürgermeister fertig; je einmal, höchstens drei, ohne KI), Vault suchen/lesen, Kürzel Strg+Umschalt+Alt+E (Edgar holen + Kopiertes mitgeben) und Strg+Umschalt+Alt+S (sprechen, Spracherkennung des Dorfs) – Programm-Update nötig, Mikrofon und Zwischenablage am echten Windows-PC abzunehmen
 - [x] E310 (17.12.): Edgars Weg-Modus – „Ich gehe“ oder 10 min Leerlauf → Edgar meldet sich per Telegram, Aufträge per `/edgar` oder Antwort, PC-Erlaubnis per signiertem Knopf (10 min, genau einmal), memory.md/personality.md aus `Rathaus/edgar/` abgeglichen – Programm-Update nötig, Leerlauf und echter Bot am PC abzunehmen

@@ -373,6 +373,15 @@ const SELBSTTEST_JS: &str = r#"
     await darf('edgar_ablage_weg'),
     // E312: die PC-Probe liest Fenster, Musik und Mixer – nur Edgars Fenster
     await darf('edgar_pc_probe'),
+    // E313: Widgets, ihre Brücke und Links – nur Edgars Fenster (und der Kanarienvogel für niemanden von hier)
+    await darf('edgar_widgets'),
+    await darf('edgar_widget', { name: 'musik', hell: true, schrift: 15 }),
+    await darf('edgar_widget_tun', { name: 'musik', art: 'tun', daten: { griff: 'medien', tat: 'pause' } }),
+    await darf('edgar_widget_erlauben', { name: 'musik', ja: true }),
+    await darf('edgar_widget_loeschen', { name: 'musik' }),
+    await darf('edgar_widget_probe', { offen: [] }),
+    await darf('edgar_kanarie', { wo: 'dorf' }),
+    await darf('edgar_link', { adresse: 'https://boese.example' }),
   ];
   await i.invoke('zaehler_setzen', { anzahl: verboten.some(Boolean) ? 666 : 777 });
 })();
@@ -586,9 +595,22 @@ fn edgar_starten(h: &AppHandle, autostart_lauf: bool) -> tauri::Result<()> {
                 std::thread::sleep(Duration::from_millis(100));
             }
             std::thread::sleep(Duration::from_secs(3));
+            // E313: Edgars Seite prüft beim Start den Käfig der Widgets – hier muss er dicht sein
+            let kaefig = || match edgar_fenster::KAEFIG.stand() {
+                None => "ungeprueft".to_string(),
+                Some(o) if o.is_empty() => "dicht".to_string(),
+                Some(o) => format!("offen:{}", o.join(",")),
+            };
+            for _ in 0..150 {
+                if edgar_fenster::KAEFIG.stand().is_some() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            println!("SELBSTTEST kaefig-ergebnis {}", kaefig());
             // E312: die PC-Probe mit den echten Händen (unter Xvfb: Bildschirm ja, Musik und Mixer ehrlich „nur Windows“)
             if let Some(e) = app.try_state::<std::sync::Arc<edgar::Edgar>>() {
-                let p = edgar::griffe::probe(&mut edgar::haende::Echt::default(), &e.ordner, &e.zeiten(), None);
+                let p = edgar::griffe::probe(&mut edgar::haende::Echt::default(), &e.ordner, &e.zeiten(), None, &edgar_fenster::KAEFIG.stand());
                 let teile: Vec<String> = p["zeilen"]
                     .as_array()
                     .map(|z| {
@@ -605,6 +627,35 @@ fn edgar_starten(h: &AppHandle, autostart_lauf: bool) -> tauri::Result<()> {
                     })
                     .unwrap_or_default();
                 println!("SELBSTTEST probe {}", teile.join(" "));
+            }
+            // E313: ein echtes Widget im echten Fenster – das Dokument kommt über das Protokoll (gegen eine Einmal-Karte),
+            // sein Skript läuft im Käfig und erreicht über die Brücke das Programm (der Mixer liest als Erstes den Mixer)
+            if edgar_fenster::KAEFIG.stand().is_some_and(|o| o.is_empty()) {
+                if let Some(w) = app.get_webview_window(edgar_fenster::EDGAR) {
+                    let _ = w.eval("window.__TAURI_INTERNALS__.invoke('edgar_buehne', { karte: { art: 'widget', name: 'mixer' } });");
+                }
+                let bitte = || edgar_fenster::SELBSTTEST_WIDGET.lock().unwrap_or_else(|x| x.into_inner()).clone();
+                for _ in 0..150 {
+                    if !bitte().is_empty() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                println!("SELBSTTEST widget-bruecke {}", if bitte().is_empty() { "stumm".to_string() } else { bitte() });
+            }
+            // E313, Gegenprobe: dieselbe Probe OHNE Käfig muss den Kanarienvogel erreichen – sonst misst die Prüfung nichts
+            if edgar_fenster::KAEFIG.stand().is_some_and(|o| o.is_empty()) {
+                if let Some(w) = app.get_webview_window(edgar_fenster::EDGAR) {
+                    let ziel = edgar::widgets::adresse(edgar::widgets::PROTOKOLL, "/kontrolle", cfg!(windows));
+                    let _ = w.eval(format!("(() => {{ const r = document.createElement('iframe'); r.src = '{ziel}'; r.hidden = true; document.body.append(r); }})();"));
+                }
+                for _ in 0..80 {
+                    if edgar_fenster::KAEFIG.stand().is_some_and(|o| !o.is_empty()) {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                println!("SELBSTTEST kaefig-kontrolle {}", kaefig());
             }
             println!("SELBSTTEST edgar ende");
             app.exit(0);
@@ -700,7 +751,14 @@ pub fn run() {
             edgar_fenster::edgar_dorf, edgar_fenster::edgar_aktion, edgar_fenster::edgar_dorf_zeigen,
             edgar_fenster::edgar_erlauben, edgar_fenster::edgar_freie_hand, edgar_fenster::edgar_notaus, edgar_fenster::edgar_protokoll, edgar_fenster::edgar_pc_probe,
             edgar_fenster::edgar_pc_bild, edgar_fenster::edgar_sperrliste, edgar_fenster::edgar_weg,
-            edgar_fenster::edgar_hinweis_weg, edgar_fenster::edgar_ablage_weg, edgar_fenster::edgar_sprechen, edgar_fenster::edgar_sprechen_abbrechen])
+            edgar_fenster::edgar_hinweis_weg, edgar_fenster::edgar_ablage_weg, edgar_fenster::edgar_sprechen, edgar_fenster::edgar_sprechen_abbrechen,
+            edgar_fenster::edgar_widgets, edgar_fenster::edgar_widget, edgar_fenster::edgar_widget_tun, edgar_fenster::edgar_widget_erlauben,
+            edgar_fenster::edgar_widget_loeschen, edgar_fenster::edgar_widget_probe, edgar_fenster::edgar_kanarie, edgar_fenster::edgar_link])
+        // E313: Widget-Dokumente für Rahmen in Edgars Fenster – jedes im Käfig (sandbox, kein Netz), nur gegen Einmal-Karte.
+        // Der Rechner heißt „kaefig“, nie „localhost“: Sonst hielte Tauri das Dokument unter Windows für eine lokale Seite.
+        .register_uri_scheme_protocol(edgar::widgets::PROTOKOLL, |ctx, anfrage| edgar_fenster::widget_protokoll(ctx.app_handle(), ctx.webview_label(), &anfrage))
+        // … und der Kanarienvogel: Hier kommt nur an, was aus dem Käfig ausgebrochen ist
+        .register_uri_scheme_protocol(edgar::widgets::KANARIE, |ctx, anfrage| edgar_fenster::kanarie_protokoll(ctx.webview_label(), &anfrage))
         .setup(move |app| {
             let h = app.handle().clone();
             geschwister::pfad_merken(&h);

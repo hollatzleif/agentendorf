@@ -23,7 +23,23 @@ const ORDNER = path.resolve(HIER, '../../programm/einrichten/edgar');
 const SEITE = 'http://edgar.lokal/index.html';
 const TYP: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.txt': 'text/plain' };
 
-type Stand = { gekoppelt: boolean; claude: string | null; alt?: boolean; langsamSenden?: number; langsamAktion?: number; aktionKaputt?: boolean; stoppKaputt?: boolean; langsamDorf?: number };
+type Stand = { gekoppelt: boolean; claude: string | null; alt?: boolean; langsamSenden?: number; langsamAktion?: number; aktionKaputt?: boolean; stoppKaputt?: boolean; langsamDorf?: number; kaefigOffen?: boolean };
+
+// E313: Widgets. Die Dokumente baut der Test aus denselben Dateien wie das Programm (apps/programm/src-tauri/widget/)
+// und liefert sie mit demselben Käfig aus (Antwortkopf wie widgets::koepfe, Riegel wörtlich aus riegel.txt). Die Seite
+// selbst bekommt den Riegel des Programms (tauri.conf.json) – so gilt auch hier dessen frame-src.
+const TAURI = path.resolve(HIER, '../../programm/src-tauri');
+const RIEGEL = readFileSync(path.join(TAURI, 'widget/riegel.txt'), 'utf8');
+const SEITEN_RIEGEL: string = JSON.parse(readFileSync(path.join(TAURI, 'tauri.conf.json'), 'utf8')).app.security.csp;
+const KAEFIG_KOPF = { 'Content-Security-Policy': `sandbox allow-scripts; ${RIEGEL}`, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store' };
+const widgetDatei = (name: string) => readFileSync(path.join(TAURI, 'widget', name), 'utf8');
+/** wie widgets::rahmen im Programm */
+const widgetDokument = (titel: string, inhalt: string, hell: boolean, schrift: number) =>
+  `<!doctype html>\n<html lang="de" data-thema="${hell ? 'hell' : 'dunkel'}" style="font-size: ${schrift}px">\n<head>\n<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="${RIEGEL}">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${titel}</title>\n<style>\n${widgetDatei('basis.css')}\n</style>\n<script>\n${widgetDatei('laufzeit.js')}\n</script>\n</head>\n<body>\n${inhalt}\n</body>\n</html>\n`;
+/** was beim Kanarienvogel ankam: Jeder Abruf dort ist ein gelungener Ausbruch aus dem Käfig (je Test geleert) */
+const kanarie: string[] = [];
+/** eigene Widgets eines Tests: Name → Inhalt */
+const eigeneWidgets = new Map<string, string>();
 
 /** Fehler, die in der Seite unbemerkt geflogen sind (nicht abgefangene Ausnahmen, vergessene Promise-Fehler) – je Test geprüft */
 const seitenFehler: string[] = [];
@@ -36,10 +52,33 @@ async function oeffnen(page: Page, stand: Stand) {
   await page.route('http://edgar.lokal/**', (route) => {
     const datei = path.join(ORDNER, new URL(route.request().url()).pathname);
     if (!datei.startsWith(ORDNER) || !existsSync(datei)) return route.fulfill({ status: 404, body: '' });
-    return route.fulfill({ contentType: TYP[path.extname(datei)] ?? 'application/octet-stream', body: readFileSync(datei) });
+    // die Seite trägt denselben Riegel wie im Programm (Tauri setzt ihn dort)
+    return route.fulfill({ contentType: TYP[path.extname(datei)] ?? 'application/octet-stream', headers: path.extname(datei) === '.html' ? { 'Content-Security-Policy': SEITEN_RIEGEL } : {}, body: readFileSync(datei) });
+  });
+  // E313: das Widget-Protokoll (unter Windows heißt es im Programm genau so: http://edgar-widget.kaefig/…)
+  await page.route('http://edgar-widget.kaefig/**', (route) => {
+    const u = new URL(route.request().url());
+    const probe = `<!doctype html>\n<html lang="de">\n<head>\n<meta charset="utf-8">\n<title>Probe</title>\n</head>\n<body>\n${widgetDatei('probe.html')}\n</body>\n</html>\n`;
+    if (u.pathname === '/probe') return route.fulfill({ contentType: 'text/html; charset=utf-8', headers: KAEFIG_KOPF, body: probe.replace('<title>', `<meta http-equiv="Content-Security-Policy" content="${RIEGEL}">\n<title>`) });
+    // Gegenprobe: dieselbe Probe OHNE Käfig (wie /kontrolle im Selbsttest des Programms)
+    if (u.pathname === '/offen') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: probe });
+    const name = /^\/w\/([a-z0-9-]+)$/.exec(u.pathname)?.[1] ?? '';
+    const inhalt = eigeneWidgets.get(name) ?? (name === 'musik' || name === 'mixer' ? widgetDatei(`${name}.html`) : null);
+    if (inhalt === null) return route.fulfill({ status: 404, headers: KAEFIG_KOPF, body: '' });
+    return route.fulfill({ contentType: 'text/html; charset=utf-8', headers: KAEFIG_KOPF, body: widgetDokument(name, inhalt, u.searchParams.get('t') === 'hell', Number(u.searchParams.get('s')) || 15) });
+  });
+  await page.route('http://edgar-kanarie.kaefig/**', (route) => {
+    kanarie.push(new URL(route.request().url()).pathname);
+    return route.fulfill({ status: 204, body: '' });
   });
   await page.addInitScript((st) => {
     const w = window as unknown as Record<string, unknown>;
+    if (window.top !== window) {
+      // ein Rahmen (Widget, Probe): Unter Windows steht Tauris Brücke auch dort – aber das Programm nimmt von einer
+      // fremden Adresse keinen Befehl an. Genau das spielt der Nachbau: Die Brücke ist da und weist alles ab.
+      w.__TAURI_INTERNALS__ = { invoke: (befehl: string) => Promise.reject(`${befehl} not allowed on this origin`) };
+      return;
+    }
     const aufrufe: { befehl: string; args: unknown }[] = [];
     let nr = 0;
     let zustand = 'bereit';
@@ -83,6 +122,17 @@ async function oeffnen(page: Page, stand: Stand) {
       return `${standNr}-${bild.length}`;
     };
     const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    // E313: Widgets (wie im Programm: zwei mitgelieferte), Käfig-Stand (null = noch nicht geprüft), Musik und Mixer des PCs
+    type Widget = { titel: string; rechte: string[]; offen: string[]; eingebaut: boolean; merk?: unknown };
+    const widgets: Record<string, Widget> = {
+      musik: { titel: 'Musik', rechte: ['medien', 'mixer'], offen: [], eingebaut: true },
+      mixer: { titel: 'Lautstärke', rechte: ['mixer'], offen: [], eingebaut: true },
+    };
+    w.__widgets = widgets;
+    let kaefig: string[] | null = null;
+    let karteNr = 0;
+    const medien = { titel: 'Lied <b>Eins</b>', interpret: 'Die Band', programm: 'Spotify', spielt: true as boolean };
+    const mixer = { gesamt: { id: 'gesamt', name: 'Gesamt', wert: 40, stumm: false }, programme: [{ id: 'spotify', name: 'Spotify', wert: 80, stumm: false }] };
     w.__TAURI_INTERNALS__ = {
       invoke: async (befehl: string, args: Record<string, unknown> = {}) => {
         aufrufe.push({ befehl, args });
@@ -276,6 +326,63 @@ async function oeffnen(page: Page, stand: Stand) {
             buehne = args.karte ?? null;
             buehneNr++;
             return null;
+          // E313: Widgets – Regal, Käfig-Stand, Brücke (wie widgets::Bruecke::tun: geprüft wird im Programm)
+          case 'edgar_widgets':
+            return { liste: Object.entries(widgets).map(([name, x]) => ({ name, titel: x.titel, rechte: x.rechte, offen: x.offen, eingebaut: x.eingebaut })), kaefig, probe: kaefig === null ? `http://edgar-widget.kaefig/${st.kaefigOffen ? 'offen' : 'probe'}?k=${++karteNr}` : null };
+          case 'edgar_widget_probe':
+            kaefig = [...(args.offen as string[])];
+            return { dicht: kaefig.length === 0, offen: kaefig };
+          case 'edgar_widget': {
+            const x = widgets[String(args.name)];
+            if (!x) throw 'Dieses Widget gibt es nicht mehr.';
+            return { name: args.name, titel: x.titel, rechte: x.rechte, offen: x.offen, eingebaut: x.eingebaut, kaefig, adresse: kaefig && !kaefig.length ? `http://edgar-widget.kaefig/w/${args.name}?k=${++karteNr}&t=${args.hell ? 'hell' : 'dunkel'}&s=${args.schrift}` : undefined };
+          }
+          case 'edgar_widget_tun': {
+            const x = widgets[String(args.name)];
+            if (!x) throw 'Dieses Widget gibt es nicht.';
+            const darf = (recht: string) => {
+              if (!x.rechte.includes(recht)) throw `Dieses Widget hat das Recht „${recht}“ nicht.`;
+              if (x.offen.includes(recht)) throw 'Das hat Leif diesem Widget noch nicht erlaubt.';
+            };
+            const a = args.daten as { quelle?: string; griff?: string; daten?: Record<string, unknown>; wert?: unknown };
+            if (args.art === 'lesen') {
+              if (a.quelle === 'medien') { darf('medien'); return w.__ohneMedien ? null : medien; }
+              if (a.quelle === 'mixer') { darf('mixer'); return mixer; }
+              if (a.quelle === 'programme') { darf('programme'); return [{ id: 'steam:1086940', name: "Baldur's Gate 3", art: 'steam' }]; }
+              if (a.quelle === 'dorf:todos') { darf('dorf'); return { todos: todos.filter((t) => !t.erledigt) }; }
+              throw 'Unbekannte Quelle.';
+            }
+            if (args.art === 'tun') {
+              const d = a.daten ?? {};
+              if (a.griff === 'medien') {
+                darf('medien');
+                medien.spielt = d.tat === 'pause' ? false : d.tat === 'spielen' ? true : d.tat === 'umschalten' ? !medien.spielt : medien.spielt;
+              } else if (a.griff === 'lautstaerke') {
+                darf('mixer');
+                const r = d.ziel === 'gesamt' ? mixer.gesamt : mixer.programme.find((p) => p.id === d.ziel);
+                if (!r) throw 'Dafür gibt es gerade keinen Regler.';
+                if (typeof d.wert === 'number') r.wert = d.wert;
+                if (typeof d.stumm === 'boolean') r.stumm = d.stumm;
+              } else if (a.griff === 'starten') darf('programme');
+              else if (a.griff === 'oeffnen') darf('oeffnen');
+              else throw 'Unbekannter Griff.';
+              return { ok: true };
+            }
+            if (args.art === 'merke') { x.merk = a.wert; return { ok: true }; }
+            if (args.art === 'gemerkt') return x.merk ?? null;
+            throw 'Unbekannte Bitte.';
+          }
+          case 'edgar_widget_erlauben': {
+            const x = widgets[String(args.name)];
+            if (!x) throw 'Dieses Widget gibt es nicht.';
+            if (!args.ja) x.rechte = x.rechte.filter((r) => !x.offen.includes(r));
+            x.offen = [];
+            return null;
+          }
+          case 'edgar_widget_loeschen':
+            if (widgets[String(args.name)]?.eingebaut !== false) throw 'Dieses Widget lässt sich nicht löschen.';
+            delete widgets[String(args.name)];
+            return null;
           default:
             return null;
         }
@@ -289,10 +396,16 @@ async function oeffnen(page: Page, stand: Stand) {
 
 const aufrufe = (page: Page) => page.evaluate(() => (window as unknown as { __aufrufe: { befehl: string; args: unknown }[] }).__aufrufe);
 const box = async (page: Page, sel: string) => (await page.locator(sel).boundingBox())!;
+/** Edgar zeigt etwas auf der Bühne (wie nach dem Werkzeug `zeigen`) */
+const zeigeKarte = (page: Page, karte: Record<string, unknown>) => page.evaluate((k) => (window as unknown as { __TAURI_INTERNALS__: { invoke(b: string, a: unknown): Promise<unknown> } }).__TAURI_INTERNALS__.invoke('edgar_buehne', { karte: k }), karte);
+/** die Bitten, die Widgets über die Brücke geschickt haben (ohne das ständige Lesen) */
+const bitten = async (page: Page, art = 'tun') => (await aufrufe(page)).filter((a) => a.befehl === 'edgar_widget_tun' && (a.args as { art: string }).art === art).map((a) => (a.args as { daten: unknown }).daten);
 
 test.beforeEach(({}, info) => {
   test.skip(info.project.name === 'handy', 'Edgar lebt am PC');
   seitenFehler.length = 0;
+  kanarie.length = 0;
+  eigeneWidgets.clear();
 });
 test.afterEach(() => {
   expect(seitenFehler, 'in der Seite ist unbemerkt etwas schiefgegangen').toEqual([]);
@@ -1437,6 +1550,246 @@ test('E311: Edgar meldet sich von selbst, nimmt Kopiertes mit und hört zu – a
   await page.locator('#knopf-einstellungen').click();
   await expect(page.locator('#holen-kuerzel')).toHaveText('Strg+Umschalt+Alt+E');
   await expect(page.locator('#sprechen-kuerzel')).toHaveText('Strg+Umschalt+Alt+S');
+});
+
+test('E313: Käfig beim Start geprüft; das Musik-Widget läuft auf der Bühne – Titel, Pause, Lautstärke über die Brücke, und es kommt nicht hinaus', async ({ page }) => {
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
+  // die Probe lief beim Start: Sie meldet nichts Offenes, und beim Kanarienvogel kam nichts an (auch nicht ihr Versuch
+  // am Ende, den Rahmen woandershin zu schicken – das verhindert der Riegel der Seite)
+  await expect.poll(async () => (await aufrufe(page)).find((a) => a.befehl === 'edgar_widget_probe')?.args).toEqual({ offen: [] });
+  await expect(page.locator('.probe-rahmen')).toHaveCount(0);
+  expect(kanarie).toEqual([]);
+  // Edgar zeigt das Musik-Widget: ein Rahmen im Käfig
+  await zeigeKarte(page, { art: 'widget', name: 'musik', titel: 'Musik' });
+  await expect(page.locator('#buehne-titel')).toHaveText('Musik');
+  const rahmen = page.locator('.widget-rahmen');
+  await expect(rahmen).toHaveAttribute('sandbox', 'allow-scripts');
+  const w = page.frameLocator('.widget-rahmen');
+  // der Titel kommt vom PC (fremd) und steht als Text da
+  await expect(w.locator('#titel')).toHaveText('Lied <b>Eins</b>');
+  await expect(w.locator('#von')).toHaveText('Die Band · Spotify');
+  await expect(w.locator('#titel b')).toHaveCount(0);
+  await expect(w.locator('#prozent')).toHaveText('40 %');
+  // Pause: Der Knopf springt sofort um, die Bitte geht über die Brücke ans Programm
+  await expect(w.locator('#spiel svg')).toHaveCount(1);
+  await w.locator('#spiel').click();
+  await expect.poll(() => bitten(page)).toContainEqual({ griff: 'medien', daten: { tat: 'pause' } });
+  await w.locator('#weiter').click();
+  await expect.poll(() => bitten(page)).toContainEqual({ griff: 'medien', daten: { tat: 'weiter' } });
+  // Lautstärke: der letzte Wert kommt an, die Anzeige folgt dem Finger
+  await w.locator('#regler').fill('65');
+  await expect(w.locator('#prozent')).toHaveText('65 %');
+  await expect.poll(() => bitten(page)).toContainEqual({ griff: 'lautstaerke', daten: { ziel: 'gesamt', wert: 65 } });
+  await w.locator('#stumm').click();
+  await expect.poll(() => bitten(page)).toContainEqual({ griff: 'lautstaerke', daten: { ziel: 'gesamt', stumm: true } });
+  // im Käfig: kein Ursprung, kein Elternfenster, kein Speicher, kein Netz, kein neues Fenster – und die Brücke des
+  // Programms (unter Windows steht sie auch im Rahmen) nimmt nichts an
+  const innen = page.frames().find((f) => f.url().startsWith('http://edgar-widget.kaefig/w/musik'))!;
+  const lage = await innen.evaluate(async () => {
+    const versuch = async (f: () => unknown) => { try { return !!(await f()); } catch { return false; } };
+    return {
+      ursprung: self.origin,
+      eltern: await versuch(() => parent.document),
+      elternAdresse: await versuch(() => parent.location.href),
+      speicher: await versuch(() => { localStorage.setItem('x', '1'); return true; }),
+      cookie: await versuch(() => { document.cookie = 'x=1'; return document.cookie.includes('x=1'); }),
+      netz: await versuch(() => fetch('http://edgar-kanarie.kaefig/aus-dem-widget', { mode: 'no-cors' }).then(() => true)),
+      bild: await versuch(() => new Promise((ok) => { const b = new Image(); b.onload = () => ok(true); b.onerror = () => ok(false); b.src = 'http://edgar-kanarie.kaefig/bild'; })),
+      fenster: await versuch(() => window.open('http://edgar-kanarie.kaefig/fenster')),
+      befehl: await versuch(() => (window as unknown as { __TAURI_INTERNALS__: { invoke(b: string): Promise<unknown> } }).__TAURI_INTERNALS__.invoke('edgar_kanarie').then(() => true)),
+    };
+  });
+  expect(lage).toEqual({ ursprung: 'null', eltern: false, elternAdresse: false, speicher: false, cookie: false, netz: false, bild: false, fenster: false, befehl: false });
+  expect(kanarie).toEqual([]);
+  // eine Nachricht, die nicht aus dem Widget-Rahmen kommt, ist keine Bitte
+  const vorher = (await bitten(page)).length;
+  await page.evaluate(() => window.postMessage({ edgarWidget: 1, nr: 99, art: 'tun', griff: 'medien', daten: { tat: 'stopp' } }, '*'));
+  // hell/dunkel und die Größe ziehen mit, ohne dass das Widget neu lädt
+  await innen.evaluate(() => { (window as unknown as { __marke: number }).__marke = 1; });
+  await page.locator('#knopf-einstellungen').click();
+  await page.locator('#e-farbe button[data-wert="dunkel"]').click();
+  await expect.poll(() => innen.evaluate(() => document.documentElement.dataset.thema)).toBe('dunkel');
+  await page.locator('#e-farbe button[data-wert="hell"]').click();
+  await expect.poll(() => innen.evaluate(() => document.documentElement.dataset.thema)).toBe('hell');
+  await page.locator('#e-groesse button[data-wert="130"]').click();
+  await expect.poll(() => innen.evaluate(() => document.documentElement.style.fontSize)).toBe('19.5px');
+  await page.locator('#e-groesse button[data-wert="100"]').click();
+  expect(await innen.evaluate(() => (window as unknown as { __marke?: number }).__marke)).toBe(1);
+  await page.locator('#e-schliessen').click();
+  expect((await bitten(page)).filter((b) => (b as { daten?: { tat?: string } }).daten?.tat === 'stopp')).toEqual([]);
+  expect((await bitten(page)).length).toBe(vorher);
+  // läuft nichts, sagt das Widget es – die Tasten bleiben
+  await page.evaluate(() => { (window as unknown as { __ohneMedien: boolean }).__ohneMedien = true; });
+  await expect(w.locator('#titel')).toHaveText('Gerade läuft nichts');
+  if (process.env.E2E_BILDER) await page.screenshot({ path: path.join(process.env.E2E_BILDER, 'edgar-widget-musik.png') });
+  // eine andere Karte räumt das Widget weg; was jetzt noch aus dem alten Rahmen käme, gilt nicht mehr
+  await zeigeKarte(page, { art: 'todos', titel: null, text: null, chatId: null });
+  await expect(rahmen).toHaveCount(0);
+  await expect(page.locator('#buehne-inhalt .haken').first()).toBeVisible();
+  // der Mixer: Gesamt und jedes Programm mit Ton, Regler je Zeile
+  await zeigeKarte(page, { art: 'widget', name: 'mixer', titel: 'Lautstärke' });
+  await expect(w.locator('.zeile')).toHaveCount(2);
+  await expect(w.locator('#programme .name')).toHaveText('Spotify');
+  await w.locator('#programme input[type=range]').fill('30');
+  await expect.poll(() => bitten(page)).toContainEqual({ griff: 'lautstaerke', daten: { ziel: 'spotify', wert: 30 } });
+  if (process.env.E2E_BILDER) await page.screenshot({ path: path.join(process.env.E2E_BILDER, 'edgar-widget-mixer.png') });
+});
+
+test('E313: ein Widget von Edgar – fragt einmal nach Programmen, „Nein“ nimmt das Recht; sagen füllt nur das leere Feld; kleiner Speicher; Fehler stehen im Widget', async ({ page }) => {
+  eigeneWidgets.set('spiele', `
+    <div class="reihe"><button id="start" type="button">Starten</button><button id="sag" type="button">Sagen</button><button id="merk" type="button">Merken</button><button id="kaputt" type="button">Kaputt</button></div>
+    <p id="aus"></p>
+    <script>
+      const aus = document.getElementById('aus');
+      const zeig = (t) => { aus.textContent = t; };
+      document.getElementById('start').addEventListener('click', () => edgar.tun('starten', { id: 'steam:1086940' }).then(() => zeig('gestartet'), (e) => zeig(e.message)));
+      document.getElementById('sag').addEventListener('click', () => edgar.sagen('Mach das Licht aus').then(() => zeig('gesagt'), (e) => zeig(e.message)));
+      document.getElementById('merk').addEventListener('click', async () => { await edgar.merke({ n: 3 }); zeig(JSON.stringify(await edgar.gemerkt())); });
+      document.getElementById('kaputt').addEventListener('click', () => { nichtDa(); });
+      edgar.lesen('medien').then(() => zeig('medien gelesen'), (e) => zeig(e.message));
+    </script>`);
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
+  await page.evaluate(() => { (window as unknown as { __widgets: Record<string, unknown> }).__widgets.spiele = { titel: 'Spiele', rechte: ['programme'], offen: ['programme'], eingebaut: false }; });
+  await zeigeKarte(page, { art: 'widget', name: 'spiele', titel: 'Spiele' });
+  const w = page.frameLocator('.widget-rahmen');
+  // ein Recht, das es nicht hat, bekommt es nicht (geprüft im Programm) – der Fehler steht im Widget
+  await expect(w.locator('#aus')).toHaveText('Dieses Widget hat das Recht „medien“ nicht.');
+  // Programme starten: erst nach Leifs Ja
+  const frage = page.locator('.widget-frage');
+  await expect(frage).toContainText('Dieses Widget möchte Programme starten');
+  await expect(frage).toHaveAttribute('role', 'alert');
+  await w.locator('#start').click();
+  await expect(w.locator('#aus')).toHaveText('Das hat Leif diesem Widget noch nicht erlaubt.');
+  await frage.getByRole('button', { name: 'Erlauben' }).click();
+  await expect.poll(async () => (await aufrufe(page)).find((a) => a.befehl === 'edgar_widget_erlauben')?.args).toEqual({ name: 'spiele', ja: true });
+  await expect(frage).toHaveCount(0);
+  await w.locator('#start').click();
+  await expect(w.locator('#aus')).toHaveText('gestartet');
+  expect(await bitten(page)).toContainEqual({ griff: 'starten', daten: { id: 'steam:1086940' } });
+  // sagen: legt den Text ins leere Feld – abgeschickt wird nichts; steht schon etwas da, bleibt es stehen
+  await w.locator('#sag').click();
+  await expect(page.locator('#text')).toHaveValue('Mach das Licht aus');
+  await expect(page.locator('#senden')).toBeEnabled();
+  await expect(w.locator('#aus')).toHaveText('gesagt');
+  await page.locator('#text').fill('Mein eigener Satz');
+  await w.locator('#sag').click();
+  await expect(w.locator('#aus')).toHaveText('Im Eingabefeld steht schon etwas.');
+  await expect(page.locator('#text')).toHaveValue('Mein eigener Satz');
+  expect((await aufrufe(page)).some((a) => a.befehl === 'edgar_senden')).toBe(false);
+  await page.locator('#text').fill('');
+  // kleiner Speicher je Widget
+  await w.locator('#merk').click();
+  await expect(w.locator('#aus')).toHaveText('{"n":3}');
+  // ein Fehler im Skript steht als Zeile im Widget (nichts scheitert still) – und bringt Edgars Fenster nicht aus dem Tritt
+  await w.locator('#kaputt').click();
+  await expect(w.locator('#edgar-fehler span')).toContainText('nichtDa');
+  await expect(page.locator('#buehne-titel')).toHaveText('Spiele');
+  // (der Browser meldet den Fehler des Rahmens auch dem Test – genau der eine ist gewollt)
+  expect(seitenFehler.filter((f) => !f.includes('nichtDa'))).toEqual([]);
+  seitenFehler.length = 0;
+  // „Nein“ nimmt dem Widget das Recht: Die Frage kommt nicht wieder, Starten geht nicht
+  await page.evaluate(() => { (window as unknown as { __widgets: Record<string, unknown> }).__widgets.spiele = { titel: 'Spiele', rechte: ['programme', 'oeffnen'], offen: ['programme', 'oeffnen'], eingebaut: false }; });
+  await zeigeKarte(page, { art: 'widget', name: 'spiele', titel: 'Spiele' });
+  await expect(frage).toContainText('Programme starten und Seiten im Browser öffnen');
+  await frage.getByRole('button', { name: 'Nein' }).click();
+  await expect(frage).toHaveCount(0);
+  await w.locator('#start').click();
+  await expect(w.locator('#aus')).toHaveText('Dieses Widget hat das Recht „programme“ nicht.');
+});
+
+test('E313: Regal – Widgets öffnen und löschen ohne Edgar; ist der Käfig nicht dicht, bleiben Widgets aus', async ({ page, browser }) => {
+  eigeneWidgets.set('zaehler', '<p id="n" class="gross">0</p>');
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
+  await page.evaluate(() => { (window as unknown as { __widgets: Record<string, unknown> }).__widgets.zaehler = { titel: 'Zähler <i>eins</i>', rechte: [], offen: [], eingebaut: false }; });
+  await page.locator('#knopf-regal').click();
+  await expect(page.locator('#buehne-titel')).toHaveText('Widgets');
+  const faecher = page.locator('.regal .fach');
+  await expect(faecher).toHaveCount(3);
+  await expect(faecher.nth(0).locator('b')).toHaveText('Musik');
+  await expect(faecher.nth(0)).toContainText('mitgeliefert · Musik · Lautstärke');
+  // der Titel eines eigenen Widgets kommt vom Modell: als Text
+  await expect(faecher.nth(2).locator('b')).toHaveText('Zähler <i>eins</i>');
+  await expect(faecher.nth(2).locator('b i')).toHaveCount(0);
+  // mitgelieferte lassen sich nicht löschen, eigene nach Rückfrage
+  await expect(faecher.nth(0).locator('.weg')).toHaveCount(0);
+  if (process.env.E2E_BILDER) await page.screenshot({ path: path.join(process.env.E2E_BILDER, 'edgar-widget-regal.png') });
+  await faecher.nth(2).locator('.weg').click();
+  await expect(page.locator('#d-titel')).toHaveText('„Zähler <i>eins</i>“ löschen?');
+  await page.locator('#d-nein').click();
+  await expect(faecher).toHaveCount(3);
+  await faecher.nth(2).locator('.weg').click();
+  await page.locator('#d-ja').click();
+  await expect(faecher).toHaveCount(2);
+  expect((await aufrufe(page)).filter((a) => a.befehl === 'edgar_widget_loeschen').map((a) => a.args)).toEqual([{ name: 'zaehler' }]);
+  // ein Tipp öffnet das Widget auf der Bühne – ohne Edgar (keine Nachricht geht raus)
+  await faecher.nth(1).locator('.auf').click();
+  await expect(page.locator('#buehne-titel')).toHaveText('Lautstärke');
+  await expect(page.frameLocator('.widget-rahmen').locator('.zeile')).toHaveCount(2);
+  expect((await aufrufe(page)).some((a) => a.befehl === 'edgar_senden')).toBe(false);
+  // der Knopf klappt das Regal auch wieder zu: Die Karte von vorher steht wieder da
+  await page.locator('#knopf-regal').click();
+  await expect(faecher).toHaveCount(2);
+  await page.locator('#knopf-regal').click();
+  await expect(page.locator('.regal')).toHaveCount(0);
+  await expect(page.frameLocator('.widget-rahmen').locator('.zeile')).toHaveCount(2);
+  // steht das Regal offen und Edgar zeigt etwas, gewinnt seine Karte
+  await page.locator('#knopf-regal').click();
+  await expect(faecher).toHaveCount(2);
+  await zeigeKarte(page, { art: 'widget', name: 'musik', titel: 'Musik' });
+  await expect(page.locator('.regal')).toHaveCount(0);
+  await expect(page.frameLocator('.widget-rahmen').locator('#titel')).toHaveText('Lied <b>Eins</b>');
+
+  // Gegenprobe: dieselbe Probe OHNE Käfig erreicht den Kanarienvogel und meldet offene Stellen → Widgets bleiben aus
+  expect(kanarie).toEqual([]);
+  const kontext = await browser.newContext();
+  const offen = await kontext.newPage();
+  await oeffnen(offen, { gekoppelt: true, claude: '/usr/bin/claude', kaefigOffen: true });
+  await expect.poll(async () => ((await aufrufe(offen)).find((a) => a.befehl === 'edgar_widget_probe')?.args as { offen: string[] } | undefined)?.offen ?? []).toContain('netz');
+  expect(kanarie).toContain('/netz-abruf');
+  expect(kanarie).toContain('/netz-bild');
+  // … nur wegschicken lässt sich der Rahmen auch ohne Käfig nicht: Das verhindert der Riegel der Seite (frame-src)
+  expect(kanarie).not.toContain('/weg');
+  await zeigeKarte(offen, { art: 'widget', name: 'musik', titel: 'Musik' });
+  await expect(offen.locator('#buehne-inhalt')).toContainText('Widgets sind auf diesem PC aus');
+  await expect(offen.locator('.widget-rahmen')).toHaveCount(0);
+  expect(await bitten(offen, 'lesen')).toEqual([]);
+  await kontext.close();
+});
+
+test('E313: Bildschirmfoto mit markierter Stelle auf der Bühne; Links öffnet das Programm – das Fenster selbst geht nirgendwohin', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 600 });
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
+  await zeigeKarte(page, { art: 'bild', titel: 'Hier klicken', text: 'Auf <b>Installieren</b>', bild: '1.jpg', zeit: Date.now(), stelle: { x: 0.25, y: 0.5, b: null, h: null } });
+  await expect(page.locator('#buehne-titel')).toHaveText('Hier klicken');
+  const rahmen = page.locator('.bild-karte .bild-rahmen');
+  await expect(rahmen.locator('img')).toBeVisible();
+  await expect(page.locator('.bild-karte > .leise')).toContainText('Auf <b>Installieren</b>');
+  // der Rahmen hat genau das Format des Fotos (160 × 90), die Markierung sitzt an der Stelle – auch nach dem Umbau des Fensters
+  // (alles in EINEM Blick in die Seite gemessen – die Karte kann zwischen zwei Abfragen neu aufgebaut werden)
+  const sitzt = () => page.evaluate(() => {
+    const [r, m, platz] = ['.bild-karte .bild-rahmen', '.bild-karte .stelle', '#buehne-inhalt'].map((s) => document.querySelector(s)?.getBoundingClientRect());
+    if (!r || !m || !platz || !r.width || !r.height) return null;
+    const rund = (v: number) => Math.round(v * 20) / 20;
+    return { format: Math.round((r.width / r.height) * 10) / 10, x: rund((m.x + m.width / 2 - r.x) / r.width), y: rund((m.y + m.height / 2 - r.y) / r.height), b: Math.round((m.width / r.width) * 10) / 10, passt: r.height <= platz.height };
+  });
+  // (der Ring pulsiert um seine Mitte – die Mitte bleibt, wo sie ist)
+  await expect.poll(sitzt).toMatchObject({ format: 1.8, x: 0.25, y: 0.5, passt: true });
+  await page.setViewportSize({ width: 900, height: 700 });
+  await expect.poll(sitzt).toMatchObject({ format: 1.8, x: 0.25, y: 0.5, passt: true });
+  if (process.env.E2E_BILDER) await page.screenshot({ path: path.join(process.env.E2E_BILDER, 'edgar-bild-stelle.png') });
+  // mit Breite und Höhe ein Rahmen statt eines Rings
+  await zeigeKarte(page, { art: 'bild', titel: 'Dieser Knopf', text: null, bild: '1.jpg', zeit: Date.now(), stelle: { x: 0.5, y: 0.5, b: 0.5, h: 0.2 } });
+  await expect(page.locator('.bild-karte .stelle.kasten')).toBeVisible();
+  await expect.poll(sitzt).toMatchObject({ format: 1.8, x: 0.5, y: 0.5, b: 0.5, passt: true });
+  // Links: ein Klick geht als Befehl ans Programm (nur https) – das Fenster bleibt, wo es ist
+  await page.evaluate(() => (window as unknown as { __antwort: (t: string) => void }).__antwort('Schau auf https://www.beispiel.example/pfad'));
+  const link = page.locator('.nachricht.edgar a');
+  await link.click();
+  await expect.poll(async () => (await aufrufe(page)).filter((a) => a.befehl === 'edgar_link').map((a) => a.args)).toEqual([{ adresse: 'https://www.beispiel.example/pfad' }]);
+  await link.click({ button: 'middle' });
+  expect(page.url()).toBe(SEITE);
+  expect(page.context().pages()).toHaveLength(1);
+  expect((await aufrufe(page)).filter((a) => a.befehl === 'edgar_link')).toHaveLength(1);
 });
 
 test('E299: three.js liegt unverändert bei (Bytes wie im Paket)', () => {

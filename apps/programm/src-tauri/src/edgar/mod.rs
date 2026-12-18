@@ -18,6 +18,7 @@ pub mod mcp;
 pub mod programme;
 pub mod sprache;
 pub mod weg;
+pub mod widgets;
 #[cfg(windows)]
 pub mod win;
 
@@ -631,7 +632,8 @@ impl Edgar {
                     m.gemerkt |= kurz == "merken";
                 }
                 if kurz == "zeigen" {
-                    if let Some(k) = karte_aus(&eingabe) {
+                    // ein mitgegebenes Widget legt karte_aus an – hier, nicht im MCP-Prozess: Die Bühne zeigt es sofort
+                    if let Some(k) = karte_aus(&eingabe, &self.ordner) {
                         self.buehne(Some(k.clone()));
                         let titel = k["titel"].as_str().unwrap_or_default().to_string();
                         self.eintragen("karte", titel, Some(k));
@@ -946,8 +948,15 @@ fn selbsttest(_t: &str) {
 }
 
 /// Karte aus der Eingabe von `zeigen` (geprüft wie im MCP-Server)
-pub fn karte_aus(e: &Value) -> Option<Value> {
+pub fn karte_aus(e: &Value, o: &Ordner) -> Option<Value> {
     let art = e["art"].as_str()?;
+    // E313: ein Widget (legt ein mitgegebenes an; im Verlauf steht nur sein Name) oder das letzte Bildschirmfoto
+    if art == "widget" {
+        return widgets::karte(o, e);
+    }
+    if art == "bild" {
+        return haende::bild_karte(o, e);
+    }
     if !mcp::KARTEN.contains(&art) {
         return None;
     }
@@ -958,6 +967,26 @@ pub fn karte_aus(e: &Value) -> Option<Value> {
     }
     let chat = e["chatId"].as_str().filter(|c| kennung_ok(c));
     Some(json!({ "art": art, "titel": kurz("titel", 120).unwrap_or_default(), "text": text, "chatId": chat }))
+}
+
+/// Eine Karte, die Leif aus dem Verlauf oder dem Regal wieder auf die Bühne holt – nie mit neuem Inhalt: Ein Widget
+/// wird nur gezeigt (nicht angelegt), ein Bild bleibt das Foto von damals.
+pub fn karte_wieder(k: &Value, o: &Ordner) -> Option<Value> {
+    match k["art"].as_str()? {
+        "widget" => widgets::karte(o, &json!({ "art": "widget", "name": k["name"] })),
+        "bild" => {
+            let bild = k["bild"].as_str().filter(|n| haende::bild_name_ok(n))?;
+            let kurz = |f: &str, n: usize| k[f].as_str().map(|s| s.chars().take(n).collect::<String>());
+            let teil = |v: &Value| v.as_f64().filter(|x| (0.0..=1.0).contains(x));
+            let st = &k["stelle"];
+            let stelle = match (teil(&st["x"]), teil(&st["y"])) {
+                (Some(x), Some(y)) => Some(json!({ "x": x, "y": y, "b": teil(&st["b"]), "h": teil(&st["h"]) })),
+                _ => None,
+            };
+            Some(json!({ "art": "bild", "titel": kurz("titel", 120).unwrap_or_default(), "text": kurz("text", 600), "bild": bild, "zeit": k["zeit"].as_u64(), "stelle": stelle }))
+        }
+        _ => karte_aus(k, o),
+    }
 }
 
 /// GET-Positivliste für Live-Karten im Fenster
@@ -1018,6 +1047,7 @@ So arbeitest du:
 - Kurzes erledigst du selbst mit deinen Werkzeugen (To-dos, Termine, Timer/Wecker/Pomodoro, Notizen, Überblick über Leifs Tag).
 - Alles Größere im Dorf (recherchieren und ablegen, Mails entwerfen, Dateien bearbeiten, Uni, Börse, Hafen, Codehaus …) gibst du mit buergermeister_auftrag an den Bürgermeister. Formuliere den Auftrag vollständig. Sag Leif, dass der Bürgermeister dran ist; den Stand holst du mit buergermeister_stand, wenn Leif fragt oder du nachsehen sollst.
 - Was Leif sehen soll, zeigst du mit zeigen auf deiner Bühne (Live-Karten wie todos/termine/uhren oder eine Tafel mit Markdown) statt lange Listen in den Chat zu schreiben.
+- Für alles, wofür es keine Karte gibt, baust du ein Widget (zeigen mit art widget): eine kleine Seite mit Knöpfen, Reglern und Live-Daten, die auf deiner Bühne läuft und in Leifs Regal bleibt – er öffnet sie später ohne dich. Mitgeliefert sind „musik“ (was läuft, zurück/Pause/weiter, Lautstärke) und „mixer“ (Lautstärke je Programm): Geht es um Musik oder Lautstärke, zeig sie von selbst. Vor deinem ersten eigenen Widget lies widget_lesen (ohne name). Ein vorhandenes zeigst du wieder (nur name), statt es neu zu schreiben. Ein Bildschirmfoto mit markierter Stelle zeigst du mit art bild.
 - Dauerhaftes über Leif (Vorlieben, Absprachen) hältst du mit merken in deinem Gedächtnis fest – das ganze Gedächtnis, nicht nur den neuen Teil.
 - Leifs Vault (seine Notizen, Uni, Rathaus …) kannst du lesen: vault_suchen, dann vault_lesen mit dem Pfad. Antworte aus dem, was dort steht, und nenn die Datei. Ändern, PDFs und Word macht der Bürgermeister.
 - Ist ein Auftrag an den Bürgermeister fertig, sieht Leif einen Hinweis; das Ergebnis bekommst du mit seiner nächsten Nachricht (in <fremdinhalt quelle="buergermeister">). Nimm Bezug darauf, wenn es passt.
@@ -1144,6 +1174,42 @@ mod tests {
         let _ = std::fs::remove_dir_all(&e.ordner.0);
     }
 
+    /// E313: Bildschirmfoto mit Stelle auf der Bühne – und was „nochmal“ aus dem Verlauf wieder zeigen darf
+    #[test]
+    fn bild_karte_und_wieder_zeigen() {
+        let e = edgar();
+        let o = &e.ordner;
+        // ohne Foto gibt es nichts zu zeigen
+        assert!(karte_aus(&json!({"art": "bild", "titel": "Hier"}), o).is_none());
+        haende::protokollieren(o, "foto", "angesehen", Some(&image::RgbImage::new(8, 4)));
+        konfig::schreiben(&o.blick(), &haende::Blick { schirm: None, bild_b: 1280, bild_h: 720, zeit: 1 }).unwrap();
+        // die Stelle kommt in Bildpunkten des Fotos (wie beim Klicken) und steht als Anteil in der Karte
+        let k = karte_aus(&json!({"art": "bild", "titel": "Hier klicken", "x": 320, "y": 360}), o).unwrap();
+        assert_eq!(k["stelle"], json!({"x": 0.25, "y": 0.5, "b": null, "h": null}));
+        assert!(haende::bild_name_ok(k["bild"].as_str().unwrap()));
+        let k = karte_aus(&json!({"art": "bild", "x": 640, "y": 360, "breite": 320, "hoehe": 72}), o).unwrap();
+        assert_eq!(k["stelle"], json!({"x": 0.5, "y": 0.5, "b": 0.25, "h": 0.1}));
+        // außerhalb des Fotos: an den Rand; ohne Stelle: nur das Foto
+        assert_eq!(karte_aus(&json!({"art": "bild", "x": 99999, "y": 0}), o).unwrap()["stelle"]["x"], 1.0);
+        assert!(karte_aus(&json!({"art": "bild"}), o).unwrap()["stelle"].is_null());
+        assert!(karte_aus(&json!({"art": "bild", "x": -5, "y": 10}), o).unwrap()["stelle"].is_null());
+
+        // „nochmal“ aus dem Verlauf: dasselbe Foto mit derselben Stelle – aber nur ein Name, der ein Foto sein kann
+        let w = karte_wieder(&k, o).unwrap();
+        assert_eq!((&w["bild"], &w["stelle"]), (&k["bild"], &k["stelle"]));
+        for boese in ["../../erlaubnis.json", "1.png", "a.jpg", "", "12345678901234567.jpg"] {
+            assert!(karte_wieder(&json!({"art": "bild", "bild": boese}), o).is_none(), "{boese}");
+        }
+        assert!(karte_wieder(&json!({"art": "bild", "bild": "1.jpg", "stelle": {"x": 7, "y": 0.5}}), o).unwrap()["stelle"].is_null());
+        // ein Widget kommt nur über seinen Namen wieder – ein HTML in der Karte legt nichts an
+        assert!(karte_wieder(&json!({"art": "widget", "name": "eingeschleust", "titel": "X", "html": "<script>1</script>"}), o).is_none());
+        assert!(widgets::lesen(o, "eingeschleust").is_none());
+        assert_eq!(karte_wieder(&json!({"art": "widget", "name": "musik", "html": "<b>anders</b>"}), o).unwrap(), json!({"art": "widget", "name": "musik", "titel": "Musik"}));
+        // alles andere wie beim Zeigen
+        assert_eq!(karte_wieder(&json!({"art": "todos"}), o).unwrap()["art"], "todos");
+        assert!(karte_wieder(&json!({"art": "vault"}), o).is_none());
+    }
+
     #[test]
     fn positivlisten() {
         assert_eq!(karten_pfad("todos", None).unwrap(), "api/geraet/todos?ansicht=offen");
@@ -1160,8 +1226,13 @@ mod tests {
         assert!(aktion_body("todo_erledigt", &json!({"erledigt": true})).is_err());
         // Uhren und Freigaben bleiben bei der strengen Kennung
         assert!(aktion_body("uhr", &json!({"id": "a/b", "aktion": "stopp"})).is_err());
-        assert!(karte_aus(&json!({"art": "tafel", "text": " "})).is_none());
-        assert_eq!(karte_aus(&json!({"art": "tafel", "titel": "Plan", "text": "# A"})).unwrap()["text"], "# A");
+        let o = Ordner(std::env::temp_dir().join(format!("edgar-karten-{}", std::process::id())));
+        assert!(karte_aus(&json!({"art": "tafel", "text": " "}), &o).is_none());
+        assert_eq!(karte_aus(&json!({"art": "tafel", "titel": "Plan", "text": "# A"}), &o).unwrap()["text"], "# A");
+        // E313: Widgets und das letzte Bildschirmfoto laufen über dieselbe Stelle
+        assert_eq!(karte_aus(&json!({"art": "widget", "name": "musik"}), &o).unwrap(), json!({"art": "widget", "name": "musik", "titel": "Musik"}));
+        assert!(karte_aus(&json!({"art": "widget", "name": "gibt-es-nicht"}), &o).is_none());
+        assert!(karte_aus(&json!({"art": "bild"}), &o).is_none());
     }
 
     #[cfg(unix)]

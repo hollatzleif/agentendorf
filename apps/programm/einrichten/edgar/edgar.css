@@ -442,6 +442,32 @@ section { position: relative; background: var(--flaeche); border-radius: var(--r
 .pc-bild { width: 100%; height: 100%; display: flex; flex-direction: column; gap: 0.5rem; min-height: 0; }
 .pc-bild img { flex: 1; min-height: 0; width: 100%; object-fit: contain; border-radius: var(--r-zelle); background: #000; }
 .pc-bild .leise { font-size: 0.85rem; }
+/* E313: Widgets – ein Rahmen im Käfig füllt die Bühne (sein Dokument bringt dieselben Farben und Abstände mit) */
+.widget { height: calc(100% + 1.4rem); margin: -0.3rem -1.1rem -1.1rem; display: flex; flex-direction: column; min-height: 0; }
+.widget-rahmen { flex: 1; min-height: 0; width: 100%; border: 0; display: block; background: var(--flaeche); }
+.widget .leer-karte { flex: 1; }
+.widget .leer-karte .zeile { margin-top: 0.3rem; }
+.widget-frage { margin: 0.3rem 1.1rem 0.6rem; }
+.probe-rahmen { position: fixed; left: 0; top: 0; width: 2px; height: 2px; border: 0; opacity: 0; pointer-events: none; }
+.regal { display: grid; gap: 0.55rem; grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr)); }
+.regal .fach { position: relative; display: flex; min-width: 0; }
+.regal .auf { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.75rem; text-align: left; background: var(--flaeche2); border-radius: var(--r-zelle); padding: 0.7rem 3rem 0.7rem 0.8rem; color: var(--text); }
+.regal .auf:hover:where(.maus *) { background: var(--flaeche3); }
+.regal .auf .zeichen { width: 2.5rem; height: 2.5rem; border-radius: 0.8rem; display: grid; place-items: center; background: color-mix(in srgb, var(--blau) 20%, transparent); color: var(--blau); flex: none; }
+.regal .auf .text { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; line-height: 1.25; }
+.regal .auf .text b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.regal .auf .text .leise { font-size: 0.82rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.regal .weg { position: absolute; right: 0.55rem; top: 50%; transform: translateY(-50%); width: 1.9rem; height: 1.9rem; background: var(--fuellung); border: 0; -webkit-backdrop-filter: none; backdrop-filter: none; color: var(--text2); }
+.regal .weg:hover:where(.maus *) { color: var(--rot); }
+.regal-fuss { margin: 0.9rem 0.2rem 0; font-size: 0.88rem; }
+/* E313: Bildschirmfoto mit markierter Stelle */
+.bild-karte .bild-platz { flex: 1; min-height: 0; display: grid; place-items: center; }
+.bild-karte .bild-rahmen { position: relative; }
+.bild-karte .bild-rahmen img { width: 100%; height: 100%; display: block; object-fit: fill; flex: none; }
+.bild-karte .stelle { position: absolute; width: 2.6rem; height: 2.6rem; margin: -1.3rem 0 0 -1.3rem; border-radius: 50%; border: 3px solid var(--rot); box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85), 0 0 14px rgba(0, 0, 0, 0.5); animation: stelle-puls 1.6s ease-in-out infinite; pointer-events: none; }
+.bild-karte .stelle.kasten { margin: 0; transform: translate(-50%, -50%); border-radius: 0.5rem; min-width: 1rem; min-height: 1rem; animation: none; }
+@keyframes stelle-puls { 50% { transform: scale(1.25); opacity: 0.75; } }
+@media (prefers-reduced-motion: reduce) { .bild-karte .stelle { animation: none; } }
 .protokoll { display: grid; gap: 1px; border-radius: var(--r-zelle); overflow: hidden; }
 .protokoll .eintrag { display: flex; gap: 0.7rem; align-items: center; background: var(--flaeche2); padding: 0.55rem 0.85rem; }
 .protokoll .eintrag .wann { color: var(--text2); font-size: 0.82rem; font-variant-numeric: tabular-nums; min-width: 5.6em; }
@@ -544,6 +570,7 @@ img { -webkit-user-drag: none; }
   .hinweis-zeile button::before, .chip-band button::before { width: calc(100% + 0.4rem); }
   .tat button::before { height: calc(100% + 0.5rem); }
   .protokoll .eintrag button::before { height: calc(100% + 0.9rem); }
+  .regal .weg::before { width: 44px; height: 44px; }
   /* der Haken sitzt in einer Zeile mit 0,7rem Polster: Die Fläche bleibt genau in der Zeile (sonst wird die Liste um
      einen Pixel rollbar und zeigt unter Windows einen Rollbalken) */
   .liste li .haken::before { height: calc(100% + 1.4rem); }

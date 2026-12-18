@@ -39,6 +39,15 @@ fn main() {
         "edgar_sprechen_abbrechen",
         // E312: PC-Probe
         "edgar_pc_probe",
+        // E313: Widgets im Käfig (Regal, Brücke, Erlauben, Selbstprüfung) und Links aus dem Chat
+        "edgar_widgets",
+        "edgar_widget",
+        "edgar_widget_tun",
+        "edgar_widget_erlauben",
+        "edgar_widget_loeschen",
+        "edgar_widget_probe",
+        "edgar_kanarie",
+        "edgar_link",
     ])))
     .expect("tauri-build");
 }

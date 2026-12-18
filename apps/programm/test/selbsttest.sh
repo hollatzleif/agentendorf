@@ -43,6 +43,12 @@ echo "$AUS" | grep -q 'SELBSTTEST edgar_neues wartet' || { echo "FEHLER: Edgars 
 # E312: die PC-Probe läuft mit den echten Händen durch (Bildschirm da; Musik und Mixer melden unter Linux ehrlich einen Fehler)
 echo "$AUS" | grep -q 'SELBSTTEST probe System:-- claude:FEHLER Bildschirme:ok' || { echo "FEHLER: die PC-Probe lief nicht durch"; echo "$AUS" | tail -30; exit 1; }
 echo "$AUS" | grep 'SELBSTTEST probe' | grep -q 'Mixer:FEHLER' || { echo "FEHLER: die PC-Probe meldet den fehlenden Mixer nicht"; echo "$AUS" | tail -30; exit 1; }
+# E313: Der Käfig der Widgets hält am echten Webview – die Probe (Befehle, Netz, Elternfenster, Navigation) kommt nicht
+# hinaus. Und die Gegenprobe (dieselbe Probe OHNE Käfig) erreicht den Kanarienvogel: Die Prüfung misst wirklich etwas.
+echo "$AUS" | grep -q 'SELBSTTEST kaefig-ergebnis dicht' || { echo "FEHLER: der Käfig der Widgets ist nicht dicht (oder die Probe lief nicht)"; echo "$AUS" | tail -30; exit 1; }
+echo "$AUS" | grep 'SELBSTTEST probe' | grep -q 'Widgets:ok' || { echo "FEHLER: die PC-Probe meldet den Käfig nicht als dicht"; echo "$AUS" | tail -30; exit 1; }
+echo "$AUS" | grep -q 'SELBSTTEST widget-bruecke mixer lesen mixer' || { echo "FEHLER: ein echtes Widget hat das Programm über die Brücke nicht erreicht"; echo "$AUS" | tail -30; exit 1; }
+echo "$AUS" | grep -q 'SELBSTTEST kaefig-kontrolle offen:' || { echo "FEHLER: die Gegenprobe ohne Käfig blieb stumm – die Käfig-Prüfung misst nichts"; echo "$AUS" | tail -30; exit 1; }
 echo "$AUS" | grep -q 'SELBSTTEST edgar ende' || { echo "FEHLER: Edgar lief nicht bis zum Ende"; echo "$AUS" | tail -30; exit 1; }
 if echo "$AUS" | grep -q 'SELBSTTEST zaehler'; then echo "FEHLER: Edgar hat ein Dorf-Fenster geöffnet"; exit 1; fi
 # E298: Leif hat Edgar freie Hand gegeben → roter Rahmen um den Bildschirm (Klicks gehen hindurch)

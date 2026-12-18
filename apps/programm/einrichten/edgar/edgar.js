@@ -271,6 +271,18 @@ addEventListener('contextmenu', (e) => {
   e.preventDefault();
 });
 
+// E313: Links aus dem Chat öffnet das Programm im Browser (nur https) – das Fenster selbst geht nirgendwohin.
+// (Vorher lief das über die Navigation des Fensters; die ist jetzt ganz zu, damit auch kein Widget-Rahmen über eine
+// Adresse etwas hinaustragen kann.)
+function linkKlick(e) {
+  const a = e.target instanceof Element ? e.target.closest('a[href]') : null;
+  if (!a) return;
+  e.preventDefault();
+  if (e.type === 'click' && linkErlaubt(a.href)) versuche(() => aufruf('edgar_link', { adresse: a.href }), 'Der Link ließ sich nicht öffnen');
+}
+addEventListener('click', linkKlick);
+addEventListener('auxclick', linkKlick);
+
 // ---------------------------------------------------------------- Lage, Uhr
 
 function lageSetzen() {
@@ -906,11 +918,13 @@ async function abfragen(warten = 0) {
     if (n.buehne) { karteVorBild = bildName; buehnenModus = 'karte'; pcBildName = ''; }
   } else if (steuer && karteNeu && !n.buehne) karteVorBild = null; // Karte weggeräumt → wieder zusehen
   if (karteVorBild !== null && karteVorBild !== bildName) karteVorBild = null;
+  // E313: Steht das Regal offen und Edgar zeigt etwas, gewinnt seine Karte (Leif hat ihn eben darum gebeten)
+  if (karteNeu && n.buehne && buehnenModus === 'regal') buehnenModus = 'karte';
   const zusehen = steuer && n.haende.erlaubnis.bis !== pcWegBis && karteVorBild === null;
   // ein Bild aus einer früheren Erlaubnis ist nicht „am Steuer“: Bis zum ersten neuen steht der Hinweis da
   const letztes = steuerSeit && n.haende?.letztes?.zeit < steuerSeit - 2000 ? null : n.haende?.letztes;
   const bildNeu = letztes?.bild && letztes.bild !== pcBildName;
-  if (zusehen && buehnenModus !== 'protokoll' && buehnenModus !== 'probe' && (buehnenModus !== 'pc' || bildNeu)) pcBildZeigen(letztes, 'pc');
+  if (zusehen && buehnenModus !== 'protokoll' && buehnenModus !== 'probe' && buehnenModus !== 'regal' && (buehnenModus !== 'pc' || bildNeu)) pcBildZeigen(letztes, 'pc');
   else if (!steuer && buehnenModus === 'pc') { buehnenModus = 'karte'; pcBildName = ''; buehneZeigen(n.buehne); }
   else if (buehnenModus === 'karte' && (erstesMal || karteNeu)) buehneZeigen(n.buehne);
   letzterStand = n;
@@ -1191,6 +1205,9 @@ function buehneAlt(text) {
 }
 function buehneAnhalten() {
   buehneAlt('');
+  aktivesWidget = null; // was jetzt noch aus einem alten Widget-Rahmen kommt, gilt nicht mehr
+  bildBeobachter?.disconnect();
+  bildBeobachter = null;
   clearInterval(buehneTakt);
   buehneTakt = null;
   ruheLaden = null;
@@ -1282,6 +1299,8 @@ function buehneZeigen(karte) {
     return;
   }
   $('buehne-titel').textContent = karte.titel || KARTEN_TITEL[karte.art] || 'Bühne';
+  if (karte.art === 'widget') { widgetZeigen(karte, inhalt, lauf); return; }
+  if (karte.art === 'bild') { bildKarteZeigen(karte, inhalt, lauf); return; }
   if (karte.art === 'tafel') {
     const t = markdown(karte.text);
     t.classList.add('tafel');
@@ -1374,6 +1393,234 @@ function buehneZeigen(karte) {
     if (n % (karte.art === 'uhren' ? 12 : 80) === 0) laden(false);
   }, 250);
 }
+// ---------------------------------------------------------------- E313: Widgets im Käfig
+
+// Ein Widget ist eine kleine Seite, die Edgar selbst geschrieben hat (oder eine mitgelieferte). Sie läuft in einem
+// Rahmen im Käfig: leerer Ursprung, kein Netz, kein Zugriff auf dieses Fenster. Reden kann sie nur über Nachrichten –
+// dieses Fenster reicht sie an das Programm weiter, und DORT wird geprüft (Rechte des Widgets). Bei jedem Start
+// versucht eine Probe auszubrechen; kommt irgendetwas durch, bleiben Widgets für diesen Lauf aus.
+const kaefig = { stand: undefined, lauf: null }; // stand: undefined = ungeprüft, sonst die offenen Stellen (leer = dicht)
+function kaefigPruefen() {
+  if (!kaefig.lauf) {
+    kaefig.lauf = (async () => {
+      const w = (await aufruf('edgar_widgets')) || {};
+      if (Array.isArray(w.kaefig)) { kaefig.stand = w.kaefig; return; }
+      if (typeof w.probe !== 'string') throw new Error('Widgets gibt es in diesem Programm nicht.');
+      const rahmen = document.createElement('iframe');
+      rahmen.className = 'probe-rahmen';
+      rahmen.setAttribute('sandbox', 'allow-scripts');
+      rahmen.setAttribute('aria-hidden', 'true');
+      rahmen.tabIndex = -1;
+      const bericht = await new Promise((fertig) => {
+        const frist = setTimeout(() => { removeEventListener('message', hoeren); fertig(null); }, 10_000);
+        function hoeren(e) {
+          if (e.source !== rahmen.contentWindow || e.data?.edgarProbe !== 1) return;
+          clearTimeout(frist);
+          removeEventListener('message', hoeren);
+          fertig(e.data);
+        }
+        addEventListener('message', hoeren);
+        rahmen.src = w.probe;
+        document.body.append(rahmen);
+      });
+      // zuletzt versucht die Probe noch, den Rahmen woandershin zu schicken – was dabei (oder vorher) bis ins Programm
+      // kam, weiß das Programm selbst; darum hier nur kurz warten
+      if (bericht) await new Promise((ok) => setTimeout(ok, 1200));
+      rahmen.remove();
+      // keine Antwort (Rechner beim Start überlastet, Rahmen nicht geladen): ungeprüft lassen, später noch einmal
+      if (!bericht) throw new Error('Die Sicherheitsprüfung für Widgets hat nicht geantwortet.');
+      const offen = Array.isArray(bericht.offen) ? bericht.offen.slice(0, 20).map((x) => String(x).slice(0, 40)) : ['probe-meldung-ungueltig'];
+      kaefig.stand = (await aufruf('edgar_widget_probe', { offen })).offen;
+    })();
+    kaefig.lauf.catch(() => { kaefig.lauf = null; });
+  }
+  return kaefig.lauf;
+}
+
+let aktivesWidget = null; // { name, rahmen } – nur von diesem Rahmen nimmt das Fenster Bitten an
+const RECHT_TEXT = { programme: 'Programme starten', oeffnen: 'Seiten im Browser öffnen' };
+const RECHT_KURZ = { medien: 'Musik', mixer: 'Lautstärke', dorf: 'Dorf', programme: 'Programme', oeffnen: 'Seiten öffnen' };
+const istHell = () => document.documentElement.dataset.farbe === 'hell';
+const schriftPx = () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 15;
+
+async function widgetZeigen(karte, inhalt, lauf) {
+  const huelle = el('div', 'widget');
+  inhalt.replaceChildren(huelle);
+  const nochmal = () => knopf('Noch einmal', '', () => { if (lauf === buehneLauf) return widgetZeigen(karte, inhalt, lauf); });
+  const hinweis = (text, symbol, ...knoepfe) => {
+    const l = leer(text, symbol);
+    if (knoepfe.length) { const z = el('div', 'zeile'); z.append(...knoepfe); l.append(z); }
+    huelle.replaceChildren(l);
+  };
+  let w;
+  try {
+    await kaefigPruefen();
+    if (lauf !== buehneLauf) return;
+    w = await aufruf('edgar_widget', { name: String(karte.name || ''), hell: istHell(), schrift: schriftPx() });
+  } catch (err) {
+    if (lauf === buehneLauf) hinweis(String(err?.message || err), 'warnung', nochmal());
+    return;
+  }
+  if (lauf !== buehneLauf) return;
+  $('buehne-titel').textContent = w.titel || karte.titel || 'Widget';
+  if (!w.adresse) {
+    hinweis('Widgets sind auf diesem PC aus: Die Sicherheitsprüfung beim Start hat eine offene Stelle gefunden. Einstellungen → PC-Probe zeigt, welche.', 'schloss');
+    return;
+  }
+  const rahmen = document.createElement('iframe');
+  rahmen.className = 'widget-rahmen';
+  rahmen.setAttribute('sandbox', 'allow-scripts');
+  rahmen.setAttribute('referrerpolicy', 'no-referrer');
+  rahmen.title = w.titel || 'Widget';
+  const teile = [];
+  if (Array.isArray(w.offen) && w.offen.length) teile.push(widgetFrage(w, () => { if (lauf === buehneLauf) widgetZeigen(karte, inhalt, lauf); }));
+  huelle.replaceChildren(...teile, rahmen);
+  aktivesWidget = { name: w.name, rahmen };
+  rahmen.src = w.adresse;
+}
+/** „Dieses Widget möchte …“ – Leif erlaubt es einmal; ändert Edgar das Widget, fragt es neu (das Programm bindet die
+ *  Erlaubnis an den Inhalt) */
+function widgetFrage(w, danach) {
+  const box = el('div', 'hand widget-frage');
+  box.setAttribute('role', 'alert');
+  const zeichen = el('span', 'zeichen');
+  zeichen.append(ikon('hand'));
+  const was = el('span', 'was');
+  was.append(el('b', '', `Dieses Widget möchte ${w.offen.map((r) => RECHT_TEXT[r] || r).join(' und ')}`), el('span', '', 'Edgar hat es geschrieben. Deine Erlaubnis gilt, bis er es ändert.'));
+  const knoepfe = el('span', 'knoepfe');
+  const antwort = (ja) => async () => { await aufruf('edgar_widget_erlauben', { name: w.name, ja }); danach(); };
+  knoepfe.append(knopf('Nein', 'nein', antwort(false)), knopf('Erlauben', 'haupt', antwort(true)));
+  box.append(zeichen, was, knoepfe);
+  return box;
+}
+// die Brücke: Bitten aus dem Widget-Rahmen. Hier wird nur durchgereicht – was erlaubt ist, entscheidet das Programm.
+addEventListener('message', (e) => {
+  const a = aktivesWidget;
+  if (!a || !a.rahmen.isConnected || e.source !== a.rahmen.contentWindow) return;
+  const m = e.data;
+  if (!m || typeof m !== 'object' || m.edgarWidget !== 1 || !Number.isSafeInteger(m.nr)) return;
+  widgetBitte(a, m);
+});
+async function widgetBitte(a, m) {
+  const antworten = (ok, wert) => {
+    try {
+      a.rahmen.contentWindow?.postMessage(ok ? { edgarAntwort: 1, nr: m.nr, ok: true, wert } : { edgarAntwort: 1, nr: m.nr, ok: false, fehler: String(wert).slice(0, 300) }, '*');
+    } catch (err) { /* der Rahmen ist schon weg */ }
+  };
+  try {
+    const art = String(m.art).slice(0, 20);
+    if (art === 'sagen') {
+      // legt Text nur ins LEERE Eingabefeld – abschicken kann allein Leif
+      const text = String(m.text ?? '').trim().slice(0, 1000);
+      if (!text) throw new Error('text fehlt');
+      if (textfeld.value.trim()) throw new Error('Im Eingabefeld steht schon etwas.');
+      textfeld.value = text;
+      textfeld.dispatchEvent(new Event('input', { bubbles: true }));
+      antworten(true, { ok: true });
+      return;
+    }
+    const roh = JSON.stringify({ quelle: m.quelle, griff: m.griff, daten: m.daten, wert: m.wert }) || '{}';
+    if (roh.length > 20_000) throw new Error('Zu groß.');
+    antworten(true, await aufruf('edgar_widget_tun', { name: a.name, art, daten: JSON.parse(roh) }));
+  } catch (err) {
+    antworten(false, err?.message || err);
+  }
+}
+/** hell/dunkel oder die Schriftgröße haben sich geändert → das Widget zieht mit, ohne neu zu laden */
+function widgetAussehen() {
+  try {
+    aktivesWidget?.rahmen.contentWindow?.postMessage({ edgarAussehen: 1, thema: istHell() ? 'hell' : 'dunkel', schrift: schriftPx() }, '*');
+  } catch (err) { /* kein Widget offen */ }
+}
+
+/** Das Regal: alle Widgets (eigene und mitgelieferte) – öffnen und löschen ohne Edgar */
+async function regalZeigen() {
+  buehneAnhalten();
+  buehnenModus = 'regal';
+  pcBildName = '';
+  $('buehne-titel').textContent = 'Widgets';
+  buehneBelegt(true);
+  const lauf = buehneLauf;
+  const inhalt = buehneFrisch();
+  inhalt.textContent = '';
+  let r;
+  try {
+    r = await aufruf('edgar_widgets');
+  } catch (err) {
+    if (lauf === buehneLauf) inhalt.replaceChildren(el('p', 'karten-fehler', String(err)));
+    return;
+  }
+  if (lauf !== buehneLauf || buehnenModus !== 'regal') return; // inzwischen zeigt die Bühne etwas anderes
+  const raster = el('div', 'regal');
+  for (const w of Array.isArray(r.liste) ? r.liste : []) {
+    const fach = el('div', 'fach');
+    const auf = knopf('', 'auf', () => karteVonLeif({ art: 'widget', name: w.name }));
+    const zeichen = el('span', 'zeichen');
+    zeichen.append(ikon(w.name === 'musik' ? 'start' : w.name === 'mixer' ? 'ton' : 'funke'));
+    const text = el('span', 'text');
+    const rechte = (w.rechte || []).map((x) => RECHT_KURZ[x] || x).join(' · ');
+    text.append(el('b', '', w.titel || w.name), el('span', 'leise', w.eingebaut ? ['mitgeliefert', rechte].filter(Boolean).join(' · ') : rechte || 'von Edgar'));
+    auf.append(zeichen, text);
+    auf.setAttribute('aria-label', `${w.titel || w.name} öffnen`);
+    fach.append(auf);
+    if (!w.eingebaut) {
+      fach.append(symbolKnopf('x', `${w.titel || w.name} löschen`, 'rund weg', async () => {
+        if (!(await frage(`„${w.titel || w.name}“ löschen?`, 'Edgar kann es jederzeit neu bauen.', { ja: 'Löschen', gefahr: true }))) return;
+        await aufruf('edgar_widget_loeschen', { name: w.name });
+        if (buehnenModus === 'regal') regalZeigen();
+      }));
+    }
+    raster.append(fach);
+  }
+  const fuss = el('p', 'leise regal-fuss', 'Sag Edgar, was du brauchst – „bau mir ein Widget für …“. Was er baut, liegt danach hier.');
+  inhalt.replaceChildren(raster, fuss);
+}
+
+/** Karte „bild“: ein Bildschirmfoto aus dem Protokoll, auf Wunsch mit markierter Stelle („hier klicken“) */
+let bildBeobachter = null;
+async function bildKarteZeigen(karte, inhalt, lauf) {
+  let url;
+  try {
+    url = await aufruf('edgar_pc_bild', { name: String(karte.bild || '') });
+  } catch (err) {
+    if (lauf === buehneLauf) inhalt.replaceChildren(leer('Dieses Bildschirmfoto gibt es nicht mehr (Fotos bleiben 7 Tage).', 'bildschirm'));
+    return;
+  }
+  if (lauf !== buehneLauf) return;
+  const w = el('div', 'pc-bild bild-karte');
+  const platz = el('div', 'bild-platz');
+  const rahmen = el('div', 'bild-rahmen');
+  const img = document.createElement('img');
+  img.alt = karte.titel || 'Bildschirmfoto';
+  rahmen.append(img);
+  const s = karte.stelle;
+  const teil = (v) => typeof v === 'number' && v >= 0 && v <= 1;
+  if (s && teil(s.x) && teil(s.y)) {
+    const m = el('span', teil(s.b) && teil(s.h) && s.b > 0 && s.h > 0 ? 'stelle kasten' : 'stelle');
+    m.style.left = `${s.x * 100}%`;
+    m.style.top = `${s.y * 100}%`;
+    if (m.classList.contains('kasten')) { m.style.width = `${s.b * 100}%`; m.style.height = `${s.h * 100}%`; }
+    m.setAttribute('aria-hidden', 'true');
+    rahmen.append(m);
+  }
+  platz.append(rahmen);
+  const unter = [karte.zeit ? uhrzeitAus(karte.zeit) : '', karte.text || ''].filter(Boolean).join(' · ');
+  w.append(platz);
+  if (unter) w.append(el('div', 'leise', unter));
+  // der Rahmen bekommt genau die Größe des eingepassten Bilds – so sitzt die Markierung in jedem Format richtig
+  const passen = () => {
+    if (!img.naturalWidth || !platz.clientWidth) return;
+    const f = Math.min(platz.clientWidth / img.naturalWidth, platz.clientHeight / img.naturalHeight);
+    rahmen.style.width = `${Math.floor(img.naturalWidth * f)}px`;
+    rahmen.style.height = `${Math.floor(img.naturalHeight * f)}px`;
+  };
+  img.addEventListener('load', passen);
+  img.src = url;
+  inhalt.replaceChildren(w);
+  bildBeobachter = new ResizeObserver(passen);
+  bildBeobachter.observe(platz);
+}
+
 // Edgar hat eben etwas getan (To-do angelegt, Timer gestellt …): Karte, „Heute“ und die Marken gleich auffrischen,
 // nicht erst mit dem nächsten Takt
 let karteBaldUhr = 0;
@@ -2073,6 +2320,7 @@ function farbeAnwenden() {
   if (hell) document.documentElement.dataset.farbe = 'hell';
   else delete document.documentElement.dataset.farbe;
   figur.d3?.hell(hell);
+  widgetAussehen();
 }
 hellSystem.addEventListener('change', farbeAnwenden);
 function aussehenZeigen() {
@@ -2094,6 +2342,7 @@ $('e-groesse').addEventListener('click', (e) => {
   merken('edgar.groesse', w);
   document.documentElement.style.fontSize = (15 * Number(w)) / 100 + 'px';
   aussehenZeigen();
+  widgetAussehen();
 });
 
 $('sperr-speichern').addEventListener('click', () => sperrlisteLaden($('sperr-eigene').value));
@@ -2117,6 +2366,7 @@ $('einrichtung').addEventListener('pointerdown', (e) => { if (e.target === $('ei
 $('knopf-weg').addEventListener('click', () => wegSetzen($('knopf-weg').getAttribute('aria-pressed') !== 'true'));
 $('weg-zurueck').addEventListener('click', () => wegSetzen(false));
 $('knopf-dorf').addEventListener('click', () => versuche(() => aufruf('edgar_dorf_zeigen')));
+$('knopf-regal').addEventListener('click', () => (buehnenModus === 'regal' ? $('buehne-leeren').click() : regalZeigen()));
 $('claude-pruefen').addEventListener('click', () => versuche(standLaden));
 $('koppeln').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -2173,3 +2423,5 @@ setInterval(() => figurZeigen(letzterStand.zustand || 'bereit'), 500);
 textfeld.focus();
 // die 3D-Figur kommt nach dem ersten Bild – Chat und Bühne sind sofort da
 requestAnimationFrame(() => setTimeout(figurLaden, 0));
+// E313: die Käfig-Probe für Widgets läuft nach dem Start im Hintergrund (ein Widget auf der Bühne wartet auf sie)
+setTimeout(() => kaefigPruefen().catch(() => {}), 600);

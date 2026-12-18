@@ -686,14 +686,37 @@ pub fn protokoll_lesen(o: &Ordner, anzahl: usize) -> Vec<Value> {
     v
 }
 
+/// Fotos im Protokoll heißen wie ihr Zeitpunkt: nur Ziffern + .jpg
+pub fn bild_name_ok(name: &str) -> bool {
+    name.strip_suffix(".jpg").is_some_and(|s| !s.is_empty() && s.len() <= 16 && s.chars().all(|c| c.is_ascii_digit()))
+}
+
 /// Foto aus dem Protokoll als data:-Adresse (nur Namen wie 1734350000000.jpg)
 pub fn protokoll_bild(o: &Ordner, name: &str) -> Result<String, String> {
-    let ok = name.strip_suffix(".jpg").is_some_and(|s| !s.is_empty() && s.len() <= 16 && s.chars().all(|c| c.is_ascii_digit()));
-    if !ok {
+    if !bild_name_ok(name) {
         return Err("Ungültiger Name.".into());
     }
     let b = std::fs::read(o.protokoll().join(name)).map_err(|_| "Bild nicht mehr da.".to_string())?;
     Ok(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(b)))
+}
+
+/// E313, Karte „bild“ für die Bühne: das letzte Bildschirmfoto aus dem Protokoll – auf Wunsch mit einer markierten
+/// Stelle (x, y wie bei pc_klicken, also im Bild des letzten Blicks; breite/hoehe für einen Rahmen statt eines Punkts).
+/// Der Name des Fotos steht fest in der Karte: Sie zeigt weiter dieses Bild, auch wenn Edgar später neu hinsieht.
+pub fn bild_karte(o: &Ordner, e: &Value) -> Option<Value> {
+    let z = protokoll_lesen(o, 80).into_iter().find(|z| z["bild"].is_string())?;
+    let blick: Blick = konfig::lesen(&o.blick());
+    let zahl = |k: &str| e[k].as_f64().filter(|v| v.is_finite() && *v >= 0.0);
+    let stelle = match (zahl("x"), zahl("y")) {
+        (Some(x), Some(y)) if blick.bild_b > 0 && blick.bild_h > 0 => {
+            let (b, h) = (blick.bild_b as f64, blick.bild_h as f64);
+            let teil = |v: f64, von: f64| ((v / von).clamp(0.0, 1.0) * 10_000.0).round() / 10_000.0;
+            Some(json!({ "x": teil(x, b), "y": teil(y, h), "b": zahl("breite").map(|v| teil(v, b)), "h": zahl("hoehe").map(|v| teil(v, h)) }))
+        }
+        _ => None,
+    };
+    let kurz = |k: &str, n: usize| e[k].as_str().map(|s| s.chars().take(n).collect::<String>());
+    Some(json!({ "art": "bild", "titel": kurz("titel", 120).unwrap_or_default(), "text": kurz("text", 600), "bild": z["bild"], "zeit": z["zeit"], "stelle": stelle }))
 }
 
 // ───────────────────────── Werkzeuge ─────────────────────────

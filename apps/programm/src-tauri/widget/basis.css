@@ -1,0 +1,112 @@
+/* E313: Baukasten für Edgars Widgets – derselbe Apple-Look wie sein Fenster (Farben aus edgar.css). Jedes Widget läuft
+   im Käfig (eigener Rahmen, kein Netz); diese Datei steht in jedem Widget-Dokument vor dessen eigenem Stil. */
+:root {
+  color-scheme: dark;
+  --flaeche: #1c1c1e;
+  --flaeche2: #2c2c2e;
+  --flaeche3: #3a3a3c;
+  --fuellung: rgba(120, 120, 128, 0.24);
+  --fuellung2: rgba(120, 120, 128, 0.36);
+  --text: #fff;
+  --text2: rgba(235, 235, 245, 0.62);
+  --text3: rgba(235, 235, 245, 0.32);
+  --trenner: rgba(84, 84, 88, 0.6);
+  --blau: #0a84ff;
+  --gruen: #30d158;
+  --rot: #ff453a;
+  --orange: #ff9f0a;
+  --schrift: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI', system-ui, Roboto, 'Helvetica Neue', sans-serif;
+  --mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+  --feder: cubic-bezier(0.25, 1, 0.5, 1);
+  --r-zelle: 14px;
+  font-family: var(--schrift);
+  font-size: 15px;
+  color: var(--text);
+  background: var(--flaeche);
+  -webkit-font-smoothing: antialiased;
+}
+:root[data-thema='hell'] {
+  color-scheme: light;
+  --flaeche: #fff;
+  --flaeche2: #f2f2f7;
+  --flaeche3: #e5e5ea;
+  --fuellung: rgba(120, 120, 128, 0.12);
+  --fuellung2: rgba(120, 120, 128, 0.2);
+  --text: #000;
+  --text2: rgba(60, 60, 67, 0.62);
+  --text3: rgba(60, 60, 67, 0.3);
+  --trenner: rgba(60, 60, 67, 0.2);
+  --blau: #007aff;
+  --gruen: #34c759;
+  --rot: #ff3b30;
+  --orange: #ff9500;
+}
+* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--fuellung2) transparent; }
+html, body { margin: 0; min-height: 100%; }
+body { padding: 0.3rem 1.1rem 1.1rem; line-height: 1.35; overflow-wrap: anywhere; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
+[hidden] { display: none !important; }
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: 1.55rem; letter-spacing: -0.02em; }
+h2 { font-size: 1.2rem; letter-spacing: -0.01em; }
+h3 { font-size: 1rem; }
+
+/* Anordnung */
+.reihe { display: flex; align-items: center; gap: 0.7rem; min-width: 0; }
+.spalte { display: flex; flex-direction: column; gap: 0.7rem; min-width: 0; }
+.mitte { justify-content: center; text-align: center; }
+.platz { flex: 1; min-width: 0; }
+.raster { display: grid; gap: 0.6rem; grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr)); }
+.karte { background: var(--flaeche2); border-radius: var(--r-zelle); padding: 0.8rem 0.95rem; min-width: 0; }
+.kurz { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+/* Text */
+.gross { font-size: 1.7rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; }
+.leise { color: var(--text2); }
+.klein { font-size: 0.85rem; }
+.zahl { font-variant-numeric: tabular-nums; }
+.gut { color: var(--gruen); }
+.schlecht { color: var(--rot); }
+.achtung { color: var(--orange); }
+
+/* Knöpfe: Finger zuerst – mindestens 44 px hoch */
+button { font: inherit; font-weight: 500; color: var(--blau); background: var(--fuellung); border: 0; border-radius: 999px; min-height: 2.95rem; min-width: 2.95rem; padding: 0.5rem 1.1rem; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem; transition: transform 0.2s var(--feder), background 0.2s; }
+button:active { transform: scale(0.94); background: var(--fuellung2); }
+button:disabled { opacity: 0.4; cursor: default; }
+button.haupt { background: var(--blau); color: #fff; }
+button.rot { color: var(--rot); }
+button.rund { padding: 0; width: 2.95rem; border-radius: 50%; color: var(--text); }
+button.rund.gross { width: 4.2rem; height: 4.2rem; font-size: 1.5rem; }
+button.rund.haupt { color: #fff; }
+button[aria-pressed='true'] { background: var(--blau); color: #fff; }
+:focus-visible { outline: 2px solid var(--blau); outline-offset: 2px; }
+
+/* Symbole aus edgar.symbol(name) */
+.ikon { width: 1.25em; height: 1.25em; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; display: block; }
+.ikon .voll { fill: currentColor; stroke: none; }
+
+/* Regler */
+input[type='range'] { -webkit-appearance: none; appearance: none; flex: 1; min-width: 4rem; height: 2.95rem; margin: 0; background: none; cursor: pointer; touch-action: pan-y; --wert: 50%; }
+input[type='range']::-webkit-slider-runnable-track { height: 0.5rem; border-radius: 999px; background: linear-gradient(to right, var(--blau) var(--wert), var(--fuellung2) var(--wert)); }
+input[type='range']::-webkit-slider-thumb { -webkit-appearance: none; width: 1.6rem; height: 1.6rem; margin-top: -0.55rem; border-radius: 50%; background: #fff; box-shadow: 0 1px 5px rgba(0, 0, 0, 0.35); }
+input[type='range']::-moz-range-track { height: 0.5rem; border-radius: 999px; background: var(--fuellung2); }
+input[type='range']::-moz-range-progress { height: 0.5rem; border-radius: 999px; background: var(--blau); }
+input[type='range']::-moz-range-thumb { width: 1.6rem; height: 1.6rem; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 1px 5px rgba(0, 0, 0, 0.35); }
+input[type='range']:disabled { opacity: 0.4; }
+/* Tastatur am Regler: der Ring sitzt am Knopf, nicht als Kasten um die ganze Spur */
+input[type='range']:focus-visible { outline: none; }
+input[type='range']:focus-visible::-webkit-slider-thumb { box-shadow: 0 1px 5px rgba(0, 0, 0, 0.35), 0 0 0 3px var(--blau); }
+input[type='range']:focus-visible::-moz-range-thumb { box-shadow: 0 1px 5px rgba(0, 0, 0, 0.35), 0 0 0 3px var(--blau); }
+input[type='text'], input[type='number'], select, textarea { font: inherit; color: var(--text); background: var(--fuellung); border: 0; border-radius: 0.7rem; padding: 0.6rem 0.8rem; min-height: 2.95rem; min-width: 0; -webkit-user-select: text; user-select: text; }
+
+/* Listen und Balken */
+ul.liste { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+ul.liste > li { background: var(--flaeche2); border-radius: var(--r-zelle); padding: 0.55rem 0.85rem; display: flex; align-items: center; gap: 0.7rem; min-width: 0; }
+.balken { height: 0.5rem; border-radius: 999px; background: var(--fuellung2); overflow: hidden; }
+.balken > i { display: block; height: 100%; width: var(--wert, 0%); background: var(--blau); border-radius: inherit; transition: width 0.4s var(--feder); }
+.schild { font-size: 0.78rem; font-weight: 600; padding: 0.12rem 0.5rem; border-radius: 999px; background: var(--fuellung); color: var(--text2); white-space: nowrap; }
+.leer { color: var(--text2); text-align: center; padding: 2rem 1rem; }
+
+/* Fehlerzeile der Laufzeit */
+#edgar-fehler { position: fixed; left: 0.8rem; right: 0.8rem; bottom: 0.8rem; background: var(--flaeche3); color: var(--text); border-radius: 0.9rem; padding: 0.6rem 0.9rem; font-size: 0.85rem; display: flex; gap: 0.6rem; align-items: center; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.3); z-index: 99; }
+#edgar-fehler span { flex: 1; min-width: 0; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

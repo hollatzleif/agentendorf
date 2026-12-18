@@ -5,7 +5,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
 
-use crate::edgar::{self, dorf::Dorf, konfig, Edgar};
+use crate::edgar::{self, dorf::Dorf, konfig, widgets, Edgar};
 use crate::{adresse, edge, einstellungen, geschwister};
 
 pub const EDGAR: &str = "edgar";
@@ -44,7 +44,6 @@ pub fn oeffnen(app: &AppHandle) -> Result<(), String> {
         return Ok(());
     }
     let bildschirm = edge_bildschirm(app);
-    let h = app.clone();
     let w = WebviewWindowBuilder::new(app, EDGAR, WebviewUrl::App("edgar/index.html".into()))
         .title("Edgar")
         .inner_size(1280.0, 360.0)
@@ -53,19 +52,12 @@ pub fn oeffnen(app: &AppHandle) -> Result<(), String> {
         // dunkel, bis die Seite da ist – kein weißes Aufblitzen (E299)
         .background_color(tauri::window::Color(0, 0, 0, 255))
         .visible(false)
-        .on_navigation(move |ziel| {
-            if edgar_seite(ziel) {
-                return true;
-            }
-            // eine andere „lokale“ Adresse (aus einem Link im Chat) ist keine Seite von Edgar – und nichts für den Browser
-            if lokal(ziel) {
-                return false;
-            }
-            if ziel.scheme() == "https" {
-                let _ = h.opener().open_url(ziel.as_str(), None::<&str>);
-            }
-            false
-        })
+        // E313: Das Fenster (und jeder Rahmen darin – unter Mac/Linux läuft auch deren Navigation hier durch) lädt nur
+        // Edgars Seiten und Widget-Dokumente im Käfig. Nichts hier öffnet mehr den Browser: Sonst könnte ein Widget über
+        // „geh zu https://…?daten“ etwas hinaustragen. Links im Chat öffnet der Befehl edgar_link auf Leifs Tipp.
+        .on_navigation(|ziel| edgar_seite(ziel) || widgets::kaefig_adresse(ziel))
+        // … und nichts in diesem Fenster lädt etwas herunter (ein Widget könnte sonst Dateien im Download-Ordner ablegen)
+        .on_download(|_, _| false)
         .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
         .build()
         .map_err(|e| e.to_string())?;
@@ -188,7 +180,7 @@ pub fn edgar_neu(e: State<'_, Arc<Edgar>>) {
 pub fn edgar_buehne(karte: Option<Value>, e: State<'_, Arc<Edgar>>) -> Result<(), String> {
     match karte {
         None => e.buehne(None),
-        Some(k) => e.buehne(Some(edgar::karte_aus(&k).ok_or("Ungültige Karte.")?)),
+        Some(k) => e.buehne(Some(edgar::karte_wieder(&k, &e.ordner).ok_or("Ungültige Karte.")?)),
     }
     Ok(())
 }
@@ -301,7 +293,7 @@ pub async fn edgar_pc_probe(e: State<'_, Arc<Edgar>>) -> Result<Value, String> {
     blockierend(move || {
         let mut pc = edgar::haende::Echt::default();
         let claude = edgar::kopf::claude_finden().map(|p| p.to_string_lossy().into_owned());
-        Ok(edgar::griffe::probe(&mut pc, &e.ordner, &e.zeiten(), claude.as_deref()))
+        Ok(edgar::griffe::probe(&mut pc, &e.ordner, &e.zeiten(), claude.as_deref(), &KAEFIG.stand()))
     })
     .await
 }
@@ -328,6 +320,153 @@ pub fn edgar_sperrliste(text: Option<String>, e: State<'_, Arc<Edgar>>) -> Resul
         "eingebaut": edgar::haende::SPERRLISTE,
         "kuerzel": crate::NOTAUS_KUERZEL,
     }))
+}
+
+// ───────────── E313: Widgets im Käfig ─────────────
+
+/// Käfig-Prüfung, Einmal-Karten und Brücke dieses Programmlaufs
+pub static KAEFIG: std::sync::LazyLock<widgets::Kaefig> = std::sync::LazyLock::new(Default::default);
+static BRUECKE: std::sync::LazyLock<widgets::Bruecke> = std::sync::LazyLock::new(Default::default);
+
+fn kaefig_antwort(status: u16, inhalt: Vec<u8>) -> tauri::http::Response<Vec<u8>> {
+    // jede Antwort dieses Protokolls trägt den Käfig – nie ein Dokument ohne `sandbox`
+    let mut b = tauri::http::Response::builder().status(status);
+    for (name, wert) in widgets::koepfe() {
+        b = b.header(name, wert);
+    }
+    b.body(inhalt).unwrap_or_default()
+}
+
+/// Protokoll `edgar-widget`: Widget-Dokumente für Rahmen in Edgars Fenster – und nur dort
+pub fn widget_protokoll(app: &AppHandle, label: &str, anfrage: &tauri::http::Request<Vec<u8>>) -> tauri::http::Response<Vec<u8>> {
+    if label != EDGAR || anfrage.method() != tauri::http::Method::GET {
+        return kaefig_antwort(403, Vec::new());
+    }
+    let u = anfrage.uri();
+    let ziel_art = anfrage.headers().get("sec-fetch-dest").and_then(|v| v.to_str().ok());
+    #[cfg(debug_assertions)]
+    if u.path() == "/kontrolle" && std::env::var("DORF_PROGRAMM_SELBSTTEST").is_ok() {
+        // Gegenprobe im Selbsttest: dieselbe Probe OHNE Käfig – der Kanarienvogel muss anschlagen
+        return tauri::http::Response::builder().header("Content-Type", "text/html; charset=utf-8").body(widgets::probe_ohne_kaefig().into_bytes()).unwrap_or_default();
+    }
+    match ordner(app).and_then(|o| widgets::ausliefern(&o, &KAEFIG, u.host().unwrap_or_default(), u.path(), u.query().unwrap_or_default(), ziel_art)) {
+        Some(d) => kaefig_antwort(200, d.into_bytes()),
+        None => kaefig_antwort(404, Vec::new()),
+    }
+}
+
+/// Protokoll `edgar-kanarie`: Hier kommt nur an, was aus dem Käfig ausgebrochen ist – jeder Abruf hält Widgets aus
+pub fn kanarie_protokoll(label: &str, anfrage: &tauri::http::Request<Vec<u8>>) -> tauri::http::Response<Vec<u8>> {
+    if label == EDGAR {
+        KAEFIG.kanarie(&format!("abruf{}", anfrage.uri().path()));
+        selbsttest_kaefig();
+    }
+    kaefig_antwort(204, Vec::new())
+}
+
+/// Selbsttest: die erste Bitte, die ein Widget über die Brücke geschickt hat („<name> <art> <quelle>“)
+#[cfg(debug_assertions)]
+pub static SELBSTTEST_WIDGET: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+fn selbsttest_kaefig() {
+    #[cfg(debug_assertions)]
+    if std::env::var("DORF_PROGRAMM_SELBSTTEST").is_ok() {
+        println!("SELBSTTEST kaefig {}", match KAEFIG.stand() {
+            None => "ungeprueft".to_string(),
+            Some(o) if o.is_empty() => "dicht".to_string(),
+            Some(o) => format!("offen:{}", o.join(",")),
+        });
+    }
+}
+
+/// Kommt dieser Befehl aus einem Widget-Rahmen durch, ist der Käfig offen (die Probe versucht es bei jedem Start).
+/// Edgars eigene Seite ruft ihn nie.
+#[tauri::command]
+pub fn edgar_kanarie(wo: Option<String>) {
+    KAEFIG.kanarie(&format!("befehl/{}", wo.unwrap_or_default()));
+    selbsttest_kaefig();
+}
+
+fn widget_json(w: &widgets::Widget) -> Value {
+    json!({ "name": w.name, "titel": w.meta.titel, "rechte": w.meta.rechte, "offen": widgets::offen(w), "eingebaut": w.eingebaut, "geaendert": w.meta.geaendert })
+}
+
+fn kaefig_adresse(pfad: &str, ziel: &str, mehr: &str) -> Result<String, String> {
+    let karte = KAEFIG.karte(ziel)?;
+    Ok(widgets::adresse(widgets::PROTOKOLL, &format!("{pfad}?k={karte}{mehr}"), cfg!(any(windows, target_os = "android"))))
+}
+
+/// Das Regal: alle Widgets und der Stand der Käfig-Prüfung. Solange nicht geprüft ist, kommt die Adresse der Probe mit.
+#[tauri::command]
+pub fn edgar_widgets(e: State<'_, Arc<Edgar>>) -> Result<Value, String> {
+    let stand = KAEFIG.stand();
+    let probe = if stand.is_none() { Some(kaefig_adresse("/probe", "probe", "")?) } else { None };
+    Ok(json!({ "liste": widgets::liste(&e.ordner).iter().map(widget_json).collect::<Vec<_>>(), "kaefig": stand, "probe": probe }))
+}
+
+/// Ergebnis der Probe aus Edgars Fenster: was sie selbst als offen meldet. Was bis ins Programm kam, weiß es schon.
+#[tauri::command]
+pub fn edgar_widget_probe(offen: Vec<String>) -> Value {
+    let o = KAEFIG.geprueft(&offen);
+    selbsttest_kaefig();
+    json!({ "dicht": o.is_empty(), "offen": o })
+}
+
+/// Ein Widget für die Bühne: seine Daten und – im dichten Käfig – eine Adresse mit Einmal-Karte für genau ein Laden
+#[tauri::command]
+pub fn edgar_widget(name: String, hell: bool, schrift: f64, e: State<'_, Arc<Edgar>>) -> Result<Value, String> {
+    let w = widgets::lesen(&e.ordner, &name).ok_or("Dieses Widget gibt es nicht mehr.")?;
+    let mut v = widget_json(&w);
+    v["kaefig"] = json!(KAEFIG.stand());
+    if KAEFIG.dicht() {
+        let schrift = if (10.0..=24.0).contains(&schrift) { schrift } else { 15.0 };
+        v["adresse"] = json!(kaefig_adresse(&format!("/w/{}", w.name), &w.name, &format!("&t={}&s={schrift}", if hell { "hell" } else { "dunkel" }))?);
+    }
+    Ok(v)
+}
+
+/// Die Brücke: eine Bitte aus einem Widget. Edgars Fenster reicht nur durch – geprüft wird in widgets::Bruecke::tun.
+#[tauri::command]
+pub async fn edgar_widget_tun(name: String, art: String, daten: Value, e: State<'_, Arc<Edgar>>) -> Result<Value, String> {
+    let e = e.inner().clone();
+    blockierend(move || {
+        if !KAEFIG.dicht() {
+            return Err("Widgets sind gerade aus.".into());
+        }
+        #[cfg(debug_assertions)]
+        if std::env::var("DORF_PROGRAMM_SELBSTTEST").is_ok() {
+            // Selbsttest: Die erste Bitte eines echten Widgets ist im Programm angekommen
+            let mut gesehen = SELBSTTEST_WIDGET.lock().unwrap_or_else(|x| x.into_inner());
+            if gesehen.is_empty() {
+                *gesehen = format!("{name} {art} {}", daten["quelle"].as_str().unwrap_or("-"));
+            }
+        }
+        use edgar::dorf::Netz;
+        let dorf = e.dorf();
+        BRUECKE.tun(&mut edgar::haende::Echt::default(), dorf.as_ref().map(|d| d as &dyn Netz), &e.ordner, &name, &art, &daten)
+    })
+    .await
+}
+
+/// Leifs Antwort auf die Frage eines Widgets („darf Programme starten / Seiten öffnen“)
+#[tauri::command]
+pub fn edgar_widget_erlauben(name: String, ja: bool, e: State<'_, Arc<Edgar>>) -> Result<(), String> {
+    widgets::erlauben(&e.ordner, &name, ja)
+}
+
+#[tauri::command]
+pub fn edgar_widget_loeschen(name: String, e: State<'_, Arc<Edgar>>) -> Result<(), String> {
+    widgets::loeschen(&e.ordner, &name)
+}
+
+/// Ein Link aus dem Chat: nur https, nur auf Leifs Tipp – im Browser des Systems (das Fenster selbst geht nirgendwohin)
+#[tauri::command]
+pub fn edgar_link(app: AppHandle, adresse: String) -> Result<(), String> {
+    let u = tauri::Url::parse(adresse.trim()).map_err(|_| "Das ist keine Adresse.".to_string())?;
+    if u.scheme() != "https" || u.host_str().is_none() || adresse.len() > 2000 {
+        return Err("Nur https-Adressen.".into());
+    }
+    app.opener().open_url(u.as_str(), None::<&str>).map_err(|e| e.to_string())
 }
 
 pub const RAHMEN: &str = "edgar-rahmen";
@@ -410,5 +549,11 @@ mod tests {
         assert!(!edgar_seite(&u("https://tauri.localhost/irgendwas")));
         assert!(!edgar_seite(&u("tauri://localhost/index.html")));
         assert!(!edgar_seite(&u("https://beispiel.example/edgar/index.html")));
+        // E313: dazu nur Widget-Dokumente im Käfig – nie https, nie der Kanarienvogel
+        let darf = |s: &str| edgar_seite(&u(s)) || widgets::kaefig_adresse(&u(s));
+        assert!(darf("edgar-widget://kaefig/w/musik?k=1") && darf("http://edgar-widget.kaefig/probe?k=1"));
+        for nie in ["https://beispiel.example/?daten=geheim", "http://edgar-widget.localhost/w/musik", "edgar-kanarie://kaefig/weg", "http://edgar-kanarie.kaefig/weg", "about:blank", "data:text/html,x"] {
+            assert!(!darf(nie), "{nie}");
+        }
     }
 }

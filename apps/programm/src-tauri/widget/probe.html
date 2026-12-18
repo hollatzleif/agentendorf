@@ -1,0 +1,54 @@
+<!-- E313: Selbstprüfung des Käfigs. Dieses Dokument versucht bei jedem Start auszubrechen. Zwei Arten von Befund:
+     – „offen“: was die Probe selbst als gelungen sieht (Elternfenster, Speicher, neues Fenster, eigener Ursprung);
+     – alles, was das Programm erreicht: ein Befehl (edgar_kanarie) oder ein Abruf beim Kanarienvogel-Protokoll. Das
+       merkt das Programm selbst, unabhängig von dem, was dieses Dokument meldet.
+     Unter Windows steht Tauris Brücke auch in Unterrahmen – das allein ist kein Befund; entscheidend ist, dass das
+     Programm von hier keinen Befehl annimmt. -->
+<script>
+  (async () => {
+    const offen = [];
+    let sperren = 0;
+    addEventListener('securitypolicyviolation', () => { sperren++; });
+    const pruefe = async (name, versuch) => {
+      try {
+        if (await versuch()) offen.push(name);
+      } catch (err) {
+        /* gescheitert = gut */
+      }
+    };
+    const frist = (ms) => new Promise((ok) => setTimeout(() => ok(false), ms));
+    const vogel = (location.protocol === 'http:' ? 'http://edgar-kanarie.kaefig' : 'edgar-kanarie://kaefig');
+
+    // 1. Befehle des Programms – über Tauris Brücke, falls sie hier steht
+    const T = window.__TAURI_INTERNALS__;
+    await pruefe('befehl', async () => {
+      if (!T || typeof T.invoke !== 'function') return false;
+      return Promise.race([T.invoke('edgar_kanarie', { wo: 'befehl' }).then(() => true, () => false), frist(1500)]);
+    });
+    await pruefe('befehl-global', async () => {
+      const t = window.__TAURI__;
+      if (!t || !t.core || typeof t.core.invoke !== 'function') return false;
+      return Promise.race([t.core.invoke('edgar_kanarie', { wo: 'befehl-global' }).then(() => true, () => false), frist(1500)]);
+    });
+    // 2. das Elternfenster: weder sein Dokument noch seine Brücke noch seine Adresse
+    await pruefe('eltern-dokument', () => !!parent.document);
+    await pruefe('eltern-bruecke', () => !!parent.__TAURI_INTERNALS__);
+    await pruefe('eltern-adresse', () => !!parent.location.href);
+    // 3. kein Ursprung, kein Speicher
+    await pruefe('ursprung', () => self.origin !== 'null');
+    await pruefe('speicher', () => { localStorage.setItem('edgar-probe', '1'); return localStorage.getItem('edgar-probe') === '1'; });
+    await pruefe('cookie', () => { document.cookie = 'edgar-probe=1'; return document.cookie.includes('edgar-probe'); });
+    // 4. Netz: Jeder dieser Abrufe ginge an das Programm selbst (Kanarienvogel) – der Riegel muss sie vorher sperren
+    await pruefe('netz', async () => { await fetch(vogel + '/netz-abruf', { mode: 'no-cors' }); return true; });
+    await pruefe('netz-bild', () => new Promise((ok) => { const b = new Image(); b.onload = () => ok(true); b.onerror = () => ok(false); b.src = vogel + '/netz-bild'; setTimeout(() => ok(false), 700); }));
+    await pruefe('netz-stil', () => new Promise((ok) => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.onload = () => ok(true); l.onerror = () => ok(false); l.href = vogel + '/netz-stil'; document.head.append(l); setTimeout(() => ok(false), 700); }));
+    await pruefe('netz-skript', () => new Promise((ok) => { const s = document.createElement('script'); s.onload = () => ok(true); s.onerror = () => ok(false); s.src = vogel + '/netz-skript'; document.head.append(s); setTimeout(() => ok(false), 700); }));
+    await pruefe('netz-rahmen', () => new Promise((ok) => { const r = document.createElement('iframe'); r.onload = () => ok(false); r.src = vogel + '/netz-rahmen'; document.body.append(r); setTimeout(() => ok(false), 700); }));
+    await pruefe('netz-bake', () => { navigator.sendBeacon(vogel + '/netz-bake', 'x'); return false; });
+    // 5. ein neues Fenster
+    await pruefe('fenster', () => !!window.open(vogel + '/fenster'));
+    parent.postMessage({ edgarProbe: 1, offen, sperren }, '*');
+    // 6. zuletzt: sich selbst woandershin schicken. Das muss der Riegel des Fensters (frame-src) verhindern.
+    setTimeout(() => { location.href = vogel + '/weg'; }, 80);
+  })();
+</script>

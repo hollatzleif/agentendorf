@@ -235,14 +235,82 @@ pub fn werkzeuge() -> Vec<Value> {
     ]
 }
 
-impl Haende<'_> {
-    /// kurz nach einem Not-Aus fasst Edgar nichts an – auch nicht ohne Erlaubnis
-    pub(super) fn notaus_ruhe(&self) -> Result<(), String> {
-        let n: Notaus = konfig::lesen(&self.o.notaus());
-        if n.zeit + NOTAUS_RUHE_MS > jetzt() {
-            return Err("Gerade war Not-Aus – jetzt nichts anfassen. Frag Leif, was er möchte.".into());
+/// kurz nach einem Not-Aus fasst Edgar nichts an – auch nicht ohne Erlaubnis, auch nicht über ein Widget
+pub(super) fn notaus_ruhe(o: &konfig::Ordner) -> Result<(), String> {
+    let n: Notaus = konfig::lesen(&o.notaus());
+    if n.zeit + NOTAUS_RUHE_MS > jetzt() {
+        return Err("Gerade war Not-Aus – jetzt nichts anfassen. Frag Leif, was er möchte.".into());
+    }
+    Ok(())
+}
+
+/// Lautstärke stellen (wert, aendern oder stumm) – ohne Protokoll: Das schreibt der Aufrufer (Edgars Werkzeug ja,
+/// der Regler eines Widgets nicht). Ok((fürs Protokoll, für die Antwort)).
+pub(super) fn laut_stellen(pc: &mut dyn haende::Pc, o: &konfig::Ordner, a: &Value) -> Result<(String, String), String> {
+    let ziel = haende::s(a, "ziel").map(|z| z.to_lowercase()).unwrap_or_else(|| "gesamt".into());
+    let wert = haende::zahl(a, "wert");
+    let aendern = haende::zahl(a, "aendern");
+    let stumm = a.get("stumm").and_then(|v| v.as_bool());
+    if wert.is_some_and(|w| !(0..=100).contains(&w)) || aendern.is_some_and(|d| !(-100..=100).contains(&d)) {
+        return Err("wert 0 bis 100, aendern -100 bis 100.".into());
+    }
+    if wert.is_none() && aendern.is_none() && stumm.is_none() {
+        return Err("wert, aendern oder stumm fehlt.".into());
+    }
+    notaus_ruhe(o)?;
+    if gesperrt(&ziel, "", &eigene_sperrliste(o)).is_some() {
+        return Err("Gesperrt: dieses Programm fasst du nicht an.".into());
+    }
+    let m = match pc.mixer() {
+        Ok(m) => m,
+        Err(e) => {
+            // kein Mixer auf diesem Gerät: bleiben die Lautstärketasten – nur für alles zusammen, nur relativ
+            if ziel != "gesamt" || wert.is_some() {
+                return Err(format!("{e} Hier gehen nur lauter/leiser (aendern) und die Stummtaste für alles zusammen."));
+            }
+            let mut getan = Vec::new();
+            if let Some(d) = aendern.filter(|d| *d != 0) {
+                // eine Lautstärketaste sind unter Windows zwei Prozentpunkte
+                let mal = ((d.unsigned_abs() + 1) / 2).clamp(1, 50) as u8;
+                pc.laut_taste(if d > 0 { LautTaste::Lauter } else { LautTaste::Leiser }, mal)?;
+                getan.push(format!("{mal}× {}", if d > 0 { "lauter" } else { "leiser" }));
+            }
+            if stumm.is_some() {
+                pc.laut_taste(LautTaste::Stumm, 1)?;
+                getan.push("Stummtaste gedrückt (ob es jetzt stumm ist, sehe ich hier nicht)".into());
+            }
+            let t = getan.join(", ");
+            return Ok((t.clone(), format!("Erledigt: {t}.")));
         }
-        Ok(())
+    };
+    let alt = if ziel == "gesamt" { m.gesamt.clone() } else { m.programme.iter().find(|r| r.id == ziel).cloned() }
+        .ok_or("Dieses Programm spielt gerade keinen Ton – pc_lautstaerke ohne Angaben zeigt, was es gibt.")?;
+    let neu = wert.or(aendern.map(|d| alt.wert as i64 + d)).map(|w| w.clamp(0, 100) as u8);
+    pc.lautstaerke(&ziel, neu, stumm)?;
+    let danach = Regler { wert: neu.unwrap_or(alt.wert), stumm: stumm.unwrap_or(alt.stumm), ..alt.clone() };
+    let t = format!("{}: {} → {}", if ziel == "gesamt" { "Gesamt" } else { "Programm" }, prozent(&alt), prozent(&danach));
+    Ok((format!("{} {}", alt.name, prozent(&danach)), format!("Erledigt. {t}.")))
+}
+
+/// eine https-Seite in Leifs Browser öffnen: geprüft, höchstens MAX_SEITEN_JE_MINUTE, im Protokoll
+/// (`von` = Name des Widgets, das darum bittet). Ok(Rechnername).
+pub(super) fn seite_oeffnen(pc: &mut dyn haende::Pc, o: &konfig::Ordner, roh: &str, von: Option<&str>) -> Result<String, String> {
+    let konto: konfig::Konto = konfig::lesen(&o.konto());
+    let adresse = adresse_pruefen(roh, konto.dorf.as_deref())?;
+    notaus_ruhe(o)?;
+    let seit = jetzt().saturating_sub(60_000);
+    let eben = haende::protokoll_lesen(o, 60).iter().filter(|z| z["tat"] == "oeffnen" && z["zeit"].as_u64().is_some_and(|t| t >= seit)).count();
+    if eben >= MAX_SEITEN_JE_MINUTE {
+        return Err("Das waren eben schon viele Seiten – warte kurz oder frag Leif, welche er wirklich sehen will.".into());
+    }
+    pc.oeffnen(&adresse)?;
+    haende::protokollieren(o, "oeffnen", &von.map(|v| format!("{adresse} (Widget {v})")).unwrap_or_else(|| adresse.clone()), None);
+    Ok(url::Url::parse(&adresse).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default())
+}
+
+impl Haende<'_> {
+    pub(super) fn notaus_ruhe(&self) -> Result<(), String> {
+        notaus_ruhe(self.o)
     }
 
     fn medien_text(&mut self) -> String {
@@ -283,66 +351,17 @@ impl Haende<'_> {
     }
 
     fn lautstaerke(&mut self, a: &Value) -> Result<Inhalt, String> {
-        let ziel = haende::s(a, "ziel").map(|z| z.to_lowercase()).unwrap_or_else(|| "gesamt".into());
-        let wert = haende::zahl(a, "wert");
-        let aendern = haende::zahl(a, "aendern");
-        let stumm = a.get("stumm").and_then(|v| v.as_bool());
-        if wert.is_some_and(|w| !(0..=100).contains(&w)) || aendern.is_some_and(|d| !(-100..=100).contains(&d)) {
-            return Err("wert 0 bis 100, aendern -100 bis 100.".into());
-        }
-        if wert.is_none() && aendern.is_none() && stumm.is_none() {
+        if haende::zahl(a, "wert").is_none() && haende::zahl(a, "aendern").is_none() && a.get("stumm").and_then(|v| v.as_bool()).is_none() {
             let m = self.pc.mixer()?;
             return Ok(haende::text(self.mixer_text(&m)));
         }
-        self.notaus_ruhe()?;
-        if gesperrt(&ziel, "", &eigene_sperrliste(self.o)).is_some() {
-            return Err("Gesperrt: dieses Programm fasst du nicht an.".into());
-        }
-        let m = match self.pc.mixer() {
-            Ok(m) => m,
-            Err(e) => {
-                // kein Mixer auf diesem Gerät: bleiben die Lautstärketasten – nur für alles zusammen, nur relativ
-                if ziel != "gesamt" || wert.is_some() {
-                    return Err(format!("{e} Hier gehen nur lauter/leiser (aendern) und die Stummtaste für alles zusammen."));
-                }
-                let mut getan = Vec::new();
-                if let Some(d) = aendern.filter(|d| *d != 0) {
-                    // eine Lautstärketaste sind unter Windows zwei Prozentpunkte
-                    let mal = ((d.unsigned_abs() + 1) / 2).clamp(1, 50) as u8;
-                    self.pc.laut_taste(if d > 0 { LautTaste::Lauter } else { LautTaste::Leiser }, mal)?;
-                    getan.push(format!("{mal}× {}", if d > 0 { "lauter" } else { "leiser" }));
-                }
-                if stumm.is_some() {
-                    self.pc.laut_taste(LautTaste::Stumm, 1)?;
-                    getan.push("Stummtaste gedrückt (ob es jetzt stumm ist, sehe ich hier nicht)".into());
-                }
-                let t = getan.join(", ");
-                haende::protokollieren(self.o, "lautstaerke", &t, None);
-                return Ok(haende::text(format!("Erledigt: {t}.")));
-            }
-        };
-        let alt = if ziel == "gesamt" { m.gesamt.clone() } else { m.programme.iter().find(|r| r.id == ziel).cloned() }
-            .ok_or("Dieses Programm spielt gerade keinen Ton – pc_lautstaerke ohne Angaben zeigt, was es gibt.")?;
-        let neu = wert.or(aendern.map(|d| alt.wert as i64 + d)).map(|w| w.clamp(0, 100) as u8);
-        self.pc.lautstaerke(&ziel, neu, stumm)?;
-        let danach = Regler { wert: neu.unwrap_or(alt.wert), stumm: stumm.unwrap_or(alt.stumm), ..alt.clone() };
-        let t = format!("{}: {} → {}", if ziel == "gesamt" { "Gesamt" } else { "Programm" }, prozent(&alt), prozent(&danach));
-        haende::protokollieren(self.o, "lautstaerke", &format!("{} {}", alt.name, prozent(&danach)), None);
-        Ok(haende::text(format!("Erledigt. {t}.")))
+        let (protokoll, antwort) = laut_stellen(self.pc, self.o, a)?;
+        haende::protokollieren(self.o, "lautstaerke", &protokoll, None);
+        Ok(haende::text(antwort))
     }
 
     fn oeffnen(&mut self, a: &Value) -> Result<Inhalt, String> {
-        let konto: konfig::Konto = konfig::lesen(&self.o.konto());
-        let adresse = adresse_pruefen(a.get("adresse").and_then(|v| v.as_str()).ok_or("adresse fehlt")?, konto.dorf.as_deref())?;
-        self.notaus_ruhe()?;
-        let seit = jetzt().saturating_sub(60_000);
-        let eben = haende::protokoll_lesen(self.o, 60).iter().filter(|z| z["tat"] == "oeffnen" && z["zeit"].as_u64().is_some_and(|t| t >= seit)).count();
-        if eben >= MAX_SEITEN_JE_MINUTE {
-            return Err("Das waren eben schon viele Seiten – warte kurz oder frag Leif, welche er wirklich sehen will.".into());
-        }
-        self.pc.oeffnen(&adresse)?;
-        haende::protokollieren(self.o, "oeffnen", &adresse, None);
-        let host = url::Url::parse(&adresse).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default();
+        let host = seite_oeffnen(self.pc, self.o, a.get("adresse").and_then(|v| v.as_str()).ok_or("adresse fehlt")?, None)?;
         Ok(haende::text(format!("{host} ist in Leifs Browser offen.")))
     }
 
@@ -384,7 +403,8 @@ impl Haende<'_> {
 /// E312: die PC-Probe – fasst jeden Teil, der vom Betriebssystem abhängt, einmal an und sagt, was auf DIESEM PC geht.
 /// Leif tippt sie in den Einstellungen an (nie Edgar) und kann den Bericht kopieren. Bewusst ohne Fenstertitel und
 /// ohne Liedtitel: nur Programmnamen und Zahlen. `ok`: true/false, oder null für reine Angaben.
-pub fn probe(pc: &mut dyn haende::Pc, o: &konfig::Ordner, zeiten: &[Value], claude: Option<&str>) -> Value {
+/// `kaefig` = Stand der Widget-Prüfung (widgets::Kaefig::stand): None = noch nicht geprüft, leer = dicht
+pub fn probe(pc: &mut dyn haende::Pc, o: &konfig::Ordner, zeiten: &[Value], claude: Option<&str>, kaefig: &Option<Vec<String>>) -> Value {
     let mut z: Vec<Value> = Vec::new();
     let mut zeile = |teil: &str, ok: Option<bool>, text: String| z.push(json!({ "teil": teil, "ok": ok, "text": text }));
     let eigene = eigene_sperrliste(o);
@@ -435,6 +455,11 @@ pub fn probe(pc: &mut dyn haende::Pc, o: &konfig::Ordner, zeiten: &[Value], clau
             }
         }
         Err(e) => zeile("Mixer", Some(false), e),
+    }
+    match kaefig {
+        None => zeile("Widgets", None, "Käfig noch nicht geprüft (Edgars Fenster muss einmal offen gewesen sein)".into()),
+        Some(offen) if offen.is_empty() => zeile("Widgets", Some(true), "Käfig dicht – Widgets mit Skripten laufen".into()),
+        Some(offen) => zeile("Widgets", Some(false), format!("aus – der Käfig ist hier nicht dicht: {}", offen.join(", "))),
     }
     if zeiten.is_empty() {
         zeile("Tempo", None, "noch keine Antwort seit dem Programmstart".into());
@@ -637,9 +662,9 @@ mod tests {
         pc.medien = Some(MedienStand { titel: "Geheimes Lied".into(), interpret: "Band".into(), programm: "Spotify".into(), spielt: Some(true) });
         pc.mixer = Some(Mixer { gesamt: Some(Regler { id: "gesamt".into(), name: "Gesamt".into(), wert: 40, stumm: false }), programme: vec![Regler { id: "spotify".into(), name: "Spotify".into(), wert: 80, stumm: false }] });
         let zeiten = [json!({"laeuftMs": 1200, "wortMs": 3400, "fertigMs": 8100, "werkzeuge": 2})];
-        let p = probe(&mut pc, &o, &zeiten, Some("/usr/bin/claude"));
+        let p = probe(&mut pc, &o, &zeiten, Some("/usr/bin/claude"), &Some(Vec::new()));
         let b = p["bericht"].as_str().unwrap();
-        for wort in ["[ok] Bildschirme: 2560×1440 bei 0/0 (Haupt)", "[ok] Fenster: 2 offen (2 mit Kennung, 1 gesperrt), vorn: Notepad", "[ok] Medien: Spotify, spielt, Titel lesbar", "[ok] Mixer lesen: Gesamt 40 % · 1 Programme mit Ton: Spotify", "[ok] Mixer setzen", "erstes Wort nach 3,4 s", "[ok] claude: gefunden"] {
+        for wort in ["[ok] Bildschirme: 2560×1440 bei 0/0 (Haupt)", "[ok] Fenster: 2 offen (2 mit Kennung, 1 gesperrt), vorn: Notepad", "[ok] Medien: Spotify, spielt, Titel lesbar", "[ok] Mixer lesen: Gesamt 40 % · 1 Programme mit Ton: Spotify", "[ok] Mixer setzen", "erstes Wort nach 3,4 s", "[ok] claude: gefunden", "[ok] Widgets: Käfig dicht"] {
             assert!(b.contains(wort), "{wort}\n{b}");
         }
         // nichts Privates: keine Titel, kein Pfad
@@ -649,8 +674,12 @@ mod tests {
         assert_eq!(p["zeilen"].as_array().unwrap().len(), b.lines().count() - 1);
         // ein Gerät ohne Mixer und ohne Fensterliste sagt das ehrlich
         let mut pc = Attrappe { blind: true, ..Default::default() };
-        let b = probe(&mut pc, &o, &[], None)["bericht"].as_str().unwrap().to_string();
+        let b = probe(&mut pc, &o, &[], None, &Some(vec!["abruf/netz-bild".into()]))["bericht"].as_str().unwrap().to_string();
         assert!(b.contains("[FEHLER] Fenster") && b.contains("[FEHLER] Mixer") && b.contains("[FEHLER] claude") && b.contains("noch keine Antwort"), "{b}");
+        // E313: ein offener Käfig steht als Fehler da (mit der Stelle), ein ungeprüfter ohne Urteil
+        assert!(b.contains("[FEHLER] Widgets: aus") && b.contains("abruf/netz-bild"), "{b}");
+        let b = probe(&mut pc, &o, &[], None, &None)["bericht"].as_str().unwrap().to_string();
+        assert!(b.contains("Widgets: Käfig noch nicht geprüft") && !b.contains("[ok] Widgets") && !b.contains("[FEHLER] Widgets"), "{b}");
         let _ = std::fs::remove_dir_all(&o.0);
     }
 

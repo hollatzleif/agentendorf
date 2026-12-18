@@ -146,6 +146,9 @@ export function Anleitung() {
           <b>Am PC</b>: Programme und Spiele startet er direkt („starte Baldur’s Gate“), ebenso Musik und Lautstärke („Pause“, „nächstes Lied“, „Spotify leiser“), eine Seite im Browser und „hol Discord nach vorn“. Ansehen, klicken und tippen erst, wenn du sein Vorhaben erlaubst (oder ihm in seinen Einstellungen freie Hand gibst); solange hat der Bildschirm einen roten Rahmen. Not-Aus: <code>Strg+Umschalt+Alt+Leertaste</code>, Maus in die Ecke oben links oder der rote Knopf. Passwortmanager, Banking, Wallets, Terminal und das Dorf fasst er nie an; jede Tat steht im Protokoll. Ob an deinem PC alles geht, zeigt die „PC-Probe“ in seinen Einstellungen.
         </li>
         <li>
+          <b>Widgets</b>: Edgar kann sich kleine Bedienfelder selbst bauen und auf seiner Bühne zeigen („bau mir ein Widget, das …“). Sie bleiben im Regal (Knopf mit den vier Kästchen oben in seinem Fenster) und gehen danach ohne ihn – ein Tipp genügt. Mitgeliefert sind „Musik“ (was läuft, Zurück/Pause/Weiter, Lautstärke) und „Lautstärke“ (ein Regler je Programm); „zeig den Mixer“ holt ihn auf die Bühne. Widgets laufen in einem Käfig ohne Internet und ohne Zugriff auf seinen Chat; will eines Programme starten oder Seiten öffnen, fragt es dich einmal. Er kann dir auch ein Bildschirmfoto mit markierter Stelle zeigen („wo muss ich klicken?“).
+        </li>
+        <li>
           <b>Wenn du weg bist</b> (abgemeldet, PC gesperrt, länger keine Eingabe oder „Ich gehe“ in seinem Fenster), meldet er sich in Telegram. Schreib ihm dann mit <code>/edgar …</code> oder antworte auf seine Nachricht; will er dafür etwas am PC tun, bekommst du „Erlauben/Nein“ (10 Minuten gültig). Zurück am PC zeigt er dir, was er erledigt hat.
         </li>
         <li>
