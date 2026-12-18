@@ -213,6 +213,10 @@ export class TelegramBot {
   private async anEdgar(m: TgNachricht, text: string) {
     const e = this.o.edgar;
     if (!e) return this.senden('Edgar ist nicht eingerichtet.');
+    // Weitergeleitetes hat nicht Leif geschrieben – auch wenn es mit „/edgar“ beginnt. Edgars Programm führt Kurzbefehle
+    // aus Telegram sofort am PC aus (E314), darum kommt Fremdes hier nie durch (der Antwort-Weg prüft das schon vorher).
+    if (m.forward_origin || m.forward_from || m.forward_from_chat || m.forward_date)
+      return this.senden('↪️ Weitergeleitetes gebe ich nicht an Edgar weiter – schreib ihm selbst, was er tun soll.', {}, EDGAR_TELEGRAM);
     if (telegramDatei(m)) return this.senden('📎 Dateien kann Edgar per Telegram noch nicht annehmen – schick ihm Text.');
     if (!text) {
       const s = e.status();

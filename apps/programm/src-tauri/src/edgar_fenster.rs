@@ -469,6 +469,32 @@ pub fn edgar_link(app: AppHandle, adresse: String) -> Result<(), String> {
     app.opener().open_url(u.as_str(), None::<&str>).map_err(|e| e.to_string())
 }
 
+// ───────────── E314: Griffbrett ─────────────
+
+/// Leif tippt einen Knopf: Das Programm führt seine Schritte selbst aus (ohne claude). Auf einem eigenen Faden – das
+/// Dorf und der PC dürfen warten lassen.
+#[tauri::command]
+pub async fn edgar_knopf(id: String, zeit: String, e: State<'_, Arc<Edgar>>) -> Result<String, String> {
+    let e = e.inner().clone();
+    blockierend(move || {
+        use edgar::dorf::Netz;
+        let dorf = e.dorf();
+        e.knopf_druecken(&id, &zeit, &mut edgar::haende::Echt::default(), dorf.as_ref().map(|d| d as &dyn Netz))
+    })
+    .await
+}
+
+/// Leifs „Anlegen“/„Nein“ zu Edgars Knopf-Vorschlag – angelegt wird, was das Programm geprüft und beschrieben hat
+#[tauri::command]
+pub fn edgar_knopf_entscheiden(ja: bool, kennung: u64, e: State<'_, Arc<Edgar>>) -> Result<(), String> {
+    e.knopf_entscheiden(ja, kennung)
+}
+
+#[tauri::command]
+pub fn edgar_knopf_loeschen(id: String, e: State<'_, Arc<Edgar>>) -> Result<(), String> {
+    e.knopf_loeschen(&id)
+}
+
 pub const RAHMEN: &str = "edgar-rahmen";
 
 /// Roter Rahmen um den Hauptbildschirm, solange Edgar die Hände am PC hat (Klicks gehen hindurch, nimmt nie den

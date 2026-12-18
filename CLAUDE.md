@@ -317,6 +317,25 @@ apps/programm  Etappe 6 (E66): Tauri-v2-Hülle für Mac/Windows. src-tauri/src/l
                 kaefig_adresse, kein Browser-Start; Links über Befehl edgar_link, nur https). Karte im Verlauf = {art: widget, name,
                 titel} ohne HTML; `karte_wieder` (mod.rs) für „nochmal“ aus dem Verlauf/Regal. Karte `bild` = neuestes Foto + Stelle
                 als Anteile (haende::bild_karte). Selbsttest: Käfig dicht, echtes Widget über die Brücke, Gegenprobe /kontrolle.
+                E314 Sofort-Spur und Griffbrett: edgar/sofort.rs (`erkennen` = Leifs GANZE Nachricht ist ein eindeutiger Kurzbefehl →
+                `Tat`, im Zweifel None/AnEdgar; `ausfuehren` = DIE Stelle für Sofort-Taten: nur Griffe ohne Erlaubnis (Musik,
+                Lautstärke, Programm aus der Liste, https-Seite, Fenster holen) und Leifs Dorf-Klicks (To-do, Notiz, Uhr) – nie klicken,
+                tippen, Foto, Zwischenablage, Dateien, Post, Freigaben; `Knopf`/knoepfe.json ≤ 12 je ≤ 6 Schritte, `Tat::worte`
+                beschreibt, was Leif bestätigt). mod.rs: `einreihen` leitet Kurzbefehle (nur Leifs eigene Eingabe ohne Kopiertes) in
+                `Innen.sofort` → Faden `sofort_schleife` (eigener Condvar, läuft neben Edgars Zug), Eintrag `von: sofort`, Merkliste
+                `sofort_merk` (≤ 8) einmal im <lage>-Block; Telegram: `fern` = Karte/Fenster gehen an Edgar, Antwort per
+                `api/geraet/edgar/nachricht`. Werkzeug `knopf_anlegen` prüft nur – den Vorschlag legt die App an (`ereignis`),
+                Leif entscheidet (Befehle edgar_knopf, edgar_knopf_entscheiden, edgar_knopf_loeschen; `sofort_sperre` serialisiert
+                Sofort-Faden und Knopf-Tipps). Fenster: `#schnell` aus `neues().knoepfe`, Band `#knopf-vorschlag`, Zeile `.tat.sofort`;
+                ein Knopf-Tipp ist kein Gespräch (keine Zeile, nur Ansage; reine Karte = leere Antwort). Regeln aus dem Review:
+                `erkennen_genau` meldet Ein-Wort-Befehle – nach Edgars Frage (`Innen.frage_offen`, gesetzt in `edgar_sagt`) gehen sie
+                an Edgar; jeder Vorschlag trägt `knopf_vorschlag_nr`, `knopf_entscheiden(ja, kennung)` lehnt eine alte Nummer ab;
+                `Innen.stopps` (Stopp gilt auch dem, was die Sofort-Spur gerade tut), `anhalten(false)` = „Neu anfangen“ ohne Not-Aus;
+                Pomodoro fragt erst den Kirchturm (läuft → nur zeigen, pausiert → weiter); `sofort::unsichtbar` filtert Steuer- und
+                Richtungszeichen aus allem, was Leif bestätigt; `fuer_leif` übersetzt die Modell-Texte der Griffe (`griffe::F_*`);
+                Knopf-Nachricht geht mit Vermerk und `quelle: knopf` an Edgar; `knopf_ausfuehren` gibt bei Abbruch mit, was schon
+                geschah. Telegram: Weitergeleitetes erreicht Edgar nie (`anEdgar` in telegram/bot.ts). In Tests nie zwei
+                `innen.lock()` in einem Ausdruck (Selbstsperre). `p.fehler` = Einrichtung, `.nachricht.fehler` = Gespräch.
                 E297 Edgar im Programm: edgar/kopf.rs (unveränderte claude-CLI mit Leifs Abo, Argumente ohne Bash/Edit/Write, stream-json,
                 --resume), edgar/mcp.rs (das Programm selbst als MCP-Server `--edgar-mcp`, abgefangen in main.rs), edgar/dorf.rs (NUR Geräte-API,
                 gekoppelt wie der Cardputer), edgar/mod.rs (Warteschlange, Arbeiter, Verlauf/Gedächtnis in <Konfig>/edgar/), edgar_fenster.rs
@@ -470,6 +489,7 @@ Lokal: `COOKIE_SICHER=false` setzen, wenn ohne HTTPS getestet wird (Dev-Server �
 - [x] E213 (22.11.): Handschrift kann Mathe – Formeln ($…$ oder schlicht), Rechenwege am „=“ ausgerichtet, Brüche/Wurzeln/∑∫, Markdown-Tabellen mit Handgitter (handformel.py + Hershey); „=“ wird nicht mehr zu „-“
 - [x] E214 (22.11.): Handschrift realistischer – gerade Linien wie GoodNotes (Tabellen, Bruchstriche), ruhigere Formeln, gleichmäßiger Stift, Logik-Zeichen (∧ ∨ ¬ ↔ ⊢ ⊨ ⊤ ⊥ □), Wahrheitstafeln mittig
 - [x] E215 (22.11.): Handschrift `stil: einheitlich` (Standard) – EINE Hand für Text, Formeln und Tabellen (Schreiber-Profil je Dokument, jedes Zeichen einmalig verformt, Wortgrundlinien, Unterschneiden); `stil: ki` = KI-Modell für freien Fließtext
+- [x] E314 (18.12.): Edgar als Bedienpult, Etappe 3 von 5 – Sofort-Spur: eindeutige Kurzbefehle („pause“, „lauter“, „spotify leiser“, „hol spotify“, „start steam“, „timer 10“, „todo …“, „zeig mixer“) erledigt das Programm ohne Modell, auch per Sprache und Telegram und während Edgar arbeitet; Griffbrett: die Knöpfe über der Eingabe handeln direkt, eigene Knöpfe legt Edgar an (`knopf_anlegen`), Leif bestätigt, was das Programm beschreibt; Fehlerzeile im vollen Verlauf nicht mehr gequetscht; 23 Funde eines unabhängigen Reviews eingearbeitet (u. a. Pomodoro-Knopf setzt einen laufenden nicht zurück, ein Wort nach Edgars Frage ist eine Antwort, Vorschlag kann nicht unter dem Finger wechseln, Weitergeleitetes erreicht Edgar per Telegram nie) – Programm-Update nötig; Musik/Mixer/Fenster hängen weiter an `win.rs` (nur übersetzt). Es folgen E315 Einfügen, E316 Fenster als Text
 - [x] E313 (18.12.): Edgar als Bedienpult, Etappe 2 von 5 – Widgets: Edgar schreibt kleine Seiten (HTML/CSS/JS) und zeigt sie auf der Bühne, sie bleiben im Regal (Knopf „Widgets“, ohne Modell); mitgeliefert Musik und Lautstärke-Mixer; Bildschirmfoto mit markierter Stelle. Widgets laufen im Käfig (kein Netz, kein Zugriff aufs Fenster, Rechte je Widget, Programme/Seiten erst nach „Erlauben“), Selbstprüfung bei jedem Start – anders als im Plan mit Rechner `kaefig`, Einmal-Karten und Kanarienvogel (unter Windows wäre `localhost` offen gewesen). Programm-Update nötig; der Käfig ist unter Linux (echtes Webview) und Chromium geprüft, unter Windows nie gelaufen: Die Zeile „Widgets“ in Leifs PC-Probe entscheidet. Es folgen E314 Griffbrett/Sofort-Spur, E315 Einfügen, E316 Fenster als Text
 - [x] E312 (18.12.): Edgar als Bedienpult, Etappe 1 von 5 – direkte Griffe ohne Erlaubnis (Musik, Lautstärke/Mixer, Seite öffnen, Fenster holen), `pc_folge` (mehrere Schritte, ein Foto), immer Opus, Lage-Block vor jeder Nachricht (die CLI friert den Systemprompt ein), PC-Probe mit Bericht – Programm-Update nötig; der Windows-Teil (`edgar/win.rs`) ist nur übersetzt, nie ausgeführt: Leifs PC-Probe entscheidet. Es folgen E313 Widgets, E314 Griffbrett/Sofort-Spur, E315 Einfügen, E316 Fenster als Text
 - [x] E311 (17.12.): Edgar nützlicher ohne Zumüllen – Hinweise über der Eingabe (Termin gleich, Frist heute, Freigabe, wichtige Mail, Bürgermeister fertig; je einmal, höchstens drei, ohne KI), Vault suchen/lesen, Kürzel Strg+Umschalt+Alt+E (Edgar holen + Kopiertes mitgeben) und Strg+Umschalt+Alt+S (sprechen, Spracherkennung des Dorfs) – Programm-Update nötig, Mikrofon und Zwischenablage am echten Windows-PC abzunehmen

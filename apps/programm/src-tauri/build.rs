@@ -48,6 +48,10 @@ fn main() {
         "edgar_widget_probe",
         "edgar_kanarie",
         "edgar_link",
+        // E314: Griffbrett
+        "edgar_knopf",
+        "edgar_knopf_entscheiden",
+        "edgar_knopf_loeschen",
     ])))
     .expect("tauri-build");
 }

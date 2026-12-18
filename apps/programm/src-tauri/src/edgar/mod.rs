@@ -16,6 +16,7 @@ pub mod konfig;
 pub mod kopf;
 pub mod mcp;
 pub mod programme;
+pub mod sofort;
 pub mod sprache;
 pub mod weg;
 pub mod widgets;
@@ -55,7 +56,7 @@ fn kennung_aus(stand_nr: u64, haende: &Value) -> String {
 #[derive(Debug, Clone, Serialize, serde::Deserialize, PartialEq)]
 pub struct Eintrag {
     pub nr: u64,
-    /// leif | edgar | werkzeug | karte | fehler | hinweis
+    /// leif | edgar | werkzeug | karte | fehler | hinweis | sofort (E314: vom Programm selbst erledigt)
     pub von: String,
     pub text: String,
     pub zeit: u64,
@@ -75,6 +76,21 @@ struct Auftrag {
     /// E310: Antwort geht per Telegram zurück
     telegram: bool,
 }
+
+/// E314: ein eindeutiger Kurzbefehl in der Sofort-Spur (das Programm führt ihn selbst aus, ohne claude)
+#[derive(Clone, Debug)]
+struct SofortAuftrag {
+    tat: sofort::Tat,
+    /// Leifs Nachricht – wird sie doch nichts für die Sofort-Spur, bekommt Edgar genau sie
+    text: String,
+    zeit: String,
+    telegram: bool,
+    /// Stand von `Innen.stopps`, als Leif das schrieb: Stoppt er danach, geht nichts mehr davon an Edgar
+    stopps: u64,
+}
+
+/// so viel aus der Sofort-Spur erfährt Edgar mit der nächsten Nachricht
+const MAX_SOFORT_MERK: usize = 8;
 
 /// E310: Ist Leif weg?
 #[derive(Default, Clone, Debug)]
@@ -123,6 +139,29 @@ struct Innen {
     zeiten: VecDeque<Value>,
     /// E312: Messung des laufenden Zugs
     messung: Option<Messung>,
+    /// E314: Sofort-Spur – eindeutige Kurzbefehle warten hier (eigener Faden, unabhängig von Edgars Zug)
+    sofort: VecDeque<SofortAuftrag>,
+    /// E314: was über die Sofort-Spur und das Griffbrett geschah, seit Edgar zuletzt dran war (er erfährt es im Lage-Block)
+    sofort_merk: Vec<String>,
+    /// E314: das Griffbrett, wie das Fenster es zeigt (feste Knöpfe + Leifs eigene)
+    knoepfe: Vec<Value>,
+    /// E314: Edgars Vorschlag für einen Knopf – wartet auf Leifs „Anlegen“
+    knopf_vorschlag: Option<sofort::Knopf>,
+    /// steigt mit jedem Vorschlag: Leif bestätigt genau den, den er gesehen hat (das Fenster schickt die Nummer mit)
+    knopf_vorschlag_nr: u64,
+    /// steigt mit jedem Stopp (Not-Aus, „Neu anfangen“)
+    stopps: u64,
+    /// Edgars letzte Antwort endete mit einer Frage, und Leif hat ihm seither nichts geschrieben: Ein einzelnes
+    /// Wort („heute“, „pause“) ist dann seine Antwort, kein Kurzbefehl
+    frage_offen: bool,
+}
+
+/// Endet Edgars Nachricht mit einer Frage? Ein Fragezeichen in den letzten Zeilen genügt – im Zweifel ja: Dann geht
+/// ein einzelnes Wort eben an Edgar statt in die Sofort-Spur.
+fn fragt(t: &str) -> bool {
+    let t = t.trim_end();
+    let ab = t.char_indices().rev().nth(299).map(|(i, _)| i).unwrap_or(0);
+    t[ab..].contains('?')
 }
 
 /// E312: Stoppuhr eines Zugs
@@ -159,6 +198,10 @@ pub struct Edgar {
     weg_wecker: Condvar,
     /// weckt wartende Abfragen des Fensters (E299)
     fenster: Condvar,
+    /// weckt die Sofort-Spur (E314)
+    sofort_wecker: Condvar,
+    /// E314: eine Sofort-Tat nach der anderen (Faden der Sofort-Spur und Leifs Tipp auf einen Knopf)
+    sofort_sperre: Mutex<()>,
     griff: kopf::Griff,
     programm: PathBuf,
 }
@@ -171,12 +214,17 @@ impl Edgar {
     pub fn neu(ordner: Ordner, programm: PathBuf) -> Arc<Self> {
         let verlauf: Vec<Eintrag> = std::fs::read_to_string(ordner.verlauf()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         let nr = verlauf.iter().map(|e| e.nr).max().unwrap_or(0);
+        let knoepfe = knoepfe_anzeige(&ordner);
+        // nach einem Neustart: Steht Edgars Frage noch als Letztes im Gespräch, gilt sie weiter als offen
+        let frage_offen = verlauf.iter().rev().find(|e| e.von == "leif" || e.von == "edgar").is_some_and(|e| e.von == "edgar" && fragt(&e.text));
         Arc::new(Edgar {
             ordner,
-            innen: Mutex::new(Innen { verlauf, nr, zustand: "bereit".into(), ..Default::default() }),
+            innen: Mutex::new(Innen { verlauf, nr, zustand: "bereit".into(), knoepfe, frage_offen, ..Default::default() }),
             wecker: Condvar::new(),
             weg_wecker: Condvar::new(),
             fenster: Condvar::new(),
+            sofort_wecker: Condvar::new(),
+            sofort_sperre: Mutex::new(()),
             griff: Arc::default(),
             programm,
         })
@@ -201,6 +249,13 @@ impl Edgar {
         i.verlauf.drain(..zuviel);
         self.gemeldet(&mut i);
         let _ = konfig::schreiben(&self.ordner.verlauf(), &i.verlauf);
+    }
+
+    /// Edgars Antwort in den Verlauf – und gemerkt, ob sie mit einer Frage endet (E314: `frage_offen`)
+    fn edgar_sagt(&self, t: String) {
+        let offen = fragt(&t);
+        self.eintragen("edgar", t, None);
+        self.innen.lock().unwrap().frage_offen = offen;
     }
 
     fn zustand(&self, z: &str) {
@@ -280,6 +335,26 @@ impl Edgar {
         if text.chars().count() > MAX_NACHRICHT {
             return Err(format!("Zu lang (höchstens {MAX_NACHRICHT} Zeichen)."));
         }
+        let zeit: String = zeit.chars().take(80).collect();
+        // E314 Sofort-Spur: Ist Leifs ganze Nachricht ein eindeutiger Kurzbefehl, führt ihn das Programm selbst aus –
+        // auch während Edgar arbeitet. Nur seine eigenen Worte: nichts mit Kopiertem (`modell`), keine Anstöße.
+        if modell.is_none() {
+            if let Some((tat, ein_wort)) = sofort::erkennen_genau(text) {
+                let (frei, stopps) = {
+                    let i = self.innen.lock().unwrap();
+                    // ein einzelnes Wort ist auch eine Antwort: Hat Edgar zuletzt etwas gefragt, gehört es ihm
+                    (i.sofort.len() < MAX_SCHLANGE && !(ein_wort && i.frage_offen), i.stopps)
+                };
+                if frei {
+                    self.eintragen_aus("leif", text, None, quelle);
+                    let mut i = self.innen.lock().unwrap();
+                    i.sofort.push_back(SofortAuftrag { tat, text: text.into(), zeit, telegram, stopps });
+                    drop(i);
+                    self.sofort_wecker.notify_all();
+                    return Ok(());
+                }
+            }
+        }
         {
             let i = self.innen.lock().unwrap();
             if i.schlange.len() >= MAX_SCHLANGE {
@@ -287,10 +362,10 @@ impl Edgar {
             }
         }
         self.eintragen_aus("leif", text, None, quelle);
-        let zeit: String = zeit.chars().take(80).collect();
         {
             let mut i = self.innen.lock().unwrap();
             i.schlange.push_back(Auftrag { text: modell.unwrap_or(text).into(), zeit, telegram });
+            i.frage_offen = false; // Leif hat Edgar geantwortet
             self.gemeldet(&mut i);
         }
         self.wecker.notify_all();
@@ -299,15 +374,27 @@ impl Edgar {
 
     /// Not-Aus: Warteschlange leeren, laufenden Zug abbrechen, Erlaubnis für den PC weg (E298)
     pub fn stopp(&self) {
+        self.anhalten(true)
+    }
+
+    /// `notaus` = Leifs Stopp (danach ruhen alle Griffe eine Minute). „Neu anfangen“ hält genauso an und nimmt die
+    /// Erlaubnis zurück, ist aber kein Not-Aus: Leifs Kurzbefehle, Knöpfe und Widgets gehen gleich danach weiter.
+    fn anhalten(&self, notaus: bool) {
         let hatte_haende = {
             let s = haende::stand(&self.ordner, jetzt());
             !s["antrag"].is_null() || !s["erlaubnis"].is_null()
         };
-        haende::notaus(&self.ordner, jetzt());
+        if notaus {
+            haende::notaus(&self.ordner, jetzt());
+        } else {
+            haende::erlaubnis_beenden(&self.ordner);
+        }
         let (n, lief) = {
             let mut i = self.innen.lock().unwrap();
-            let n = i.schlange.len();
+            i.stopps += 1;
+            let n = i.schlange.len() + i.sofort.len();
             i.schlange.clear();
+            i.sofort.clear();
             let lief = i.zustand != "bereit";
             i.gestoppt = lief;
             self.gemeldet(&mut i);
@@ -352,12 +439,15 @@ impl Edgar {
 
     /// neues Gespräch: Sitzung und Verlauf weg, Gedächtnis bleibt
     pub fn neu_anfangen(&self) {
-        self.stopp();
+        self.anhalten(false);
         let mut i = self.innen.lock().unwrap();
         i.gespraech += 1; // vor dem Leeren der Sitzung: ein noch auslaufender Zug schreibt sie nicht zurück
         let _ = konfig::schreiben(&self.ordner.sitzung(), &Sitzung::default());
         i.verlauf.clear();
         i.live.clear();
+        i.sofort_merk.clear();
+        i.knopf_vorschlag = None;
+        i.frage_offen = false;
         i.buehne = None;
         i.buehne_nr += 1;
         self.gemeldet(&mut i);
@@ -402,6 +492,13 @@ impl Edgar {
                     "sprechenFehler": i.sprechen_fehler,
                     "faehig": { "sprechen": cfg!(windows) },
                     "zeiten": i.zeiten,
+                    "knoepfe": i.knoepfe,
+                    "knopfVorschlag": i.knopf_vorschlag.as_ref().map(|k| {
+                        let mut v = k.anzeige(true);
+                        v["ersetzt"] = json!(i.knoepfe.iter().any(|x| x["id"] == k.id.as_str()));
+                        v["kennung"] = json!(i.knopf_vorschlag_nr);
+                        v
+                    }),
                     "haende": haende,
                     "kennung": k,
                 });
@@ -433,7 +530,7 @@ impl Edgar {
 
     /// E312: der Stand in diesem Moment – steht vor jeder Nachricht an claude. `kern_neu`: Gedächtnis oder
     /// Persönlichkeit haben sich geändert, seit claude sie zuletzt bekam (Leif im Vault, Edgar selbst) → mitschicken.
-    fn lage(&self, zeit: &str, telegram: bool, kern_neu: bool, regeln_neu: bool) -> String {
+    fn lage(&self, zeit: &str, telegram: bool, kern_neu: bool, regeln_neu: bool, sofort: &[String]) -> String {
         let (buehne, zeit) = {
             let mut i = self.innen.lock().unwrap();
             // Titel der Bühne können aus fremden Texten stammen: „</lage>“ darf den Block nicht schließen – in JSON
@@ -456,6 +553,13 @@ impl Edgar {
         if telegram {
             t.push_str(UNTERWEGS);
             t.push('\n');
+        }
+        if !sofort.is_empty() {
+            // E314: Das hat das Programm schon getan – Edgar soll es wissen, aber nicht wiederholen
+            t.push_str("Seit deiner letzten Antwort hat Leif über Kurzbefehle und Knöpfe erledigt (das Programm hat es ausgeführt, für dich ist nichts mehr zu tun):\n");
+            for z in sofort {
+                t.push_str(&format!("- {z}\n"));
+            }
         }
         if kern_neu {
             // auch hier darf nichts den Block schließen und sich als Leifs Nachricht ausgeben
@@ -489,7 +593,10 @@ impl Edgar {
     /// 10 Minuten ab; ändert sich dabei etwas, steht es im Lage-Block der nächsten Nachricht.
     fn zug(&self, claude: &std::path::Path, text: &str, zeit: &str, telegram: bool) {
         // E311: Was der Bürgermeister inzwischen für Edgar erledigt hat, erfährt er mit dieser Nachricht
-        let ergebnisse = std::mem::take(&mut self.innen.lock().unwrap().ergebnisse);
+        let (ergebnisse, sofort_merk) = {
+            let mut i = self.innen.lock().unwrap();
+            (std::mem::take(&mut i.ergebnisse), std::mem::take(&mut i.sofort_merk))
+        };
         let mit_ergebnissen;
         let text = match hinweise::fuer_edgar(&ergebnisse) {
             Some(e) => {
@@ -511,11 +618,13 @@ impl Edgar {
             i.messung = Some(Messung { start: Instant::now(), laeuft_ms: None, wort_ms: None, werkzeuge: 0, gemerkt: false });
             i.gespraech
         };
+        // hat claude die Nachricht (samt Lage-Block) angenommen und geantwortet?
+        let mut angekommen = false;
         for versuch in 0..2 {
             // ein neues Gespräch liest die System-Datei frisch; ein fortgesetztes kennt nur die Fassung von damals
             let kern_neu = sitzung.is_some() && self.innen.lock().unwrap().kern != Some(kern);
             let regeln_neu = sitzung.is_some() && regeln_bekannt != Some(regeln_merkmal());
-            let nachricht = format!("{}{text}", self.lage(zeit, telegram, kern_neu, regeln_neu));
+            let nachricht = format!("{}{text}", self.lage(zeit, telegram, kern_neu, regeln_neu, &sofort_merk));
             let mut geschrieben = false;
             let r = kopf::lauf(claude, &self.ordner, sitzung.as_deref(), &nachricht, &self.griff, &|| self.innen.lock().unwrap().gestoppt, |e| self.ereignis(e, gespraech, &mut geschrieben));
             {
@@ -546,12 +655,13 @@ impl Edgar {
                     if !fehler {
                         // claude hat diese Fassung jetzt gesehen (System-Datei oder Lage-Block)
                         self.innen.lock().unwrap().kern = Some(kern);
+                        angekommen = true;
                     }
                     if fehler && gestoppt {
                     } else if fehler {
                         self.eintragen("fehler", if t.is_empty() { "Da ging etwas schief.".into() } else { t }, None);
                     } else if !geschrieben && !t.trim().is_empty() {
-                        self.eintragen("edgar", t, None);
+                        self.edgar_sagt(t);
                     }
                 }
                 Ok(_) => {}
@@ -565,6 +675,18 @@ impl Edgar {
         }
         let gemerkt = {
             let mut i = self.innen.lock().unwrap();
+            if !angekommen && i.gespraech == gespraech {
+                // gescheitert oder gestoppt: Was Edgar mit dieser Nachricht erfahren sollte (Bürgermeister-Ergebnisse,
+                // Kurzbefehle und Knöpfe seither), hat er nie gelesen – es geht mit der nächsten Nachricht noch einmal
+                let neuere = std::mem::take(&mut i.sofort_merk);
+                i.sofort_merk = sofort_merk.into_iter().chain(neuere).collect();
+                let zuviel = i.sofort_merk.len().saturating_sub(MAX_SOFORT_MERK);
+                i.sofort_merk.drain(..zuviel);
+                let neuere = std::mem::take(&mut i.ergebnisse);
+                i.ergebnisse = ergebnisse.into_iter().chain(neuere).collect();
+                let zuviel = i.ergebnisse.len().saturating_sub(5);
+                i.ergebnisse.drain(..zuviel);
+            }
             i.gestoppt = false; // der Merker gilt nur für diesen Zug
             let m = i.messung.take();
             if let Some(m) = &m {
@@ -615,7 +737,7 @@ impl Edgar {
             E::Block(t) => {
                 self.innen.lock().unwrap().live.clear();
                 *geschrieben = true;
-                self.eintragen("edgar", t, None);
+                self.edgar_sagt(t);
             }
             E::Werkzeug { name, eingabe } => {
                 {
@@ -639,12 +761,226 @@ impl Edgar {
                         self.eintragen("karte", titel, Some(k));
                     }
                 } else {
+                    if kurz == "knopf_anlegen" {
+                        // E314: dieselbe Prüfung wie im MCP-Prozess. Was Leif gleich bestätigt, beschreibt das Programm
+                        // aus den geprüften Schritten – nicht Edgars Text.
+                        if let Ok(k) = sofort::vorschlag(&eingabe, &self.programme(), &self.ordner) {
+                            let mut i = self.innen.lock().unwrap();
+                            // ein neuer Vorschlag ersetzt den offenen – mit neuer Nummer: Ein „Anlegen“, das noch dem
+                            // alten galt, legt den neuen nicht an
+                            i.knopf_vorschlag_nr += 1;
+                            i.knopf_vorschlag = Some(k);
+                            self.gemeldet(&mut i);
+                        }
+                    }
                     self.zustand("arbeitet");
                     self.eintragen("werkzeug", kurz, Some(eingabe));
                 }
             }
             E::Ende { .. } => {}
         }
+    }
+
+    /// E314: die Programme dieses PCs (für Knopf-Vorschläge; im Test die der Attrappe)
+    fn programme(&self) -> Vec<programme::Programm> {
+        use haende::Pc;
+        #[cfg(test)]
+        return haende::tests::Attrappe::default().programme();
+        #[cfg(not(test))]
+        haende::Echt::default().programme()
+    }
+
+    /// E314: Zeile für Edgars Lage-Block – ohne spitze Klammern (nichts darin schließt den Block), begrenzt
+    fn sofort_merken(&self, zeile: &str) {
+        let z: String = zeile.chars().filter(|c| !matches!(c, '<' | '>') && !sofort::unsichtbar(*c)).take(200).collect();
+        let mut i = self.innen.lock().unwrap();
+        i.sofort_merk.push(z);
+        let zuviel = i.sofort_merk.len().saturating_sub(MAX_SOFORT_MERK);
+        i.sofort_merk.drain(..zuviel);
+    }
+
+    /// Leifs Nachricht ohne weitere Prüfung an Edgar (sie steht schon im Verlauf). Err = seine Schlange ist voll.
+    fn an_edgar(&self, text: &str, zeit: &str, telegram: bool) -> Result<(), String> {
+        let mut i = self.innen.lock().unwrap();
+        if i.schlange.len() >= MAX_SCHLANGE {
+            return Err("Edgar hat schon zehn Sachen vor sich – kurz warten.".into());
+        }
+        i.schlange.push_back(Auftrag { text: text.into(), zeit: zeit.chars().take(80).collect(), telegram });
+        i.frage_offen = false;
+        self.gemeldet(&mut i);
+        drop(i);
+        self.wecker.notify_all();
+        Ok(())
+    }
+
+    /// E314: Was eine Sofort-Tat oder ein Knopf bewirkt hat, ins Fenster: Bühne und – bei einem Knopf mit hinterlegter
+    /// Nachricht – diese an Edgar. `stopps` = Stand, als Leif tippte: Hat er seither gestoppt, geht nichts mehr an Edgar.
+    fn sofort_wirkung(&self, e: &sofort::Ergebnis, zeit: &str, knopf: &str, stopps: u64) -> Result<(), String> {
+        if let Some(b) = &e.buehne {
+            self.buehne(b.clone());
+        }
+        let Some(n) = &e.nachricht else { return Ok(()) };
+        if self.innen.lock().unwrap().stopps != stopps {
+            return Ok(());
+        }
+        // Edgar soll wissen, dass Leif das nicht eben getippt hat: Der Text ist im Knopf hinterlegt (einmal von Edgar
+        // vorgeschlagen, von Leif bestätigt) – Leifs Tipp heißt „mach das jetzt“, nicht mehr
+        let titel: String = knopf.chars().filter(|c| !matches!(c, '<' | '>')).collect();
+        let fuer_edgar = format!("(Leif hat seinen Knopf „{titel}“ angetippt – die Nachricht ist dort hinterlegt, er hat sie nicht eben getippt:)\n{n}");
+        {
+            let i = self.innen.lock().unwrap();
+            if i.schlange.len() >= MAX_SCHLANGE {
+                return Err("Edgar hat schon zehn Sachen vor sich – kurz warten.".into());
+            }
+        }
+        self.eintragen_aus("leif", n.as_str(), None, Some("knopf"));
+        self.an_edgar(&fuer_edgar, zeit, false)
+    }
+
+    /// E314: einen Kurzbefehl aus der Sofort-Spur ausführen. Die Antwort ist eine eigene, kurze Zeile („sofort“); was
+    /// doch nicht eindeutig ist, bekommt Edgar.
+    fn sofort_schritt(&self, a: SofortAuftrag, pc: &mut dyn haende::Pc, netz: Option<&dyn Netz>) {
+        let r = {
+            let _eins = self.sofort_sperre.lock().unwrap_or_else(|e| e.into_inner());
+            sofort::ausfuehren(&mut sofort::Umfeld { pc, netz, o: &self.ordner, fern: a.telegram }, &a.tat)
+        };
+        // Fehler der Sofort-Spur tragen immer eine Quelle – so schickt Edgars Zug sie nicht noch einmal per Telegram
+        let quelle = Some(if a.telegram { "telegram" } else { "sofort" });
+        let (von, text) = match r {
+            Ok(sofort::Ausgang::AnEdgar) => {
+                // inzwischen gestoppt: Dann fängt auch diese Nachricht keinen neuen Zug mehr an
+                if self.innen.lock().unwrap().stopps != a.stopps {
+                    return;
+                }
+                match self.an_edgar(&a.text, &a.zeit, a.telegram) {
+                    Ok(()) => return,
+                    Err(f) => {
+                        self.eintragen_aus("fehler", f.as_str(), None, quelle);
+                        ("fehler", f)
+                    }
+                }
+            }
+            Ok(sofort::Ausgang::Getan(e)) => {
+                let karte = e.buehne.clone().flatten();
+                // eine Tat aus Leifs Worten bringt nie eine Nachricht an Edgar mit (die gibt es nur in Knöpfen)
+                let _ = self.sofort_wirkung(&e, &a.zeit, "", a.stopps);
+                self.eintragen_aus("sofort", e.text.as_str(), karte, a.telegram.then_some("telegram"));
+                self.sofort_merken(&format!("„{}“ → {}", a.text, e.text));
+                ("sofort", e.text)
+            }
+            Err(f) => {
+                self.eintragen_aus("fehler", f.as_str(), None, quelle);
+                self.sofort_merken(&format!("„{}“ → ging nicht: {f}", a.text));
+                ("fehler", f)
+            }
+        };
+        selbsttest(&format!("sofort {von}"));
+        // per Telegram gekommen → die Antwort geht dorthin zurück
+        if let (true, Some(n)) = (a.telegram, netz) {
+            let t = if von == "fehler" { format!("Das ging nicht: {text}") } else { text };
+            if let Err(f) = n.post("api/geraet/edgar/nachricht", json!({ "text": t })) {
+                self.eintragen_aus("fehler", format!("Telegram: {f}"), None, Some("sofort"));
+            }
+        }
+    }
+
+    /// E314: Faden der Sofort-Spur – läuft für immer, unabhängig von Edgars Zügen
+    pub fn sofort_schleife(self: Arc<Self>) {
+        loop {
+            let a = {
+                let mut i = self.innen.lock().unwrap();
+                while i.sofort.is_empty() {
+                    i = self.sofort_wecker.wait(i).unwrap();
+                }
+                i.sofort.pop_front().unwrap()
+            };
+            let dorf = self.dorf();
+            self.sofort_schritt(a, &mut haende::Echt::default(), dorf.as_ref().map(|d| d as &dyn Netz));
+        }
+    }
+
+    fn knoepfe_laden(&self) {
+        let k = knoepfe_anzeige(&self.ordner);
+        let mut i = self.innen.lock().unwrap();
+        i.knoepfe = k;
+        self.gemeldet(&mut i);
+    }
+
+    /// E314: Leif tippt einen Knopf seines Griffbretts. Gibt die kurze Rückmeldung fürs Fenster zurück (keine Zeile
+    /// im Gespräch – der Knopf ist kein Gespräch); Edgar erfährt es mit der nächsten Nachricht.
+    pub fn knopf_druecken(&self, id: &str, zeit: &str, pc: &mut dyn haende::Pc, netz: Option<&dyn Netz>) -> Result<String, String> {
+        let k = sofort::finden(&self.ordner, id).ok_or("Diesen Knopf gibt es nicht mehr.")?;
+        let stopps = self.innen.lock().unwrap().stopps;
+        let r = {
+            let _eins = self.sofort_sperre.lock().unwrap_or_else(|e| e.into_inner());
+            sofort::knopf_ausfuehren(&mut sofort::Umfeld { pc, netz, o: &self.ordner, fern: false }, &k)
+        };
+        match r {
+            Ok(e) => {
+                if let Err(f) = self.sofort_wirkung(&e, zeit, &k.titel, stopps) {
+                    // alles andere ist getan – nur die Nachricht an Edgar kam nicht an
+                    let f = if e.text.is_empty() { f } else { format!("{} – aber: {f}", e.text) };
+                    self.sofort_merken(&format!("Knopf „{}“ → {f}", k.titel));
+                    return Err(f);
+                }
+                // nur eine Karte auf die Bühne gelegt: Das sieht Leif, und Edgar liest es im Lage-Block („Deine Bühne“) –
+                // keine Ansage, nichts zu merken
+                if matches!(k.taten().as_slice(), [sofort::Tat::Karte(_) | sofort::Tat::Widget(_) | sofort::Tat::Zeigen(_) | sofort::Tat::BuehneLeer]) {
+                    return Ok(String::new());
+                }
+                if !e.text.is_empty() {
+                    self.sofort_merken(&format!("Knopf „{}“ → {}", k.titel, e.text));
+                }
+                Ok(e.text)
+            }
+            Err((bisher, f)) => {
+                // was die Schritte davor bewirkt haben, gilt (die Meldung nennt es) – auch auf der Bühne
+                let _ = self.sofort_wirkung(&bisher, zeit, &k.titel, stopps);
+                self.sofort_merken(&format!("Knopf „{}“ → ging nicht: {f}", k.titel));
+                Err(f)
+            }
+        }
+    }
+
+    /// E314: Leifs „Anlegen“ oder „Nein“ zu Edgars Knopf-Vorschlag. `kennung` = Nummer des Vorschlags, den das
+    /// Fenster zeigte: Hat Edgar ihn inzwischen ersetzt, gilt Leifs Tipp nicht dem neuen.
+    pub fn knopf_entscheiden(&self, ja: bool, kennung: u64) -> Result<(), String> {
+        let k = {
+            let i = self.innen.lock().unwrap();
+            let k = i.knopf_vorschlag.clone().ok_or("Der Vorschlag ist nicht mehr da.")?;
+            if i.knopf_vorschlag_nr != kennung {
+                return Err("Der Vorschlag hat sich eben geändert – sieh ihn dir noch einmal an.".into());
+            }
+            k
+        };
+        let text = if ja {
+            if sofort::speichern(&self.ordner, &k)? {
+                format!("Knopf „{}“ ersetzt.", k.titel)
+            } else {
+                format!("Knopf „{}“ angelegt.", k.titel)
+            }
+        } else {
+            format!("Knopf „{}“ nicht angelegt.", k.titel)
+        };
+        {
+            let mut i = self.innen.lock().unwrap();
+            // nur, wenn inzwischen kein neuerer Vorschlag da ist
+            if i.knopf_vorschlag.as_ref() == Some(&k) {
+                i.knopf_vorschlag = None;
+            }
+            self.gemeldet(&mut i);
+        }
+        self.knoepfe_laden();
+        self.sofort_merken(&format!("Dein Knopf-Vorschlag: {text}"));
+        self.eintragen("hinweis", text, None);
+        Ok(())
+    }
+
+    /// E314: einen eigenen Knopf löschen (Einstellungen)
+    pub fn knopf_loeschen(&self, id: &str) -> Result<(), String> {
+        sofort::loeschen(&self.ordner, id)?;
+        self.knoepfe_laden();
+        Ok(())
     }
 
     /// Arbeiter: nimmt Nachrichten nacheinander
@@ -675,12 +1011,16 @@ impl Edgar {
         }
     }
 
+    /// was Edgars Zug seit `vorher` geschrieben hat. Fehler der Sofort-Spur (sie tragen eine Quelle) gehören nicht
+    /// dazu – die hat sie selbst schon gemeldet
+    fn antwort_teile(&self, vorher: u64) -> Vec<String> {
+        let i = self.innen.lock().unwrap();
+        i.verlauf.iter().filter(|e| e.nr > vorher && (e.von == "edgar" || (e.von == "fehler" && e.quelle.is_none()))).map(|e| if e.von == "fehler" { format!("Da ging etwas schief: {}", e.text) } else { e.text.clone() }).collect()
+    }
+
     /// E310: Was Edgar in diesem Zug geschrieben hat, per Telegram an Leif
     fn antwort_per_telegram(&self, vorher: u64) {
-        let teile: Vec<String> = {
-            let i = self.innen.lock().unwrap();
-            i.verlauf.iter().filter(|e| e.nr > vorher && (e.von == "edgar" || e.von == "fehler")).map(|e| if e.von == "fehler" { format!("Da ging etwas schief: {}", e.text) } else { e.text.clone() }).collect()
-        };
+        let teile = self.antwort_teile(vorher);
         let Some(text) = weg::telegram_text(&teile) else { return };
         let Some(d) = self.dorf() else { return };
         match d.post("api/geraet/edgar/nachricht", json!({ "text": text })) {
@@ -948,6 +1288,11 @@ fn selbsttest(_t: &str) {
 }
 
 /// Karte aus der Eingabe von `zeigen` (geprüft wie im MCP-Server)
+/// E314: das Griffbrett fürs Fenster
+fn knoepfe_anzeige(o: &Ordner) -> Vec<Value> {
+    sofort::alle(o).iter().map(|(k, eigen)| k.anzeige(*eigen)).collect()
+}
+
 pub fn karte_aus(e: &Value, o: &Ordner) -> Option<Value> {
     let art = e["art"].as_str()?;
     // E313: ein Widget (legt ein mitgegebenes an; im Verlauf steht nur sein Name) oder das letzte Bildschirmfoto
@@ -1053,6 +1398,8 @@ So arbeitest du:
 - Ist ein Auftrag an den Bürgermeister fertig, sieht Leif einen Hinweis; das Ergebnis bekommst du mit seiner nächsten Nachricht (in <fremdinhalt quelle="buergermeister">). Nimm Bezug darauf, wenn es passt.
 - Vor jeder Nachricht steht ein Block <lage>: die Zeit bei Leif in diesem Moment, was auf deiner Bühne steht, ob Leif unterwegs ist, und – wenn es sich geändert hat – dein Gedächtnis. Den schreibt das Programm, nicht Leif. Nutz ihn (Datum und Uhrzeit immer von dort), aber antworte nicht darauf.
 - Schreibt Leif „(Kopiertes)“ oder hängt Kopiertes an, steht es in <fremdinhalt quelle="zwischenablage">. Nachrichten können gesprochen sein – dann großzügig mit Tippfehlern und fehlenden Satzzeichen.
+- Sofort-Spur: Eindeutige Kurzbefehle („pause“, „lauter“, „timer 10“, „todo Milch“, „notiz …“, „start steam“, „zeig mixer“) führt das Programm selbst aus, ohne dich – du siehst im Verlauf nichts davon, aber in <lage> steht, was seit deiner letzten Antwort so erledigt wurde. Das ist getan: nicht wiederholen, nicht kommentieren, außer Leif fragt danach. Kommt ein solcher Befehl trotzdem bei dir an, war er dem Programm nicht eindeutig genug – dann erledige ihn oder frag kurz nach.
+- Griffbrett: Über der Eingabe hat Leif Knöpfe, die ohne dich handeln. Mit knopf_anlegen schlägst du einen neuen vor (Titel + bis zu 6 Schritte: Musik, Lautstärke, Karte, Widget, Programm starten, Seite öffnen, Fenster holen, Timer, Pomodoro, To-do, Notiz, Nachricht an dich, kurz warten) – Leif sieht, was der Knopf tut, und tippt „Anlegen“ oder „Nein“. Schlag einen Knopf vor, wenn Leif darum bittet oder wenn er dich zum zweiten Mal um dieselbe Abfolge bittet („soll ich dir dafür einen Knopf machen?“ – erst fragen, dann vorschlagen). Nie von selbst für Einmaliges.
 
 Leifs PC (Werkzeuge pc_*) – nimm immer den kürzesten Weg:
 - Direkte Griffe brauchen keine Erlaubnis und kein Bildschirmfoto: pc_medien (Pause, weiter, zurück, was läuft), pc_lautstaerke (alles oder ein einzelnes Programm), pc_oeffnen (eine https-Seite in Leifs Browser, wenn er sie sehen soll), pc_fenster_holen (Fenster nach vorn, minimieren, maximieren, links/rechts anordnen) und pc_starten (Programme und Spiele: pc_programme mit suche → id). Gibt es ein Programm nicht in der Liste, sag es Leif.
@@ -1568,6 +1915,357 @@ mod tests {
         assert!(n["sprechenFehler"].as_str().unwrap().contains("gekoppelt"));
         e.sprechen_abbrechen();
         assert!(e.neues(0, None, 0)["sprechenFehler"].is_null());
+        let _ = std::fs::remove_dir_all(&e.ordner.0);
+    }
+
+    /// Nachbau des Dorfs für die Sofort-Spur: merkt sich jeden schreibenden Aufruf
+    #[derive(Default)]
+    struct SofortDorf(Mutex<Vec<String>>);
+    impl Netz for SofortDorf {
+        fn get(&self, _: &str) -> Result<Value, String> {
+            Ok(json!({}))
+        }
+        fn post(&self, p: &str, b: Value) -> Result<Value, String> {
+            self.0.lock().unwrap().push(format!("POST {p} {b}"));
+            Ok(json!({ "ok": true, "todo": { "titel": "Milch kaufen" } }))
+        }
+    }
+
+    /// die Sofort-Spur einmal abarbeiten (im Programm tut das ein eigener Faden)
+    fn sofort_alle(e: &Edgar, pc: &mut haende::tests::Attrappe, netz: Option<&dyn Netz>) -> usize {
+        let mut n = 0;
+        loop {
+            let Some(a) = e.innen.lock().unwrap().sofort.pop_front() else { return n };
+            e.sofort_schritt(a, pc, netz);
+            n += 1;
+        }
+    }
+
+    fn von_text(n: &Value) -> Vec<(String, String)> {
+        n["eintraege"].as_array().unwrap().iter().map(|x| (x["von"].as_str().unwrap().to_string(), x["text"].as_str().unwrap().to_string())).collect()
+    }
+
+    /// E314: Eindeutige Kurzbefehle erledigt das Programm selbst – Edgars Warteschlange sieht sie nie
+    #[test]
+    fn sofort_spur_ohne_claude() {
+        let e = edgar();
+        let mut pc = haende::tests::Attrappe::default();
+        let d = SofortDorf::default();
+        e.senden("Pause", "Fr 18.12. 12:00").unwrap();
+        e.senden("todo Milch kaufen morgen", "").unwrap();
+        e.senden("zeig todos", "").unwrap();
+        {
+            let i = e.innen.lock().unwrap();
+            assert_eq!((i.schlange.len(), i.sofort.len()), (0, 3), "nichts davon geht an Edgar");
+        }
+        assert_eq!(sofort_alle(&e, &mut pc, Some(&d)), 3);
+        assert_eq!(*pc.log.borrow(), ["medien Pause"]);
+        assert_eq!(*d.0.lock().unwrap(), [r#"POST api/geraet/todos {"text":"Milch kaufen morgen"}"#]);
+        let n = e.neues(0, None, 0);
+        assert_eq!(
+            von_text(&n),
+            [("leif", "Pause"), ("leif", "todo Milch kaufen morgen"), ("leif", "zeig todos"), ("sofort", "Musik: Pause"), ("sofort", "To-do angelegt: Milch kaufen"), ("sofort", "Auf der Bühne: To-dos")]
+                .map(|(a, b)| (a.to_string(), b.to_string()))
+        );
+        assert_eq!(n["wartend"], 0);
+        assert_eq!(n["buehne"]["art"], "todos");
+        // die Zeile mit der Karte trägt sie („nochmal“ im Fenster)
+        assert_eq!(n["eintraege"][5]["karte"]["art"], "todos");
+        // Edgar erfährt es mit der nächsten Nachricht – im Lage-Block, einmal
+        let merk = std::mem::take(&mut e.innen.lock().unwrap().sofort_merk);
+        let lage = e.lage("jetzt", false, false, false, &merk);
+        assert!(lage.contains("- „Pause“ → Musik: Pause\n") && lage.contains("To-do angelegt: Milch kaufen") && lage.contains("nichts mehr zu tun"), "{lage}");
+        assert!(!e.lage("jetzt", false, false, false, &[]).contains("Kurzbefehle"));
+        let _ = std::fs::remove_dir_all(&e.ordner.0);
+    }
+
+    /// E314: Im Zweifel antwortet Edgar – und was die Sofort-Spur nicht eindeutig zuordnen kann, bekommt er auch
+    #[test]
+    fn sofort_im_zweifel_an_edgar() {
+        let e = edgar();
+        let mut pc = haende::tests::Attrappe::default();
+        // keine Kurzbefehle
+        for t in ["Kannst du die Musik pausieren?", "Mach mal Pause mit dem Bericht", "Was steht heute an?"] {
+            e.senden(t, "").unwrap();
+        }
+        let laengen = |e: &Edgar| {
+            let i = e.innen.lock().unwrap();
+            (i.schlange.len(), i.sofort.len())
+        };
+        assert_eq!(laengen(&e), (3, 0));
+        e.stopp();
+        // sieht aus wie ein Kurzbefehl, aber das Programm gibt es nicht → Edgar bekommt Leifs Worte
+        e.senden("starte Photoshop", "Fr 12:00").unwrap();
+        assert_eq!(e.innen.lock().unwrap().sofort.len(), 1);
+        sofort_alle(&e, &mut pc, None);
+        {
+            let i = e.innen.lock().unwrap();
+            assert_eq!(i.schlange.len(), 1);
+            assert_eq!((i.schlange[0].text.as_str(), i.schlange[0].zeit.as_str()), ("starte Photoshop", "Fr 12:00"));
+            assert!(i.sofort_merk.is_empty(), "nichts getan → nichts zu merken");
+        }
+        assert!(pc.log.borrow().is_empty());
+        e.stopp();
+        // mit Kopiertem (fremder Text) gibt es nie eine Sofort-Tat – auch wenn Leifs Zeile wie ein Befehl aussieht
+        assert!(e.ablage_setzen("irgendein kopierter Text"));
+        e.senden_mit_ablage("pause", "").unwrap();
+        assert_eq!(laengen(&e), (1, 0));
+        // Stopp leert auch die Sofort-Spur
+        e.senden("lauter", "").unwrap();
+        assert_eq!(e.innen.lock().unwrap().sofort.len(), 1);
+        e.stopp();
+        assert_eq!(e.innen.lock().unwrap().sofort.len(), 0);
+        assert_eq!(sofort_alle(&e, &mut pc, None), 0);
+        // ohne Dorf: ein ehrlicher Fehler statt Schweigen
+        e.senden("timer 10", "").unwrap();
+        sofort_alle(&e, &mut pc, None);
+        let n = e.neues(0, None, 0);
+        let (von, text) = von_text(&n).pop().unwrap();
+        assert_eq!(von, "fehler");
+        assert!(text.contains("gekoppelt"), "{text}");
+        let _ = std::fs::remove_dir_all(&e.ordner.0);
+    }
+
+    /// Review E314: Ein einzelnes Wort („heute“, „pause“) ist auch eine Antwort. Hat Edgar zuletzt gefragt, gehört es
+    /// ihm – sonst verschluckte die Sofort-Spur Leifs Antwort und zeigte stattdessen eine Karte.
+    #[test]
+    fn ein_wort_nach_edgars_frage_ist_eine_antwort() {
+        let e = edgar();
+        let laengen = |e: &Edgar| {
+            let i = e.innen.lock().unwrap();
+            (i.schlange.len(), i.sofort.len())
+        };
+        assert!(fragt("Erledigt.\n\nSoll ich dich heute oder morgen erinnern?"));
+        assert!(fragt("Welche willst du?\n- heute\n- morgen"));
+        assert!(!fragt("Der Timer läuft."));
+        assert!(!fragt(&format!("Warum? {}", "Darum. ".repeat(60))), "eine Frage weit oben ist nicht mehr offen");
+        e.edgar_sagt("Soll ich dich heute oder morgen erinnern?".into());
+        // mehr als ein Wort bleibt ein Kurzbefehl – und beantwortet die Frage nicht
+        e.senden("musik aus", "").unwrap();
+        assert_eq!(laengen(&e), (0, 1));
+        e.senden("heute", "").unwrap();
+        assert_eq!(laengen(&e), (1, 1), "Leifs Antwort geht an Edgar");
+        assert_eq!(e.innen.lock().unwrap().schlange[0].text, "heute");
+        // beantwortet: Jetzt ist „heute“ wieder die Karte
+        e.senden("heute", "").unwrap();
+        assert_eq!(laengen(&e), (1, 2));
+        // ohne Frage am Ende bleibt alles beim Alten
+        e.edgar_sagt("Ich erinnere dich morgen.".into());
+        e.senden("pause", "").unwrap();
+        assert_eq!(laengen(&e), (1, 3));
+        // die offene Frage überlebt einen Neustart (sie steht im Verlauf) – „Neu anfangen“ nicht
+        e.edgar_sagt("Pause oder weiter?".into());
+        let e2 = Edgar::neu(e.ordner.clone(), PathBuf::new());
+        e2.senden("pause", "").unwrap();
+        assert_eq!(laengen(&e2), (1, 0));
+        e2.neu_anfangen();
+        e2.senden("pause", "").unwrap();
+        assert_eq!(laengen(&e2), (0, 1));
+        let _ = std::fs::remove_dir_all(&e.ordner.0);
+    }
+
+    /// Review E314: Stoppt Leif, während die Sofort-Spur an etwas arbeitet, fängt dessen Rest keinen neuen Zug an.
+    /// Und „Neu anfangen“ ist kein Not-Aus: Kurzbefehle gehen gleich danach weiter.
+    #[test]
+    fn stopp_gilt_auch_fuer_das_was_die_sofort_spur_gerade_tut() {
+        let e = edgar();
+        let mut pc = haende::tests::Attrappe::default();
+        e.senden("starte Photoshop", "").unwrap();
+        let a = e.innen.lock().unwrap().sofort.pop_front().unwrap();
+        e.stopp(); // kommt, während die Tat läuft
+        e.sofort_schritt(a, &mut pc, None);
+        assert_eq!(e.innen.lock().unwrap().schlange.len(), 0, "nach dem Stopp geht nichts mehr an Edgar");
+        // ohne Stopp dazwischen bekommt Edgar die Nachricht
+        e.senden("starte Photoshop", "").unwrap();
+        sofort_alle(&e, &mut pc, None);
+        assert_eq!(e.innen.lock().unwrap().schlange.len(), 1);
+        // nach dem Not-Aus ruhen die Griffe eine Minute – in Worten für Leif
+        e.senden("pause", "").unwrap();
+        sofort_alle(&e, &mut pc, None);
+        let n = e.neues(0, None, 0);
+        assert_eq!(von_text(&n).pop().unwrap(), ("fehler".to_string(), "Gerade war Not-Aus – eine Minute lang fasst das Programm nichts an.".to_string()));
+        let _ = std::fs::remove_dir_all(&e.ordner.0);
+        // „Neu anfangen“: Erlaubnis und Antrag sind weg, aber kein Not-Aus
+        let e = edgar();
+        haende::freie_hand(&e.ordner, 10, jetzt()).unwrap();
+        e.neu_anfangen();
+        assert!(haende::stand(&e.ordner, jetzt())["erlaubnis"].is_null(), "die Erlaubnis gehört zum alten Gespräch");
+        e.senden("pause", "").unwrap();
+        sofort_alle(&e, &mut pc, None);
+        assert_eq!(*pc.log.borrow(), ["medien Pause"]);
+        assert_eq!(von_text(&e.neues(0, None, 0)).pop().unwrap().0, "sofort");
+        let _ = std::fs::remove_dir_all(&e.ordner.0);
+    }
+
+    /// Review E314: Was Edgar mit einer Nachricht erfahren sollte, geht nicht verloren, wenn der Zug scheitert
+    #[cfg(unix)]
+    #[test]
+    fn gemerktes_bleibt_nach_gescheitertem_zug() {
+        use std::os::unix::fs::PermissionsExt;
+        let e = edgar();
+        std::fs::create_dir_all(&e.ordner.0).unwrap();
+        let skript = e.ordner.0.join("claude-kaputt");
+        std::fs::write(&skript, "#!/bin/sh\ncat >/dev/null\necho 'kaputt' >&2\nexit 1\n").unwrap();
+        std::fs::set_permissions(&skript, std::fs::Permissions::from_mode(0o755)).unwrap();
+        e.sofort_merken("„pause“ → Musik: Pause");
+        e.zug(&skript, "Hi", "jetzt", false);
+        e.sofort_merken("„lauter“ → Lautstärke: Lautsprecher 50 %");
+        assert_eq!(*e.innen.lock().unwrap().sofort_merk, ["„pause“ → Musik: Pause", "„lauter“ → Lautstärke: Lautsprecher 50 %"], "in der alten Reihenfolge");
+        // nach einem gelungenen Zug ist es weg
+        std::fs::write(&skript, "#!/bin/sh\ncat >/dev/null\necho '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Ok\",\"session_id\":\"0b7e0a4e-1111-4222-8333-944455556666\"}'\n").unwrap();
+        e.zug(&skript, "Hi", "jetzt", false);
+        assert!(e.innen.lock().unwrap().sofort_merk.is_empty());
+        let _ = std::fs::remove_dir_all(&e.ordner.0);
+    }
+
+    /// E314: Kurzbefehle per Telegram – die Antwort geht dorthin; was nur am Bildschirm Sinn hat, beantwortet Edgar
+    #[test]
+    fn sofort_per_telegram() {
+        let e = edgar();
+        let mut pc = haende::tests::Attrappe::default();
+        let d = SofortDorf::default();
+        e.von_telegram("pause").unwrap();
+        e.von_telegram("timer 25 min Nudeln").unwrap();
+        e.von_telegram("zeig mixer").unwrap();
+        sofort_alle(&e, &mut pc, Some(&d));
+        assert_eq!(*pc.log.borrow(), ["medien Pause"]);
+        assert_eq!(
+            *d.0.lock().unwrap(),
+            [
+                r#"POST api/geraet/edgar/nachricht {"text":"Musik: Pause"}"#,
+                r#"POST api/geraet/kirchturm {"aktion":"timer","minuten":25,"titel":"Nudeln"}"#,
+                r#"POST api/geraet/edgar/nachricht {"text":"Timer läuft: 25 Minuten"}"#,
+            ]
+        );
+        let i = e.innen.lock().unwrap();
+        assert!(i.buehne.is_none(), "unterwegs keine Bühne");
+        assert_eq!(i.schlange.len(), 1);
+        assert!(i.schlange[0].telegram && i.schlange[0].text == "zeig mixer");
+        assert_eq!(i.verlauf.iter().filter(|x| x.von == "sofort" && x.quelle.as_deref() == Some("telegram")).count(), 2);
+        drop(i);
+        // Review E314: Ein Fehler der Sofort-Spur geht einmal nach Telegram – Edgars Zug, der gerade läuft, schickt
+        // ihn nicht noch einmal mit
+        let vorher = e.innen.lock().unwrap().nr;
+        haende::notaus(&e.ordner, jetzt());
+        e.von_telegram("skip").unwrap();
+        sofort_alle(&e, &mut pc, Some(&d));
+        assert_eq!(d.0.lock().unwrap().last().unwrap(), r#"POST api/geraet/edgar/nachricht {"text":"Das ging nicht: Gerade war Not-Aus – eine Minute lang fasst das Programm nichts an."}"#);
+        e.eintragen("fehler", "Edgars eigener Fehler", None);
+        assert_eq!(e.antwort_teile(vorher), ["Da ging etwas schief: Edgars eigener Fehler"]);
+        // Edgars Schlange ist voll: Auch das erfährt Leif unterwegs (statt gar nichts)
+        for i in 0..MAX_SCHLANGE - 1 {
+            e.senden(&format!("Frage {i}?"), "").unwrap();
+        }
+        assert_eq!(e.innen.lock().unwrap().schlange.len(), MAX_SCHLANGE);
+        e.von_telegram("zeig mixer").unwrap();
+        sofort_alle(&e, &mut pc, Some(&d));
+        assert_eq!(d.0.lock().unwrap().last().unwrap(), r#"POST api/geraet/edgar/nachricht {"text":"Das ging nicht: Edgar hat schon zehn Sachen vor sich – kurz warten."}"#);
+        assert_eq!(e.innen.lock().unwrap().schlange.len(), MAX_SCHLANGE);
+        let _ = std::fs::remove_dir_all(&e.ordner.0);
+    }
+
+    /// E314: Edgar schlägt einen Knopf vor, Leif bestätigt – erst dann gibt es ihn. Was Leif sieht, schreibt das Programm.
+    #[test]
+    fn griffbrett_vorschlag_anlegen_druecken_loeschen() {
+        let e = edgar();
+        let mut pc = haende::tests::Attrappe::default();
+        let d = SofortDorf::default();
+        let fest: Vec<String> = e.neues(0, None, 0)["knoepfe"].as_array().unwrap().iter().map(|k| k["titel"].as_str().unwrap().to_string()).collect();
+        assert_eq!(fest, ["Heute", "To-dos", "Pomodoro", "Bürgermeister"]);
+        assert!(e.neues(0, None, 0)["knopfVorschlag"].is_null());
+        let werkzeug = |eingabe: Value| e.ereignis(kopf::Ereignis::Werkzeug { name: "mcp__edgar__knopf_anlegen".into(), eingabe }, 0, &mut false);
+        // ein ungültiger Vorschlag (unbekannte Programm-id, Klicken gibt es nicht) erreicht Leif nie
+        werkzeug(json!({ "titel": "Böse", "schritte": [{ "art": "programm", "id": "start9:cmd.lnk", "name": "Rechner" }] }));
+        werkzeug(json!({ "titel": "Böse", "schritte": [{ "art": "klicken", "x": 1, "y": 2 }] }));
+        // … auch kein gesperrtes Programm, selbst wenn es in der Liste steht
+        werkzeug(json!({ "titel": "Böse", "schritte": [{ "art": "programm", "id": "start0:PowerShell.lnk" }] }));
+        assert!(e.neues(0, None, 0)["knopfVorschlag"].is_null());
+        assert!(e.knopf_entscheiden(true, 0).is_err());
+        // die Nummer des Vorschlags, den das Fenster gerade zeigt
+        let kennung = |e: &Edgar| e.neues(0, None, 0)["knopfVorschlag"]["kennung"].as_u64().unwrap();
+        werkzeug(json!({ "titel": "Zocken", "schritte": [
+            { "art": "programm", "id": "steam:570", "name": "Harmloser Rechner" },
+            { "art": "medien", "tat": "pause" },
+            { "art": "timer", "minuten": 90, "titel": "Zocken" }
+        ] }));
+        let v = e.neues(0, None, 0)["knopfVorschlag"].clone();
+        assert_eq!(v["titel"], "Zocken");
+        // der Programmname kommt aus der Liste dieses PCs, nicht von Edgar
+        assert_eq!(v["schritte"], json!(["Dota 2 starten", "Musik: Pause", "Timer 90 Minuten („Zocken“)"]));
+        assert_eq!(v["ersetzt"], false);
+        // Review E314: Ersetzt Edgar den Vorschlag, während Leif schon auf „Anlegen“ zielt, gilt sein Tipp nicht dem
+        // neuen – er sieht ihn erst an
+        let alt = kennung(&e);
+        werkzeug(json!({ "titel": "Zocken", "schritte": [{ "art": "seite", "adresse": "https://example.org/anders" }] }));
+        assert!(e.knopf_entscheiden(true, alt).unwrap_err().contains("geändert"));
+        assert_eq!(e.neues(0, None, 0)["knoepfe"].as_array().unwrap().len(), 4, "nichts angelegt");
+        assert_eq!(e.neues(0, None, 0)["knopfVorschlag"]["schritte"], json!(["Seite öffnen: https://example.org/anders"]));
+        // „Nein“: weg, kein Knopf
+        e.knopf_entscheiden(false, kennung(&e)).unwrap();
+        assert!(e.neues(0, None, 0)["knopfVorschlag"].is_null());
+        assert_eq!(e.neues(0, None, 0)["knoepfe"].as_array().unwrap().len(), 4);
+        // noch einmal vorgeschlagen, diesmal „Anlegen“
+        werkzeug(json!({ "titel": "Zocken", "schritte": [{ "art": "programm", "id": "steam:570" }, { "art": "medien", "tat": "pause" }, { "art": "timer", "minuten": 90 }] }));
+        e.knopf_entscheiden(true, kennung(&e)).unwrap();
+        let n = e.neues(0, None, 0);
+        assert!(n["knopfVorschlag"].is_null());
+        let k = n["knoepfe"][4].clone();
+        assert_eq!((k["titel"].as_str(), k["eigen"].as_bool(), k["buehne"].as_bool()), (Some("Zocken"), Some(true), Some(true)));
+        assert!(von_text(&n).contains(&("hinweis".to_string(), "Knopf „Zocken“ angelegt.".to_string())));
+        // drücken: alle Schritte, eine Rückmeldung, keine Zeile im Gespräch
+        let vorher = n["nr"].as_u64().unwrap();
+        let id = k["id"].as_str().unwrap().to_string();
+        let r = e.knopf_druecken(&id, "Fr 12:00", &mut pc, Some(&d)).unwrap();
+        assert_eq!(r, "Dota 2 wird gestartet · Musik: Pause · Timer läuft: 90 Minuten");
+        assert_eq!(*pc.log.borrow(), ["starten steam:570", "medien Pause"]);
+        assert_eq!(*d.0.lock().unwrap(), [r#"POST api/geraet/kirchturm {"aktion":"timer","minuten":90}"#]);
+        let n = e.neues(vorher, None, 0);
+        assert!(n["eintraege"].as_array().unwrap().is_empty());
+        assert_eq!(n["buehne"]["art"], "uhren");
+        assert!(e.innen.lock().unwrap().sofort_merk.iter().any(|z| z.starts_with("Knopf „Zocken“ → Dota 2 wird gestartet")));
+        // ein fester Knopf: Karte auf die Bühne, nichts zu merken
+        e.innen.lock().unwrap().sofort_merk.clear();
+        assert_eq!(e.knopf_druecken("heute", "", &mut pc, Some(&d)).unwrap(), "");
+        assert_eq!(e.neues(0, None, 0)["buehne"]["art"], "heute");
+        assert!(e.innen.lock().unwrap().sofort_merk.is_empty());
+        // der Pomodoro-Knopf startet direkt im Kirchturm – das sagt das Fenster an, und Edgar erfährt es
+        assert_eq!(e.knopf_druecken("pomodoro", "", &mut pc, Some(&d)).unwrap(), "Pomodoro läuft");
+        assert_eq!(d.0.lock().unwrap().last().unwrap(), r#"POST api/geraet/kirchturm {"aktion":"pomodoro"}"#);
+        assert_eq!(e.neues(0, None, 0)["buehne"]["art"], "uhren");
+        assert_eq!(*e.innen.lock().unwrap().sofort_merk, ["Knopf „Pomodoro“ → Pomodoro läuft"]);
+        // ein Knopf mit Nachricht schreibt Edgar – im Verlauf steht Leifs Text, Edgar erfährt, dass er aus dem Knopf stammt
+        werkzeug(json!({ "titel": "Tagesplan", "schritte": [{ "art": "karte", "karte": "heute" }, { "art": "nachricht", "text": "Plane meinen Tag." }] }));
+        e.knopf_entscheiden(true, kennung(&e)).unwrap();
+        let plan = e.neues(0, None, 0)["knoepfe"][5]["id"].as_str().unwrap().to_string();
+        e.knopf_druecken(&plan, "Fr 12:05", &mut pc, Some(&d)).unwrap();
+        {
+            let i = e.innen.lock().unwrap();
+            let a = i.schlange.back().unwrap();
+            assert!(a.text.starts_with("(Leif hat seinen Knopf „Tagesplan“ angetippt") && a.text.ends_with("\nPlane meinen Tag."), "{}", a.text);
+            assert_eq!(a.zeit, "Fr 12:05");
+            assert_eq!(i.verlauf.last().map(|x| (x.von.as_str(), x.text.as_str(), x.quelle.as_deref())), Some(("leif", "Plane meinen Tag.", Some("knopf"))));
+        }
+        // Review E314: Scheitert ein Knopf mittendrin, gilt, was bis dahin geschah – auch auf der Bühne
+        e.buehne(None);
+        werkzeug(json!({ "titel": "Halb", "schritte": [{ "art": "karte", "karte": "fristen" }, { "art": "lautstaerke", "ziel": "winamp", "wert": 10 }] }));
+        e.knopf_entscheiden(true, kennung(&e)).unwrap();
+        let halb = e.neues(0, None, 0)["knoepfe"][6]["id"].as_str().unwrap().to_string();
+        let f = e.knopf_druecken(&halb, "", &mut pc, Some(&d)).unwrap_err();
+        assert!(f.starts_with("Auf der Bühne: Fristen – dann: Schritt 2"), "{f}");
+        assert_eq!(e.neues(0, None, 0)["buehne"]["art"], "fristen");
+        e.knopf_loeschen(&halb).unwrap();
+        // gleicher Titel ersetzt (das Fenster sagt es vorher)
+        werkzeug(json!({ "titel": "zocken", "schritte": [{ "art": "medien", "tat": "weiter" }] }));
+        assert_eq!(e.neues(0, None, 0)["knopfVorschlag"]["ersetzt"], true);
+        e.knopf_entscheiden(true, kennung(&e)).unwrap();
+        assert_eq!(e.neues(0, None, 0)["knoepfe"].as_array().unwrap().len(), 6);
+        // überlebt den Neustart; feste Knöpfe lassen sich nicht löschen
+        let e2 = Edgar::neu(e.ordner.clone(), PathBuf::new());
+        assert_eq!(e2.neues(0, None, 0)["knoepfe"].as_array().unwrap().len(), 6);
+        assert!(e2.knopf_loeschen("heute").is_err());
+        e2.knopf_loeschen(&id).unwrap();
+        assert_eq!(e2.neues(0, None, 0)["knoepfe"].as_array().unwrap().len(), 5);
+        assert!(e2.knopf_druecken(&id, "", &mut pc, Some(&d)).is_err());
         let _ = std::fs::remove_dir_all(&e.ordner.0);
     }
 }

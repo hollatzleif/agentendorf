@@ -200,7 +200,7 @@ pub fn pruefen(a: &Value) -> Result<(String, Option<Neu>), String> {
     if html.contains('\0') {
         return Err("html: kein gültiger Text.".into());
     }
-    let titel: String = a["titel"].as_str().map(str::trim).filter(|t| !t.is_empty()).unwrap_or(&name).chars().filter(|c| !c.is_control()).take(60).collect();
+    let titel: String = a["titel"].as_str().map(str::trim).filter(|t| !t.is_empty()).unwrap_or(&name).chars().filter(|c| !super::sofort::unsichtbar(*c)).take(60).collect();
     Ok((name.clone(), Some(Neu { name, titel, html: html.to_string(), rechte: rechte_lesen(a.get("rechte"))? })))
 }
 
@@ -567,7 +567,7 @@ impl Bruecke {
                     "oeffnen" => {
                         darf("oeffnen")?;
                         // derselbe Weg wie Edgars pc_oeffnen: nur https, höchstens 5 Seiten je Minute, im Protokoll
-                        griffe::seite_oeffnen(pc, o, d["adresse"].as_str().ok_or("adresse fehlt")?, Some(name))?;
+                        griffe::seite_oeffnen(pc, o, d["adresse"].as_str().ok_or("adresse fehlt")?, Some(&format!("Widget {name}")))?;
                     }
                     "dorf" => {
                         darf("dorf")?;

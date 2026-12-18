@@ -382,6 +382,10 @@ const SELBSTTEST_JS: &str = r#"
     await darf('edgar_widget_probe', { offen: [] }),
     await darf('edgar_kanarie', { wo: 'dorf' }),
     await darf('edgar_link', { adresse: 'https://boese.example' }),
+    // E314: Griffbrett – Knöpfe drücken, anlegen, löschen nur in Edgars Fenster
+    await darf('edgar_knopf', { id: 'pomodoro', zeit: '' }),
+    await darf('edgar_knopf_entscheiden', { ja: true, kennung: 1 }),
+    await darf('edgar_knopf_loeschen', { id: 'x' }),
   ];
   await i.invoke('zaehler_setzen', { anzahl: verboten.some(Boolean) ? 666 : 777 });
 })();
@@ -567,6 +571,9 @@ fn edgar_starten(h: &AppHandle, autostart_lauf: bool) -> tauri::Result<()> {
         let e = edgar::Edgar::neu(o, programm);
         let arbeiter = e.clone();
         std::thread::spawn(move || arbeiter.arbeiten());
+        // E314: Sofort-Spur – eindeutige Kurzbefehle ohne claude, auch während Edgar arbeitet
+        let sofort = e.clone();
+        std::thread::spawn(move || sofort.sofort_schleife());
         // E310: Weg-Modus + Post aus Telegram (nur im Programm Edgar)
         let weg = e.clone();
         std::thread::spawn(move || weg.weg_schleife());
@@ -642,6 +649,26 @@ fn edgar_starten(h: &AppHandle, autostart_lauf: bool) -> tauri::Result<()> {
                     std::thread::sleep(Duration::from_millis(100));
                 }
                 println!("SELBSTTEST widget-bruecke {}", if bitte().is_empty() { "stumm".to_string() } else { bitte() });
+            }
+            // E314: Sofort-Spur und Griffbrett im echten Fenster – ein Kurzbefehl und ein Knopf-Tipp über die Seite,
+            // erledigt vom Programm selbst (kein claude: Das gibt es hier gar nicht)
+            if let (Some(w), Some(e)) = (app.get_webview_window(edgar_fenster::EDGAR), app.try_state::<std::sync::Arc<edgar::Edgar>>()) {
+                let buehne = || e.neues(0, None, 0)["buehne"]["art"].as_str().unwrap_or("leer").to_string();
+                let warte = |art: &str| {
+                    for _ in 0..100 {
+                        if buehne() == art {
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                    buehne()
+                };
+                let _ = w.eval("window.__TAURI_INTERNALS__.invoke('edgar_senden', { text: 'zeig heute', zeit: '', ablage: false });");
+                let karte = warte("heute");
+                let zeile = e.neues(0, None, 0)["eintraege"].as_array().is_some_and(|l| l.iter().any(|x| x["von"] == "sofort"));
+                println!("SELBSTTEST sofort-spur {karte} {}", if zeile { "zeile" } else { "stumm" });
+                let _ = w.eval("window.__TAURI_INTERNALS__.invoke('edgar_knopf', { id: 'todos', zeit: '' });");
+                println!("SELBSTTEST griffbrett {}", warte("todos"));
             }
             // E313, Gegenprobe: dieselbe Probe OHNE Käfig muss den Kanarienvogel erreichen – sonst misst die Prüfung nichts
             if edgar_fenster::KAEFIG.stand().is_some_and(|o| o.is_empty()) {
@@ -753,7 +780,8 @@ pub fn run() {
             edgar_fenster::edgar_pc_bild, edgar_fenster::edgar_sperrliste, edgar_fenster::edgar_weg,
             edgar_fenster::edgar_hinweis_weg, edgar_fenster::edgar_ablage_weg, edgar_fenster::edgar_sprechen, edgar_fenster::edgar_sprechen_abbrechen,
             edgar_fenster::edgar_widgets, edgar_fenster::edgar_widget, edgar_fenster::edgar_widget_tun, edgar_fenster::edgar_widget_erlauben,
-            edgar_fenster::edgar_widget_loeschen, edgar_fenster::edgar_widget_probe, edgar_fenster::edgar_kanarie, edgar_fenster::edgar_link])
+            edgar_fenster::edgar_widget_loeschen, edgar_fenster::edgar_widget_probe, edgar_fenster::edgar_kanarie, edgar_fenster::edgar_link,
+            edgar_fenster::edgar_knopf, edgar_fenster::edgar_knopf_entscheiden, edgar_fenster::edgar_knopf_loeschen])
         // E313: Widget-Dokumente für Rahmen in Edgars Fenster – jedes im Käfig (sandbox, kein Netz), nur gegen Einmal-Karte.
         // Der Rechner heißt „kaefig“, nie „localhost“: Sonst hielte Tauri das Dokument unter Windows für eine lokale Seite.
         .register_uri_scheme_protocol(edgar::widgets::PROTOKOLL, |ctx, anfrage| edgar_fenster::widget_protokoll(ctx.app_handle(), ctx.webview_label(), &anfrage))

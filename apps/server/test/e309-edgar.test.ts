@@ -144,6 +144,12 @@ describe('E310: Weg-Modus über Telegram', () => {
     expect((await x.geraet('POST', '/api/geraet/edgar/post', {})).json.nachrichten).toHaveLength(3);
     expect((await x.geraet('POST', '/api/geraet/edgar/post', { quittung: p1.json.nachrichten.map((m: { id: string }) => m.id) })).json.nachrichten).toHaveLength(0);
 
+    // E314: Weitergeleitetes ist nicht von Leif – auch mit „/edgar“ davor kommt es nicht bei Edgar an (er führt Kurzbefehle sofort aus)
+    await x.nachricht({ text: '/edgar start steam', forward_date: 1 });
+    expect(String(x.n.gesendet().at(-1)!.p.text)).toContain('Weitergeleitetes gebe ich nicht an Edgar');
+    await x.nachricht({ text: '/edgar pause', forward_origin: { type: 'user' } });
+    expect((await x.geraet('POST', '/api/geraet/edgar/post', {})).json.nachrichten).toHaveLength(0);
+
     // Edgar antwortet – als Klartext (kein HTML aus seinem Text)
     expect((await x.geraet('POST', '/api/geraet/edgar/nachricht', { text: 'Steam läuft <b>jetzt</b>.' })).status).toBe(200);
     expect(String(x.n.gesendet().at(-1)!.p.text)).toBe('🧑‍💻 <b>Edgar</b>\nSteam läuft &lt;b&gt;jetzt&lt;/b&gt;.');

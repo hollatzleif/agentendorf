@@ -23,7 +23,7 @@ const ORDNER = path.resolve(HIER, '../../programm/einrichten/edgar');
 const SEITE = 'http://edgar.lokal/index.html';
 const TYP: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.txt': 'text/plain' };
 
-type Stand = { gekoppelt: boolean; claude: string | null; alt?: boolean; langsamSenden?: number; langsamAktion?: number; aktionKaputt?: boolean; stoppKaputt?: boolean; langsamDorf?: number; kaefigOffen?: boolean };
+type Stand = { gekoppelt: boolean; claude: string | null; alt?: boolean; langsamSenden?: number; langsamAktion?: number; aktionKaputt?: boolean; stoppKaputt?: boolean; langsamDorf?: number; kaefigOffen?: boolean; ohneGriffbrett?: boolean };
 
 // E313: Widgets. Die Dokumente baut der Test aus denselben Dateien wie das Programm (apps/programm/src-tauri/widget/)
 // und liefert sie mit demselben Käfig aus (Antwortkopf wie widgets::koepfe, Riegel wörtlich aus riegel.txt). Die Seite
@@ -98,6 +98,8 @@ async function oeffnen(page: Page, stand: Stand) {
     w.__weg = (an: boolean, grund = 'seit 10 Min. keine Eingabe') => { weg = { weg: an, knopf: false, grund: an ? grund : '', seit: an ? Date.now() : null }; };
     // E310: ein Auftrag, der per Telegram kam
     w.__telegram = (text: string) => eintraege.push({ nr: ++nr, von: 'leif', text, zeit: Date.now(), quelle: 'telegram' });
+    // Testhilfe: Leifs Nachricht mit Herkunft (E314: `knopf` = in einem seiner Knöpfe hinterlegt)
+    w.__eintragMitQuelle = (text: string, quelle: string) => eintraege.push({ nr: ++nr, von: 'leif', text, zeit: Date.now(), quelle });
     w.__aufrufe = aufrufe;
     // E311: Hinweise, Kopiertes (Kürzel), Sprechen – wie im Programm
     let hinweise: Record<string, unknown>[] = [];
@@ -110,14 +112,17 @@ async function oeffnen(page: Page, stand: Stand) {
     w.__aufrufe = aufrufe;
     // Testhilfe: Edgar „schreibt“ gerade (entstehende Antwort) bzw. ist fertig
     w.__live = (text: string) => { live = text; zustand = text ? 'denkt' : zustand; };
-    w.__antwort = (text: string) => { live = ''; neu('edgar', text); zustand = 'bereit'; };
+    // wie im Programm (E314, `frage_offen`): Endet Edgars Antwort mit einer Frage, ist Leifs nächstes einzelnes Wort
+    // die Antwort darauf – kein Kurzbefehl
+    let frageOffen = false;
+    w.__antwort = (text: string) => { live = ''; neu('edgar', text); zustand = 'bereit'; frageOffen = text.trimEnd().slice(-300).includes('?'); };
     // Testhilfe: ein beliebiger Eintrag im Verlauf (auch einer, den das Modell verbogen hat)
     w.__eintrag = (von: string, text: unknown, karte?: unknown) => neu(von, text as string, karte);
     // wie im Programm: „<stand_nr>-<rest>“ – die Nummer wächst mit jeder Änderung
     let standNr = 0;
     let letztesBild = '';
     const kennung = () => {
-      const bild = JSON.stringify([nr, zustand, live, buehneNr, haende, weg, hinweise, ablage, sprechen, sprechenFehler]);
+      const bild = JSON.stringify([nr, zustand, live, buehneNr, haende, weg, hinweise, ablage, sprechen, sprechenFehler, st.ohneGriffbrett ? null : [knopfAnzeige(), knopfVorschlag]]);
       if (bild !== letztesBild) { letztesBild = bild; standNr++; }
       return `${standNr}-${bild.length}`;
     };
@@ -131,6 +136,50 @@ async function oeffnen(page: Page, stand: Stand) {
     w.__widgets = widgets;
     let kaefig: string[] | null = null;
     let karteNr = 0;
+    // E314: Griffbrett wie im Programm (sofort::alle: erst die vier festen, dann Leifs eigene) und Edgars Vorschlag.
+    // `tut` gibt es nur im Nachbau: was der eigene Knopf bewirkt (im Programm führt knopf_ausfuehren die Schritte aus);
+    // `fehler` = ein späterer Schritt scheitert, nachdem Karte und Text der Schritte davor schon gelten. Das Fenster
+    // bekommt `tut` nie zu sehen (wie im Programm: Knopf::anzeige nennt nur id, titel, eigen, buehne, schritte).
+    type Knopf = { id: string; titel: string; eigen: boolean; buehne: boolean; schritte: string[]; tut?: { text: string; karte?: string; fehler?: string } };
+    const knoepfe: Knopf[] = [
+      { id: 'heute', titel: 'Heute', eigen: false, buehne: true, schritte: ['Karte „Heute“ zeigen'] },
+      { id: 'todos', titel: 'To-dos', eigen: false, buehne: true, schritte: ['Karte „To-dos“ zeigen'] },
+      { id: 'pomodoro', titel: 'Pomodoro', eigen: false, buehne: true, schritte: ['Pomodoro starten'] },
+      { id: 'buergermeister', titel: 'Bürgermeister', eigen: false, buehne: true, schritte: ['Karte „Bürgermeister“ zeigen'] },
+    ];
+    const knopfAnzeige = () => knoepfe.map(({ tut: _tut, ...k }) => k);
+    let knopfVorschlag: (Knopf & { ersetzt: boolean; kennung: number }) | null = null;
+    // jeder Vorschlag hat seine Nummer (Edgar::knopf_vorschlag_nr): Leifs Tipp gilt nur dem, den das Fenster zeigte
+    let vorschlagNr = 0;
+    const vorschlagAnzeige = () => {
+      if (!knopfVorschlag) return null;
+      const { tut: _tut, ...v } = knopfVorschlag;
+      return v;
+    };
+    // Testhilfe: Edgar schlägt einen Knopf vor (wie nach dem Werkzeug `knopf_anlegen`)
+    w.__knopfVorschlag = (v: (Knopf & { ersetzt?: boolean }) | null) => { knopfVorschlag = v ? { ...v, ersetzt: knoepfe.some((k) => k.id === v.id), kennung: ++vorschlagNr } : null; };
+    // wie im Programm (`sofort_sperre`): Sofort-Taten und Knopf-Tipps laufen nacheinander, nie zwei zugleich
+    let knopfKette: Promise<unknown> = Promise.resolve();
+    // Pomodoro im Kirchturm des Dorfs: aus · laeuft · pause (wie GET /api/geraet/kirchturm → laufend[].pausiert)
+    w.__pomodoroStand = 'aus';
+    const aufBuehne = (art: string) => { buehne = { art, titel: '', text: null, chatId: null }; buehneNr++; return buehne; };
+    // E314 Sofort-Spur: was das Programm ohne Edgar erledigt (ein kleiner Ausschnitt von sofort::erkennen)
+    const sofort = (text: string): { text: string; karte?: string; fehler?: boolean } | null => {
+      const t = text.trim().toLowerCase().replace(/[.!]+$/, '');
+      // ein einzelnes Wort nach Edgars Frage ist Leifs Antwort (geht an Edgar) – „spotify leiser“ bleibt ein Kurzbefehl
+      if (frageOffen && !/\s/.test(t)) return null;
+      // Not-Aus-Ruhe (60 s): Das Programm fasst nichts an und sagt es Leif in seinen Worten
+      if (w.__notausRuhe && (t === 'pause' || t === 'lauter')) return { text: 'Gerade war Not-Aus – eine Minute lang fasst das Programm nichts an.', fehler: true };
+      if (t === 'pause') { medien.spielt = false; return { text: 'Musik: Pause' }; }
+      if (t === 'lauter') { mixer.gesamt.wert = Math.min(100, mixer.gesamt.wert + 10); return { text: `Lautstärke: Gesamt ${mixer.gesamt.wert} %` }; }
+      if (t === 'zeig todos') return { text: 'Auf der Bühne: To-dos', karte: 'todos' };
+      // wie im Programm: Timer über den Kirchturm des Dorfs – antwortet es nicht, steht der Fehler da
+      const timer = /^timer (\d+)$/.exec(t);
+      if (timer) return w.__timerKaputt ? { text: 'Das Dorf antwortet nicht.', fehler: true } : { text: `Timer läuft: ${timer[1]} Minuten`, karte: 'uhren' };
+      const todo = /^todo (.+)$/i.exec(text.trim());
+      if (todo) { todos.push({ id: `Marktplatz/todos/${todo[1]}.md`, titel: todo[1]!, faellig: null, wichtig: false, erledigt: false, schritte: [] }); return { text: `To-do angelegt: ${todo[1]}` }; }
+      return null;
+    };
     const medien = { titel: 'Lied <b>Eins</b>', interpret: 'Die Band', programm: 'Spotify', spielt: true as boolean };
     const mixer = { gesamt: { id: 'gesamt', name: 'Gesamt', wert: 40, stumm: false }, programme: [{ id: 'spotify', name: 'Spotify', wert: 80, stumm: false }] };
     w.__TAURI_INTERNALS__ = {
@@ -158,6 +207,8 @@ async function oeffnen(page: Page, stand: Stand) {
             }
             const antwort: Record<string, unknown> = { eintraege: eintraege.filter((e) => (e.nr as number) > seit), neuBegonnen: false, nr, zustand, live, wartend: 0, buehne, buehneNr, haende, weg, hinweise, ablage, sprechen, sprechenFehler, faehig: { sprechen: true }, zeiten: w.__zeiten ?? [] };
             if (!st.alt) antwort.kennung = kennung();
+            // E314: ein Programm vor dem Griffbrett nennt keine Knöpfe
+            if (!st.ohneGriffbrett) Object.assign(antwort, { knoepfe: knopfAnzeige(), knopfVorschlag: vorschlagAnzeige() });
             // Testhilfe: diese (dann schon veraltete) Antwort kommt erst später an
             if (w.__halten) {
               const ms = w.__halten as number;
@@ -180,6 +231,15 @@ async function oeffnen(page: Page, stand: Stand) {
               return null;
             }
             neu('leif', String(args.text));
+            {
+              // E314: eindeutige Kurzbefehle erledigt das Programm selbst – Edgar denkt dafür nicht
+              const s = st.ohneGriffbrett ? null : sofort(String(args.text));
+              if (s) {
+                setTimeout(() => neu(s.fehler ? 'fehler' : 'sofort', s.text, s.karte ? aufBuehne(s.karte) : undefined), 60);
+                return null;
+              }
+            }
+            frageOffen = false; // Leif hat Edgar geantwortet
             zustand = 'denkt';
             setTimeout(() => {
               neu('werkzeug', 'todo_anlegen', { text: 'Tee kaufen' });
@@ -222,7 +282,7 @@ async function oeffnen(page: Page, stand: Stand) {
                   { id: 'u1', art: 'timer', titel: 'Tee', endeMs: w.__uhrEnde, pausiert: false, restMs: Math.max(0, (w.__uhrEnde as number) - dorfJetzt) },
                   { id: 'stoppuhr', art: 'stoppuhr', titel: 'Stoppuhr', endeMs: null, pausiert: false, restMs: dorfJetzt - (w.__stoppStart as number) },
                   // auf Wunsch ein Pomodoro: 15 von 25 Minuten Fokus sind um (die Länge der Phase steht in den Einstellungen)
-                  ...(w.__pomodoro ? [{ id: 'pomodoro', art: 'pomodoro', titel: 'Mathe', phase: 'fokus', endeMs: dorfJetzt + 600_000, pausiert: false, restMs: 600_000, runde: 1 }] : []),
+                  ...(w.__pomodoro || w.__pomodoroStand !== 'aus' ? [{ id: 'pomodoro', art: 'pomodoro', titel: 'Mathe', phase: 'fokus', endeMs: dorfJetzt + 600_000, pausiert: w.__pomodoroStand === 'pause', restMs: 600_000, runde: 1 }] : []),
                   // auf Wunsch ein Wecker in gut acht Stunden (wie die Geräte-API: das Ende als Zeitpunkt)
                   ...(w.__wecker ? [{ id: 'w1', art: 'wecker', titel: 'Aufstehen', endeMs: w.__weckerEnde as number, pausiert: false, restMs: Math.max(0, (w.__weckerEnde as number) - dorfJetzt) }] : []),
                 ],
@@ -377,6 +437,52 @@ async function oeffnen(page: Page, stand: Stand) {
             if (!x) throw 'Dieses Widget gibt es nicht.';
             if (!args.ja) x.rechte = x.rechte.filter((r) => !x.offen.includes(r));
             x.offen = [];
+            return null;
+          }
+          // E314: Griffbrett – wie Edgar::knopf_druecken/knopf_entscheiden/knopf_loeschen im Programm
+          case 'edgar_knopf': {
+            const k = knoepfe.find((x) => x.id === args.id);
+            if (!k) throw 'Diesen Knopf gibt es nicht mehr.';
+            const tun = async () => {
+              // Testhilfe: Der Knopf braucht so lange (ein langsames Dorf, ein Programm, das startet)
+              if (w.__knopfPause) await pause(w.__knopfPause as number);
+              if (w.__knopfKaputt) throw `Schritt 1 (${k.schritte[0]}): Das Dorf antwortet nicht.`;
+              if (k.id === 'pomodoro') {
+                // wie sofort.rs (Tat::Pomodoro): Ein laufender bleibt, ein angehaltener geht weiter – nie von vorn
+                const vorher = w.__pomodoroStand;
+                w.__pomodoroStand = 'laeuft';
+                aufBuehne('uhren');
+                return vorher === 'laeuft' ? 'Pomodoro läuft schon' : vorher === 'pause' ? 'Pomodoro läuft weiter' : 'Pomodoro läuft';
+              }
+              // nur eine Karte gezeigt: keine Ansage (wie im Programm)
+              if (!k.eigen) { aufBuehne(k.id); return ''; }
+              if (k.tut?.karte) aufBuehne(k.tut.karte);
+              // ein späterer Schritt scheitert: Was davor geschah, gilt (Bühne) und steht in der Meldung
+              if (k.tut?.fehler) throw `${k.tut.text} – dann: ${k.tut.fehler}`;
+              return k.tut?.text ?? '';
+            };
+            const lauf = knopfKette.then(tun, tun);
+            knopfKette = lauf.catch(() => undefined);
+            return lauf;
+          }
+          case 'edgar_knopf_entscheiden': {
+            const v = knopfVorschlag;
+            if (!v) throw 'Der Vorschlag ist nicht mehr da.';
+            if (v.kennung !== args.kennung) throw 'Der Vorschlag hat sich eben geändert – sieh ihn dir noch einmal an.';
+            knopfVorschlag = null;
+            if (args.ja) {
+              const { ersetzt: _ersetzt, kennung: _kennung, ...k } = v;
+              const i = knoepfe.findIndex((x) => x.id === k.id);
+              if (i >= 0) knoepfe[i] = k;
+              else knoepfe.push(k);
+            }
+            neu('hinweis', `Knopf „${v.titel}“ ${args.ja ? (v.ersetzt ? 'ersetzt' : 'angelegt') : 'nicht angelegt'}.`);
+            return null;
+          }
+          case 'edgar_knopf_loeschen': {
+            const i = knoepfe.findIndex((x) => x.id === args.id && x.eigen);
+            if (i < 0) throw 'Diesen Knopf gibt es nicht (mehr).';
+            knoepfe.splice(i, 1);
             return null;
           }
           case 'edgar_widget_loeschen':
@@ -1790,6 +1896,348 @@ test('E313: Bildschirmfoto mit markierter Stelle auf der Bühne; Links öffnet d
   expect(page.url()).toBe(SEITE);
   expect(page.context().pages()).toHaveLength(1);
   expect((await aufrufe(page)).filter((a) => a.befehl === 'edgar_link')).toHaveLength(1);
+});
+
+// Testhilfe im Nachbau aufrufen (window.__<name>) bzw. setzen
+const hilfe = (page: Page, name: string, ...a: unknown[]) => page.evaluate(([n, args]) => (window as unknown as Record<string, (...x: unknown[]) => void>)[n as string]!(...(args as unknown[])), [name, a] as const);
+const setze = (page: Page, name: string, wert: unknown) => page.evaluate(([n, v]) => { (window as unknown as Record<string, unknown>)[n as string] = v; }, [name, wert] as const);
+const befehle = async (page: Page, b: string) => (await aufrufe(page)).filter((a) => a.befehl === b).map((a) => a.args as Record<string, unknown>);
+
+test('E314: Griffbrett – die Knöpfe handeln ohne Edgar: Karte sofort auf der Bühne, Pomodoro startet, kein doppelter Tipp, ein Fehler wird gemeldet', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 600 });
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
+  const knoepfe = page.locator('#schnell button');
+  await expect(knoepfe).toHaveText(['Heute', 'To-dos', 'Pomodoro', 'Bürgermeister']);
+  // was ein Knopf tut, steht an ihm – vom Programm beschrieben
+  await expect(knoepfe.nth(1)).toHaveAttribute('title', 'Karte „To-dos“ zeigen');
+  await knoepfe.nth(1).click();
+  await expect(page.locator('#buehne-titel')).toHaveText('To-dos');
+  await expect(page.locator('#buehne-inhalt li')).toHaveCount(2);
+  // ohne Edgar: keine Nachricht an ihn, kein Nachdenken, keine Zeile im Gespräch
+  expect(await befehle(page, 'edgar_senden')).toEqual([]);
+  expect((await befehle(page, 'edgar_knopf')).map((a) => [a.id, typeof a.zeit])).toEqual([['todos', 'string']]);
+  await expect(page.locator('#verlauf .nachricht, #verlauf .tat')).toHaveCount(0);
+  await expect(page.locator('#zustand-text')).toHaveText('bereit');
+  // Pomodoro: startet im Dorf, die Uhren kommen auf die Bühne, Edgar sagt es kurz an
+  await knoepfe.nth(2).click();
+  await expect(page.locator('#buehne-titel')).toHaveText('Uhren');
+  await expect(page.locator('#blase')).toHaveText('Pomodoro läuft');
+  await expect(page.locator('#buehne-inhalt')).toContainText('Mathe');
+  // noch ein Tipp setzt den laufenden nicht zurück (seine Fokuszeit ginge sonst verloren); ein angehaltener geht weiter
+  await page.locator('#buehne-leeren').click();
+  await knoepfe.nth(2).click();
+  await expect(page.locator('#blase')).toHaveText('Pomodoro läuft schon');
+  await expect(page.locator('#buehne-titel')).toHaveText('Uhren');
+  await setze(page, '__pomodoroStand', 'pause');
+  await knoepfe.nth(2).click();
+  await expect(page.locator('#blase')).toHaveText('Pomodoro läuft weiter');
+  // steht gerade etwas anderes auf der Bühne (Regal), gilt Leifs Tipp trotzdem
+  await page.locator('#knopf-regal').click();
+  await expect(page.locator('#buehne-titel')).toHaveText('Widgets');
+  await knoepfe.first().click();
+  await expect(page.locator('#buehne-titel')).toHaveText('Heute');
+  await expect(page.locator('#buehne-inhalt')).toContainText('Mathe VO');
+  // ein Knopf, der noch läuft, nimmt keinen zweiten Tipp an – ein anderer schon
+  await setze(page, '__knopfPause', 500);
+  await knoepfe.nth(1).click();
+  await knoepfe.nth(1).click({ force: true });
+  await knoepfe.nth(3).click();
+  await expect(page.locator('#buehne-titel')).toHaveText('Bürgermeister');
+  await expect(knoepfe.nth(1)).not.toHaveAttribute('aria-disabled', 'true');
+  expect((await befehle(page, 'edgar_knopf')).map((a) => a.id)).toEqual(['todos', 'pomodoro', 'pomodoro', 'pomodoro', 'heute', 'todos', 'buergermeister']);
+  // die Sperre hängt am Knopf, nicht am Knoten: Wird die Leiste neu gebaut, während er läuft (ein neuer Knopf kommt
+  // dazu), nimmt er weiter keinen zweiten Tipp an
+  await setze(page, '__knopfPause', 900);
+  await knoepfe.nth(1).click();
+  await hilfe(page, '__knopfVorschlag', { id: 'eigen-neu', titel: 'Leise', eigen: true, buehne: false, schritte: ['Musik: Pause'], tut: { text: 'Musik: Pause' } });
+  await page.locator('#knopf-vorschlag').getByRole('button', { name: 'Anlegen' }).click();
+  await expect(knoepfe).toHaveCount(5);
+  await expect(knoepfe.nth(1)).toHaveAttribute('aria-disabled', 'true');
+  await knoepfe.nth(1).click({ force: true });
+  await expect(knoepfe.nth(1)).not.toHaveAttribute('aria-disabled', 'true');
+  expect((await befehle(page, 'edgar_knopf')).filter((a) => a.id === 'todos')).toHaveLength(3);
+  await setze(page, '__knopfPause', 0);
+  // geht es schief, erfährt Leif es – und die Bühne bleibt, wie sie war
+  await setze(page, '__knopfKaputt', true);
+  await knoepfe.first().click();
+  await expect(page.locator('#dialog')).toBeVisible();
+  await expect(page.locator('#d-titel')).toHaveText('Das hat nicht geklappt');
+  await expect(page.locator('#d-text')).toHaveText('Schritt 1 (Karte „Heute“ zeigen): Das Dorf antwortet nicht.');
+  await page.locator('#d-ja').click();
+  await expect(page.locator('#buehne-titel')).toHaveText('To-dos');
+  await expect(knoepfe.first()).not.toHaveAttribute('aria-disabled', 'true');
+  expect(await befehle(page, 'edgar_senden')).toEqual([]);
+});
+
+test('E314: Sofort-Spur – ein Kurzbefehl steht als Zeile mit Blitz da, Edgar denkt dafür nicht; Karte mit „nochmal“; Fehler; alles andere geht an Edgar', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 600 });
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
+  const sag = async (text: string) => {
+    await page.locator('#text').fill(text);
+    await page.locator('#text').press('Enter');
+  };
+  // nie stand „denkt nach“ da: Die Seite merkt sich jeden Zustand, den der Kopf je hatte
+  await page.evaluate(() => {
+    const gesehen = new Set<string>();
+    (window as unknown as { __koepfe: Set<string> }).__koepfe = gesehen;
+    const app = document.getElementById('app')!;
+    new MutationObserver(() => gesehen.add(app.dataset.kopf ?? '')).observe(app, { attributes: true, attributeFilter: ['data-kopf'] });
+  });
+  await sag('pause');
+  await expect(page.locator('.nachricht.leif')).toHaveText('pause');
+  const zeilen = page.locator('.tat.sofort');
+  await expect(zeilen).toHaveText(['Musik: Pause']);
+  await expect(zeilen.first().locator('svg.ikon use')).toHaveAttribute('href', '#i-blitz');
+  await expect(page.locator('.nachricht.leif.offen')).toHaveCount(0); // bestätigt
+  // eine Karte kommt auf die Bühne und lässt sich von der Zeile aus wiederholen
+  await sag('zeig todos');
+  await expect(zeilen.nth(1)).toContainText('Auf der Bühne: To-dos');
+  await expect(page.locator('#buehne-titel')).toHaveText('To-dos');
+  await page.locator('#buehne-leeren').click();
+  await expect(page.locator('#buehne-titel')).toHaveText('Bühne');
+  await zeilen.nth(1).getByRole('button', { name: 'nochmal' }).click();
+  await expect(page.locator('#buehne-titel')).toHaveText('To-dos');
+  await expect(page.locator('#buehne-inhalt li')).toHaveCount(2);
+  // ein To-do: steht gleich auf der offenen Karte; fremder Text bleibt Text
+  await sag('todo Milch <b>kaufen</b>');
+  await expect(zeilen.nth(2)).toHaveText('To-do angelegt: Milch <b>kaufen</b>');
+  await expect(zeilen.nth(2).locator('b')).toHaveCount(0);
+  await expect(page.locator('#buehne-inhalt li')).toHaveCount(3);
+  // geht etwas nicht, steht es als Fehler da (und nicht als Antwort von Edgar)
+  await setze(page, '__timerKaputt', true);
+  await sag('timer 10');
+  await expect(page.locator('.nachricht.fehler')).toHaveText('Das Dorf antwortet nicht.');
+  await expect(page.locator('.nachricht.edgar')).toHaveCount(0);
+  await setze(page, '__timerKaputt', false);
+  await sag('timer 10');
+  await expect(zeilen.nth(3)).toContainText('Timer läuft: 10 Minuten');
+  await expect(page.locator('#buehne-titel')).toHaveText('Uhren');
+  // die Fehlerzeile behält ihre Höhe, auch wenn der Verlauf voll ist (sie wurde früher auf eine Zeile gequetscht)
+  for (let i = 0; i < 6; i++) await sag('pause');
+  await expect(zeilen).toHaveCount(10);
+  expect(await page.evaluate(() => { const f = document.querySelector('.nachricht.fehler')!; return f.getBoundingClientRect().height >= f.scrollHeight - 1; })).toBe(true);
+  expect(await page.evaluate(() => [...(window as unknown as { __koepfe: Set<string> }).__koepfe])).not.toContain('denkt');
+  // kurz nach einem Not-Aus fasst das Programm nichts an – und sagt es so, dass Leif es versteht
+  await setze(page, '__notausRuhe', true);
+  await sag('lauter');
+  await expect(page.locator('.nachricht.fehler').last()).toHaveText('Gerade war Not-Aus – eine Minute lang fasst das Programm nichts an.');
+  await setze(page, '__notausRuhe', false);
+  // alles andere beantwortet Edgar wie bisher
+  await sag('Was ist eigentlich Tee?');
+  await expect(page.locator('.nachricht.edgar strong')).toHaveText('Tee kaufen');
+  expect(await page.evaluate(() => [...(window as unknown as { __koepfe: Set<string> }).__koepfe])).toContain('denkt');
+  // Fragt Edgar etwas, ist ein einzelnes Wort Leifs Antwort darauf – kein Kurzbefehl (mehrere Wörter bleiben einer)
+  await expect(page.locator('#zustand-text')).toHaveText('bereit');
+  await hilfe(page, '__antwort', 'Soll ich die Musik anhalten – Pause oder weiter?');
+  await expect(page.locator('.nachricht.edgar').last()).toContainText('Pause oder weiter?');
+  await sag('zeig todos');
+  await expect(zeilen).toHaveCount(11);
+  await sag('pause');
+  await expect(page.locator('.nachricht.leif').last()).toHaveText('pause');
+  await expect(page.locator('.nachricht.edgar')).toHaveCount(3); // Edgar hat geantwortet
+  await expect(zeilen).toHaveCount(11); // … und das Programm hat nichts von sich aus getan
+  // danach ist „pause“ wieder ein Kurzbefehl
+  await sag('pause');
+  await expect(zeilen).toHaveCount(12);
+  if (process.env.E2E_BILDER) await page.screenshot({ path: path.join(process.env.E2E_BILDER, 'edgar-sofort.png') });
+});
+
+test('E314: Edgar schlägt einen Knopf vor – Leif sieht die Schritte als Text und entscheidet; der eigene Knopf handelt; ersetzen; löschen in den Einstellungen', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 700 });
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
+  const titel = 'Feierabend <b>x</b>';
+  const vorschlag = { id: 'eigen-1a2b', titel, eigen: true, buehne: true, schritte: ['Spotify starten', 'Lautstärke auf 30 %', 'Karte „To-dos“ zeigen'], tut: { text: 'Spotify wird gestartet · Lautstärke: Gesamt 30 % · Auf der Bühne: To-dos', karte: 'todos' } };
+  const band = page.locator('#knopf-vorschlag');
+  const knoepfe = page.locator('#schnell button');
+  await expect(band).toBeHidden();
+  await hilfe(page, '__knopfVorschlag', vorschlag);
+  await expect(band).toBeVisible();
+  // was der Knopf tut, steht da – als Text, in der Reihenfolge der Schritte
+  await expect(band.locator('.kopf > b')).toHaveText(`Neuer Knopf „${titel}“?`);
+  await expect(band.locator('.kopf b b')).toHaveCount(0);
+  await expect(band.locator('.kopf .anzahl')).toHaveText('3 Schritte');
+  await expect(band.locator('.schritte li')).toHaveText(vorschlag.schritte);
+  // was das Programm nur für sich braucht, erreicht das Fenster nie
+  expect(await page.evaluate(() => document.getElementById('knopf-vorschlag')!.textContent)).not.toContain('wird gestartet');
+  await expect(page.locator('#blase')).toHaveText('Ein Knopf für dich?');
+  await expect(knoepfe).toHaveCount(4); // noch gibt es ihn nicht
+  // das Band verdeckt nichts: Es steht über den Knöpfen, die Eingabe bleibt erreichbar
+  const [bb, sb] = [await box(page, '#knopf-vorschlag'), await box(page, '#schnell')];
+  expect(bb.y + bb.height).toBeLessThanOrEqual(sb.y + 1);
+  if (process.env.E2E_BILDER) await page.screenshot({ path: path.join(process.env.E2E_BILDER, 'edgar-knopf-vorschlag.png') });
+  // Nein: weg, kein Knopf
+  await band.getByRole('button', { name: 'Nein' }).click();
+  await expect(band).toBeHidden();
+  await expect(page.locator('.nachricht.hinweis').last()).toHaveText(`Knopf „${titel}“ nicht angelegt.`);
+  await expect(knoepfe).toHaveCount(4);
+  // Anlegen: Der Knopf steht auf dem Griffbrett (der Titel bleibt Text)
+  await hilfe(page, '__knopfVorschlag', vorschlag);
+  await band.getByRole('button', { name: 'Anlegen' }).click();
+  await expect(band).toBeHidden();
+  const eigen = page.locator('#schnell button.eigen');
+  await expect(eigen).toHaveText(titel);
+  await expect(eigen.locator('b')).toHaveCount(0);
+  await expect(eigen).toHaveAttribute('title', vorschlag.schritte.join(' · '));
+  // Leifs Tipp nennt den Vorschlag, den er gesehen hat
+  expect(await befehle(page, 'edgar_knopf_entscheiden')).toEqual([{ ja: false, kennung: 1 }, { ja: true, kennung: 2 }]);
+  // er handelt ohne Edgar: Karte auf die Bühne, der Rest als kurze Ansage
+  await eigen.click();
+  await expect(page.locator('#buehne-titel')).toHaveText('To-dos');
+  await expect(page.locator('#blase')).toContainText('Spotify wird gestartet');
+  expect(await befehle(page, 'edgar_senden')).toEqual([]);
+  // derselbe Name noch einmal: Leif sieht, dass der alte ersetzt wird
+  await hilfe(page, '__knopfVorschlag', { ...vorschlag, schritte: ['Musik: Pause'], buehne: false, tut: { text: 'Musik: Pause' } });
+  await expect(band.locator('.kopf > b')).toHaveText(`Knopf „${titel}“ ersetzen?`);
+  await expect(band.locator('.kopf .anzahl')).toHaveText('1 Schritt');
+  await band.getByRole('button', { name: 'Anlegen' }).click();
+  await expect(eigen).toHaveCount(1);
+  await expect(eigen).toHaveAttribute('title', 'Musik: Pause');
+  await page.locator('#buehne-leeren').click();
+  await eigen.click();
+  await expect(page.locator('#blase')).toHaveText('Musik: Pause');
+  await expect(page.locator('#buehne-titel')).toHaveText('Bühne'); // dieser Knopf legt nichts auf die Bühne
+  // Einstellungen: eigene Knöpfe löschen – erst nach Rückfrage
+  await page.locator('#knopf-einstellungen').click();
+  const zeile = page.locator('#griffbrett-liste .reihe');
+  await expect(zeile).toHaveCount(1);
+  await expect(zeile).toContainText(titel);
+  await expect(zeile.locator('b b')).toHaveCount(0);
+  await zeile.getByRole('button', { name: 'Löschen' }).click();
+  await expect(page.locator('#d-titel')).toHaveText(`Knopf „${titel}“ löschen?`);
+  await page.locator('#d-nein').click();
+  await expect(zeile).toHaveCount(1);
+  await zeile.getByRole('button', { name: 'Löschen' }).click();
+  await page.locator('#d-ja').click();
+  await expect(page.locator('#griffbrett-liste')).toHaveText('Noch keine eigenen Knöpfe.');
+  expect(await befehle(page, 'edgar_knopf_loeschen')).toEqual([{ id: 'eigen-1a2b' }]);
+  await page.locator('#e-schliessen').click();
+  await expect(knoepfe).toHaveText(['Heute', 'To-dos', 'Pomodoro', 'Bürgermeister']);
+});
+
+test('E314: Der Vorschlag wechselt unter Leifs Finger – sein Tipp gilt nie dem neuen; scheitert ein Knopf mittendrin, zeigt die Bühne, was schon geschah', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 700 });
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
+  const band = page.locator('#knopf-vorschlag');
+  const knoepfe = page.locator('#schnell button');
+  const a = { id: 'eigen-a', titel: 'Musik aus', eigen: true, buehne: false, schritte: ['Musik: Pause'], tut: { text: 'Musik: Pause' } };
+  const b = { id: 'eigen-b', titel: 'Alles auf', eigen: true, buehne: false, schritte: ['Seite öffnen: https://example.org/', 'Steam starten'], tut: { text: 'Seite geöffnet · Steam wird gestartet' } };
+  await hilfe(page, '__knopfVorschlag', a);
+  await expect(band.locator('.kopf > b')).toHaveText('Neuer Knopf „Musik aus“?');
+  // der erste Vorschlag ruht nicht – Leif kann gleich tippen
+  await expect(band.locator('.knoepfe')).not.toHaveClass(/ruht/);
+  // Edgar tauscht ihn aus, während Leif schon auf „Anlegen“ zielt: Ein Tipp im selben Augenblick tut nichts.
+  // (Der Tipp kommt hier aus der Seite selbst, sobald der neue Vorschlag dasteht – unabhängig vom Tempo des Rechners.)
+  await page.evaluate(() => {
+    const w = window as unknown as { __ruht: boolean };
+    w.__ruht = false;
+    const b = document.getElementById('knopf-vorschlag')!;
+    new MutationObserver(() => {
+      const k = b.querySelector('.knoepfe.ruht');
+      if (!k || w.__ruht) return;
+      w.__ruht = true;
+      (k.querySelector('button.stark') as HTMLButtonElement).click();
+    }).observe(b, { childList: true, subtree: true });
+  });
+  await hilfe(page, '__knopfVorschlag', b);
+  await expect(band.locator('.kopf > b')).toHaveText('Neuer Knopf „Alles auf“?');
+  await expect(band.locator('.kopf .anzahl')).toHaveText('2 Schritte');
+  expect(await page.evaluate(() => (window as unknown as { __ruht: boolean }).__ruht)).toBe(true);
+  // nach einem Augenblick nehmen die Knöpfe wieder an
+  await expect(band.locator('.knoepfe')).not.toHaveClass(/ruht/);
+  expect(await befehle(page, 'edgar_knopf_entscheiden')).toEqual([]);
+  await expect(knoepfe).toHaveCount(4);
+  // Das Fenster zeigt noch den alten Vorschlag, das Programm hat schon den nächsten (die Antwort ist unterwegs):
+  // Das Programm legt nicht an, was Leif nicht gesehen hat – er bekommt den neuen gezeigt
+  const c = { id: 'eigen-c', titel: 'Ganz anders', eigen: true, buehne: true, schritte: ['Karte „To-dos“ zeigen', 'Steam starten'], tut: { text: 'Auf der Bühne: To-dos', karte: 'todos', fehler: 'Schritt 2 (Steam starten): Dieses Programm gibt es nicht mehr.' } };
+  await page.evaluate((v) => {
+    const w = window as unknown as { __halten: number; __knopfVorschlag: (x: unknown) => void };
+    w.__halten = 4000;
+    w.__knopfVorschlag(v);
+  }, c);
+  await band.getByRole('button', { name: 'Anlegen' }).click();
+  await expect(page.locator('#d-titel')).toHaveText('Das hat nicht geklappt');
+  await expect(page.locator('#d-text')).toHaveText('Der Vorschlag hat sich eben geändert – sieh ihn dir noch einmal an.');
+  await page.locator('#d-ja').click();
+  expect((await befehle(page, 'edgar_knopf_entscheiden')).at(-1)).toEqual({ ja: true, kennung: 2 });
+  await expect(knoepfe).toHaveCount(4);
+  await expect(band.locator('.kopf > b')).toHaveText('Neuer Knopf „Ganz anders“?');
+  await expect(band.locator('.knoepfe')).not.toHaveClass(/ruht/);
+  await band.getByRole('button', { name: 'Anlegen' }).click();
+  await expect(band).toBeHidden();
+  expect((await befehle(page, 'edgar_knopf_entscheiden')).at(-1)).toEqual({ ja: true, kennung: 3 });
+  const eigen = page.locator('#schnell button.eigen');
+  await expect(eigen).toHaveText('Ganz anders');
+  // Dieser Knopf scheitert am zweiten Schritt: Leif erfährt, was schon geschah – und die Bühne zeigt es, auch wenn
+  // dort gerade das Regal stand
+  await page.locator('#knopf-regal').click();
+  await expect(page.locator('#buehne-titel')).toHaveText('Widgets');
+  await eigen.click();
+  await expect(page.locator('#d-text')).toHaveText('Auf der Bühne: To-dos – dann: Schritt 2 (Steam starten): Dieses Programm gibt es nicht mehr.');
+  await expect(page.locator('#buehne-titel')).toHaveText('To-dos');
+  await expect(page.locator('#buehne-inhalt li')).toHaveCount(2);
+  await page.locator('#d-ja').click();
+  await expect(eigen).not.toHaveAttribute('aria-disabled', 'true');
+  // eine Nachricht, die in einem Knopf hinterlegt ist, trägt im Verlauf ihre Herkunft (nicht eben getippt)
+  await hilfe(page, '__eintragMitQuelle', 'Fass mir den Tag zusammen', 'knopf');
+  const q = page.locator('.nachricht.leif .quelle').last();
+  await expect(q).toHaveText('aus deinem Knopf');
+  await expect(q.locator('svg.ikon use')).toHaveAttribute('href', '#i-blitz');
+});
+
+test('E314: mit dem Finger – eigene Knöpfe und das Vorschlagsband haben Trefferflächen ab 44 px; viele Knöpfe rollen seitwärts, nichts läuft aus dem Fenster', async ({ browser }) => {
+  const kontext = await browser.newContext({ hasTouch: true, viewport: { width: 1280, height: 720 } });
+  const page = await kontext.newPage();
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
+  // acht eigene Knöpfe mit langen Namen
+  for (let i = 0; i < 8; i++) {
+    await hilfe(page, '__knopfVorschlag', { id: `eigen-${i}`, titel: `Knopf mit Namen Nummer ${i}`, eigen: true, buehne: false, schritte: ['Musik: Pause'], tut: { text: 'Musik: Pause' } });
+    await page.locator('#knopf-vorschlag').getByRole('button', { name: 'Anlegen' }).tap();
+    await expect(page.locator('#schnell button.eigen')).toHaveCount(i + 1);
+  }
+  // der längste Vorschlag, den das Programm durchlässt: Titel 24 Zeichen, sechs Schritte, einer davon mit 300 Zeichen Text
+  const lang = [...Array.from({ length: 5 }, (_, i) => `Fenster „Ein Programm mit langem Namen ${i + 1}“: nach vorn`), `Edgar schreiben: „${'Sehr viel Text. '.repeat(19).slice(0, 300)}“`];
+  await hilfe(page, '__knopfVorschlag', { id: 'eigen-x', titel: 'Wirklich langer Name Nr9', eigen: true, buehne: false, schritte: lang });
+  await expect(page.locator('#knopf-vorschlag')).toBeVisible();
+  // Leif bestätigt, was da steht: Die Zahl der Schritte steht oben, jeder Schritt ist da und lässt sich hereinholen
+  await expect(page.locator('#knopf-vorschlag .anzahl')).toHaveText('6 Schritte');
+  await expect(page.locator('#knopf-vorschlag .schritte li')).toHaveCount(6);
+  expect(await page.evaluate(() => {
+    const l = document.querySelector('#knopf-vorschlag .schritte')!;
+    const letzter = l.lastElementChild!;
+    letzter.scrollIntoView({ block: 'nearest' });
+    const [a, b] = [l.getBoundingClientRect(), letzter.getBoundingClientRect()];
+    return b.bottom <= a.bottom + 1 && b.top >= a.top - 1 && a.top >= 0;
+  })).toBe(true);
+  // nichts ragt über den Chat hinaus – die Leiste rollt in sich, das Band bricht um
+  const masse = await page.evaluate(() => {
+    const r = (s: string) => document.querySelector(s)!.getBoundingClientRect();
+    const [chat, band, leiste, eingabe] = ['#chat', '#knopf-vorschlag', '#schnell', '#eingabe'].map(r);
+    const l = document.querySelector('#schnell')!;
+    return { bandIn: band!.left >= chat!.left - 1 && band!.right <= chat!.right + 1, leisteIn: leiste!.right <= chat!.right + 1, rollt: l.scrollWidth > l.clientWidth, seite: document.documentElement.scrollWidth <= innerWidth, eingabeDa: eingabe!.bottom <= innerHeight + 1, bandOben: band!.top >= 0 };
+  });
+  expect(masse).toEqual({ bandIn: true, leisteIn: true, rollt: true, seite: true, eingabeDa: true, bandOben: true });
+  // Trefferflächen im Band
+  for (const f of await page.evaluate(() => [...document.querySelectorAll('#knopf-vorschlag button')].map((b) => ({ wer: b.textContent, h: parseFloat(getComputedStyle(b, '::before').height) })))) expect(f.h, `Trefferfläche von „${f.wer}“`).toBeGreaterThanOrEqual(44);
+  // die Leiste rollt: Der letzte eigene Knopf lässt sich hereinholen und antippen – auch knapp über ihm (das Band
+  // darüber nimmt den Tipp nicht weg, die Leiste schneidet nicht ab)
+  const letzter = page.locator('#schnell button.eigen').last();
+  await letzter.scrollIntoViewIfNeeded();
+  const k = (await letzter.boundingBox())!;
+  expect(await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('#schnell button'), { x: k.x + k.width / 2, y: k.y - 5 })).toBe(true);
+  await page.touchscreen.tap(k.x + k.width / 2, k.y - 5);
+  await expect.poll(async () => (await befehle(page, 'edgar_knopf')).map((a) => a.id)).toEqual(['eigen-7']);
+  await expect(page.locator('#blase')).toHaveText('Musik: Pause');
+  await page.locator('#knopf-vorschlag').getByRole('button', { name: 'Nein' }).tap();
+  await expect(page.locator('#knopf-vorschlag')).toBeHidden();
+  if (process.env.E2E_BILDER) await page.screenshot({ path: path.join(process.env.E2E_BILDER, 'edgar-griffbrett-viele.png') });
+  await kontext.close();
+});
+
+test('E314: ein Programm ohne Griffbrett – die vier festen Knöpfe bleiben stehen', async ({ page }) => {
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude', ohneGriffbrett: true });
+  await expect(page.locator('#status')).toContainText('Mathe VO');
+  await expect(page.locator('#schnell button')).toHaveText(['Heute', 'To-dos', 'Pomodoro', 'Bürgermeister']);
+  await expect(page.locator('#knopf-vorschlag')).toBeHidden();
 });
 
 test('E299: three.js liegt unverändert bei (Bytes wie im Paket)', () => {

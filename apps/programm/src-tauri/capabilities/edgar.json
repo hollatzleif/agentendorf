@@ -36,6 +36,9 @@
     "allow-edgar-widget-loeschen",
     "allow-edgar-widget-probe",
     "allow-edgar-kanarie",
-    "allow-edgar-link"
+    "allow-edgar-link",
+    "allow-edgar-knopf",
+    "allow-edgar-knopf-entscheiden",
+    "allow-edgar-knopf-loeschen"
   ]
 }

@@ -145,6 +145,13 @@ pub fn notaus(o: &Ordner, t: u64) {
     let _ = std::fs::remove_file(o.antrag());
 }
 
+/// Erlaubnis und Antrag zurücknehmen, ohne Not-Aus (E314: „Neu anfangen“ beendet Edgars Vorhaben, aber Leifs eigene
+/// Kurzbefehle, Knöpfe und Widgets sollen danach nicht eine Minute ruhen)
+pub fn erlaubnis_beenden(o: &Ordner) {
+    let _ = std::fs::remove_file(o.erlaubnis());
+    let _ = std::fs::remove_file(o.antrag());
+}
+
 /// Hände-Stand fürs Fenster
 pub fn stand(o: &Ordner, t: u64) -> Value {
     let letztes: Value = std::fs::read_to_string(o.protokoll().join("letztes.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null);
@@ -1197,6 +1204,8 @@ pub mod tests {
         /// E312: was gerade läuft / der Mixer (None = gibt es auf diesem Gerät nicht)
         pub medien: Option<MedienStand>,
         pub mixer: Option<Mixer>,
+        /// E314: weitere Programme auf diesem PC (zu den zwei festen)
+        pub mehr_programme: Vec<Programm>,
     }
 
     impl Pc for Attrappe {
@@ -1244,6 +1253,9 @@ pub mod tests {
                 Programm { id: "steam:570".into(), name: "Dota 2".into(), art: "steam", ziel: programme::Ziel::Adresse("steam://rungameid/570".into()) },
                 Programm { id: "start0:PowerShell.lnk".into(), name: "Windows PowerShell".into(), art: "startmenue", ziel: programme::Ziel::Nichts },
             ]
+            .into_iter()
+            .chain(self.mehr_programme.iter().cloned())
+            .collect()
         }
         fn starten(&mut self, p: &Programm) -> Result<(), String> {
             self.log.borrow_mut().push(format!("starten {}", p.id));

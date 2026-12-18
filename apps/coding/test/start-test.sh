@@ -41,7 +41,7 @@ starten CODING_GEHEIMNIS="$GEHEIMNIS" VSCODE_TOKEN="$TOKEN" GH_TOKEN=ghp_testtok
   CLAUDE_CODE_OAUTH_TOKEN=abo > "$TMP/log" 2>&1 &
 HAUPT=$!
 PIDS+=("$HAUPT")
-for _ in $(seq 1 50); do
+for _ in $(seq 1 150); do
   if PORT="$PORT_R" VSCODE_PORT="$PORT_V" bash "$HIER/../gesund.sh" 2>/dev/null; then break; fi
   sleep 0.2
 done
@@ -120,7 +120,7 @@ printf '# Kommentar\nCODING_GEHEIMNIS=%s\nVSCODE_TOKEN=%s\nGH_TOKEN=ghp_ausdatei
 starten CODING_KONFIG="$K" > "$TMP/log" 2>&1 &
 HAUPT=$!
 PIDS+=("$HAUPT")
-for _ in $(seq 1 50); do
+for _ in $(seq 1 150); do
   if PORT="$PORT_R" VSCODE_PORT="$PORT_V" bash "$HIER/../gesund.sh" 2>/dev/null; then break; fi
   sleep 0.2
 done

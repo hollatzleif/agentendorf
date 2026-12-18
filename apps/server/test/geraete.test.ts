@@ -553,7 +553,9 @@ describe('E311: Edgar meldet sich von selbst und liest im Vault', () => {
     d.db.prepare("INSERT INTO post_mails (id, thread_id, von, betreff, datum, antwort_noetig) VALUES ('m1', 't1', 'Anna <anna@jku.at>', 'Rückfrage Abgabe', ?, 1)").run(d.uhr.jetzt());
     d.db.prepare("INSERT INTO post_mails (id, thread_id, von, betreff, datum, antwort_noetig) VALUES ('m2', 't2', 'Shop <x@shop.at>', 'Newsletter', ?, 0)").run(d.uhr.jetzt() - 1000);
     d.db.prepare("INSERT INTO post_mails (id, thread_id, von, betreff, datum, antwort_noetig) VALUES ('m0', 't0', 'Alt <a@b.at>', 'Gestern', ?, 1)").run(d.uhr.jetzt() - 86_400_000);
-    const r = await x.senden('/api/geraet/buergermeister', { text: 'Fass mir Kapitel 3 zusammen' });
+    // [warte …]: der Lauf dauert sicher länger als die nächste Abfrage (ohne das war er an einem
+    // beschäftigten Rechner manchmal schon fertig – „läuft noch“ stimmte dann nicht, E314)
+    const r = await x.senden('/api/geraet/buergermeister', { text: 'Fass mir Kapitel 3 zusammen [warte 1500]' });
     const chatId = r.json.chatId as string;
     // ein Chat, der nicht dem Bürgermeister gehört, und Unsinn werden still übergangen
     h = (await x.holen(`/api/geraet/edgar/hinweise?chats=${chatId},gibtsnicht,${encodeURIComponent('../x')}`)).hinweise;

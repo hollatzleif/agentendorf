@@ -149,6 +149,9 @@ export function Anleitung() {
           <b>Widgets</b>: Edgar kann sich kleine Bedienfelder selbst bauen und auf seiner Bühne zeigen („bau mir ein Widget, das …“). Sie bleiben im Regal (Knopf mit den vier Kästchen oben in seinem Fenster) und gehen danach ohne ihn – ein Tipp genügt. Mitgeliefert sind „Musik“ (was läuft, Zurück/Pause/Weiter, Lautstärke) und „Lautstärke“ (ein Regler je Programm); „zeig den Mixer“ holt ihn auf die Bühne. Widgets laufen in einem Käfig ohne Internet und ohne Zugriff auf seinen Chat; will eines Programme starten oder Seiten öffnen, fragt es dich einmal. Er kann dir auch ein Bildschirmfoto mit markierter Stelle zeigen („wo muss ich klicken?“).
         </li>
         <li>
+          <b>Sofort, ohne Nachdenken</b>: Die Knöpfe über seiner Eingabe handeln direkt („To-dos“ legt die Karte auf die Bühne, „Pomodoro“ startet ihn). Dasselbe gilt für kurze Befehle, getippt oder gesprochen: „pause“, „lauter“, „Spotify leiser“, „hol Spotify“, „start Steam“, „timer 10“, „todo Milch kaufen“, „notiz …“, „zeig Mixer“ – sie stehen als Zeile mit Blitz im Verlauf und gehen auch, während Edgar an etwas anderem arbeitet. Alles andere beantwortet er wie bisher – auch ein einzelnes Wort, wenn er dich gerade etwas gefragt hat. Läuft schon ein Pomodoro, zeigt der Knopf nur die Uhren (er fängt nicht von vorn an). Eigene Knöpfe legt er dir an („mach mir einen Knopf, der Spotify startet und die To-dos zeigt“): Du siehst vorher, was der Knopf tut, und tippst „Anlegen“. Löschen in seinen Einstellungen unter „Griffbrett“.
+        </li>
+        <li>
           <b>Wenn du weg bist</b> (abgemeldet, PC gesperrt, länger keine Eingabe oder „Ich gehe“ in seinem Fenster), meldet er sich in Telegram. Schreib ihm dann mit <code>/edgar …</code> oder antworte auf seine Nachricht; will er dafür etwas am PC tun, bekommst du „Erlauben/Nein“ (10 Minuten gültig). Zurück am PC zeigt er dir, was er erledigt hat.
         </li>
         <li>

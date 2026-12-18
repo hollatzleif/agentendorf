@@ -235,11 +235,19 @@ pub fn werkzeuge() -> Vec<Value> {
     ]
 }
 
+// Fehler der Griffe, in Worten für Edgar. Die Sofort-Spur (E314) zeigt sie Leif selbst und übersetzt sie dafür
+// (sofort::fuer_leif) – darum als Konstanten.
+pub(super) const F_NOTAUS: &str = "Gerade war Not-Aus – jetzt nichts anfassen. Frag Leif, was er möchte.";
+pub(super) const F_PROGRAMM_GESPERRT: &str = "Gesperrt: dieses Programm fasst du nicht an.";
+pub(super) const F_FENSTER_GESPERRT: &str = "Gesperrt: dieses Fenster fasst du nicht an. Sag Leif, dass er das selbst machen muss.";
+pub(super) const F_VIELE_SEITEN: &str = "Das waren eben schon viele Seiten – warte kurz oder frag Leif, welche er wirklich sehen will.";
+pub(super) const F_KEIN_TON: &str = "Dieses Programm spielt gerade keinen Ton – pc_lautstaerke ohne Angaben zeigt, was es gibt.";
+
 /// kurz nach einem Not-Aus fasst Edgar nichts an – auch nicht ohne Erlaubnis, auch nicht über ein Widget
 pub(super) fn notaus_ruhe(o: &konfig::Ordner) -> Result<(), String> {
     let n: Notaus = konfig::lesen(&o.notaus());
     if n.zeit + NOTAUS_RUHE_MS > jetzt() {
-        return Err("Gerade war Not-Aus – jetzt nichts anfassen. Frag Leif, was er möchte.".into());
+        return Err(F_NOTAUS.into());
     }
     Ok(())
 }
@@ -259,7 +267,7 @@ pub(super) fn laut_stellen(pc: &mut dyn haende::Pc, o: &konfig::Ordner, a: &Valu
     }
     notaus_ruhe(o)?;
     if gesperrt(&ziel, "", &eigene_sperrliste(o)).is_some() {
-        return Err("Gesperrt: dieses Programm fasst du nicht an.".into());
+        return Err(F_PROGRAMM_GESPERRT.into());
     }
     let m = match pc.mixer() {
         Ok(m) => m,
@@ -284,7 +292,7 @@ pub(super) fn laut_stellen(pc: &mut dyn haende::Pc, o: &konfig::Ordner, a: &Valu
         }
     };
     let alt = if ziel == "gesamt" { m.gesamt.clone() } else { m.programme.iter().find(|r| r.id == ziel).cloned() }
-        .ok_or("Dieses Programm spielt gerade keinen Ton – pc_lautstaerke ohne Angaben zeigt, was es gibt.")?;
+        .ok_or(F_KEIN_TON)?;
     let neu = wert.or(aendern.map(|d| alt.wert as i64 + d)).map(|w| w.clamp(0, 100) as u8);
     pc.lautstaerke(&ziel, neu, stumm)?;
     let danach = Regler { wert: neu.unwrap_or(alt.wert), stumm: stumm.unwrap_or(alt.stumm), ..alt.clone() };
@@ -293,7 +301,7 @@ pub(super) fn laut_stellen(pc: &mut dyn haende::Pc, o: &konfig::Ordner, a: &Valu
 }
 
 /// eine https-Seite in Leifs Browser öffnen: geprüft, höchstens MAX_SEITEN_JE_MINUTE, im Protokoll
-/// (`von` = Name des Widgets, das darum bittet). Ok(Rechnername).
+/// (`von` = wer darum bittet, wenn nicht Edgar: „Widget <name>“, „Sofort“). Ok(Rechnername).
 pub(super) fn seite_oeffnen(pc: &mut dyn haende::Pc, o: &konfig::Ordner, roh: &str, von: Option<&str>) -> Result<String, String> {
     let konto: konfig::Konto = konfig::lesen(&o.konto());
     let adresse = adresse_pruefen(roh, konto.dorf.as_deref())?;
@@ -301,11 +309,40 @@ pub(super) fn seite_oeffnen(pc: &mut dyn haende::Pc, o: &konfig::Ordner, roh: &s
     let seit = jetzt().saturating_sub(60_000);
     let eben = haende::protokoll_lesen(o, 60).iter().filter(|z| z["tat"] == "oeffnen" && z["zeit"].as_u64().is_some_and(|t| t >= seit)).count();
     if eben >= MAX_SEITEN_JE_MINUTE {
-        return Err("Das waren eben schon viele Seiten – warte kurz oder frag Leif, welche er wirklich sehen will.".into());
+        return Err(F_VIELE_SEITEN.into());
     }
     pc.oeffnen(&adresse)?;
-    haende::protokollieren(o, "oeffnen", &von.map(|v| format!("{adresse} (Widget {v})")).unwrap_or_else(|| adresse.clone()), None);
+    haende::protokollieren(o, "oeffnen", &von.map(|v| format!("{adresse} ({v})")).unwrap_or_else(|| adresse.clone()), None);
     Ok(url::Url::parse(&adresse).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default())
+}
+
+/// Ein Fenster holen oder stellen: das oberste, das zu `q` (klein geschrieben) passt – nie ein gesperrtes, nie Edgars
+/// eigenes, nie der rote Rahmen. Ok(None) = nichts passt. `nur_programm` (E314, Sofort-Spur und Knöpfe): `q` muss im
+/// Programmnamen stehen, und passen verschiedene Programme, ist es nicht eindeutig (None) – ein Wort, das nur in
+/// irgendeinem Fenstertitel vorkommt, reicht dort nicht.
+pub(super) fn fenster_stellen(pc: &mut dyn haende::Pc, o: &konfig::Ordner, q: &str, tat: FensterTat, nur_programm: bool) -> Result<Option<Fenster>, String> {
+    if nur_programm && q.chars().count() < 3 {
+        return Ok(None);
+    }
+    let eigene = eigene_sperrliste(o);
+    let alle: Vec<Fenster> = pc.fenster()?.into_iter().filter(|w| !haende::ist_rahmen(w) && (!w.titel.trim().is_empty() || !w.app.trim().is_empty())).collect();
+    let passt: Vec<&Fenster> = alle.iter().filter(|w| w.app.to_lowercase().contains(q) || (!nur_programm && w.titel.to_lowercase().contains(q))).collect();
+    if passt.is_empty() {
+        return Ok(None);
+    }
+    let frei: Vec<&Fenster> = passt.into_iter().filter(|w| gesperrt(&w.titel, &w.app, &eigene).is_none() && !haende::ist_edgar(w)).collect();
+    let Some(w) = frei.iter().max_by_key(|w| w.z).map(|w| (*w).clone()) else {
+        return Err(F_FENSTER_GESPERRT.into());
+    };
+    if nur_programm && frei.iter().any(|x| programm_name(&x.app).to_lowercase() != programm_name(&w.app).to_lowercase()) {
+        return Ok(None);
+    }
+    // erst hier: Passt gar kein Fenster, war es kein Griff – dann ist es auch kurz nach einem Not-Aus kein Fehler
+    // (die Sofort-Spur gibt einen Satz wie „hol mir die Mails von heute“ dann an Edgar weiter)
+    notaus_ruhe(o)?;
+    pc.fenster_tat(&w, tat)?;
+    haende::protokollieren(o, "fenster", &format!("{} – {}{}", w.app, tat.wort(), if nur_programm { " (Sofort)" } else { "" }), None);
+    Ok(Some(w))
 }
 
 impl Haende<'_> {
@@ -371,20 +408,8 @@ impl Haende<'_> {
             Some(t) => FensterTat::lesen(&t).ok_or("tat: vorn, minimieren, maximieren, normal, links oder rechts")?,
             None => FensterTat::Vorn,
         };
-        self.notaus_ruhe()?;
-        let eigene = eigene_sperrliste(self.o);
-        let alle: Vec<Fenster> = self.pc.fenster()?.into_iter().filter(|w| !haende::ist_rahmen(w) && (!w.titel.trim().is_empty() || !w.app.trim().is_empty())).collect();
-        let passt: Vec<&Fenster> = alle.iter().filter(|w| w.titel.to_lowercase().contains(&q) || w.app.to_lowercase().contains(&q)).collect();
-        let frei = passt.iter().filter(|w| gesperrt(&w.titel, &w.app, &eigene).is_none() && !haende::ist_edgar(w)).max_by_key(|w| w.z);
-        let Some(w) = frei else {
-            return Err(if passt.is_empty() {
-                "Kein offenes Fenster passt dazu. pc_fenster zeigt, was offen ist; ist das Programm zu, starte es mit pc_starten.".into()
-            } else {
-                "Gesperrt: dieses Fenster fasst du nicht an. Sag Leif, dass er das selbst machen muss.".into()
-            });
-        };
-        self.pc.fenster_tat(w, tat)?;
-        haende::protokollieren(self.o, "fenster", &format!("{} – {}", w.app, tat.wort()), None);
+        let w = fenster_stellen(self.pc, self.o, &q, tat, false)?
+            .ok_or("Kein offenes Fenster passt dazu. pc_fenster zeigt, was offen ist; ist das Programm zu, starte es mit pc_starten.")?;
         Ok(haende::text(format!("Erledigt ({}):\n{}", tat.wort(), huelle("fenstertitel", &json!({ "titel": w.titel, "programm": w.app })))))
     }
 

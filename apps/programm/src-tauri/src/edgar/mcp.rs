@@ -11,6 +11,7 @@ use super::dorf::{kennung_ok, todo_kennung_ok, Dorf, Netz};
 use super::haende::{self, Haende, Pc};
 use super::hinweise;
 use super::konfig::{self, Konto, Ordner};
+use super::sofort;
 use super::widgets;
 
 const PROTOKOLL: &str = "2025-06-18";
@@ -96,6 +97,15 @@ pub fn werkzeuge() -> Vec<Value> {
             &[],
         ),
         werkzeug(
+            "knopf_anlegen",
+            "Einen Knopf für Leifs Griffbrett vorschlagen (über der Eingabe, handelt ohne dich). Leif sieht, was der Knopf tut, und tippt „Anlegen“ oder „Nein“ – du musst danach nichts weiter tun. titel: ein, zwei Wörter (höchstens 24 Zeichen; gleicher Titel ersetzt den alten Knopf). schritte: 1 bis 6 Objekte mit art = medien (tat: pause|spielen|umschalten|weiter|zurueck|stopp) · lautstaerke (ziel: gesamt oder ein Wort aus dem Programmnamen; wert 0–100, aendern −100…100 oder stumm) · karte (karte: heute, todos, termine, uhren, fristen, post, freigaben, gewohnheiten, buergermeister) · widget (name) · programm (id aus pc_programme) · seite (adresse, nur https) · fenster (fenster: Wort aus dem Programmnamen; tat: vorn|minimieren|maximieren|normal|links|rechts) · timer (minuten, titel) · pomodoro · todo (text) · notiz (text) · nachricht (text – geht als Leifs Nachricht an dich, für alles, was Nachdenken braucht) · warten (sekunden 1–5). Klicken, Tippen und Ansehen kann ein Knopf nicht.",
+            json!({
+                "titel": {"type": "string"},
+                "schritte": {"type": "array", "items": {"type": "object"}}
+            }),
+            &["titel", "schritte"],
+        ),
+        werkzeug(
             "merken",
             "Dein Gedächtnis über Leif ersetzen (ganzer neuer Inhalt, Markdown, höchstens 12 000 Zeichen). Nur Dauerhaftes: Vorlieben, Gewohnheiten, Absprachen.",
             json!({"inhalt": {"type": "string"}}),
@@ -152,6 +162,13 @@ pub fn aufrufen(netz: Option<&dyn Netz>, ordner: &Ordner, name: &str, a: &Value)
                 Some(n) => widgets::quelltext(ordner, &n),
                 None => Ok(widgets::anleitung(ordner)),
             };
+        }
+        "knopf_anlegen" => {
+            // E314: hier nur prüfen und berichten – den Vorschlag selbst legt die App aus demselben Aufruf an
+            // (gleiche Prüfung), und Leif bestätigt ihn dort
+            let k = sofort::vorschlag(a, &haende::Echt::default().programme(), ordner)?;
+            let schritte: Vec<String> = k.taten().iter().map(sofort::Tat::worte).collect();
+            return Ok(format!("Vorgeschlagen. Leif sieht jetzt über der Eingabe den Knopf „{}“ ({}) und tippt „Anlegen“ oder „Nein“. Sag ihm das in einem Satz; mehr ist nicht zu tun.", k.titel, schritte.join(" · ")));
         }
         "merken" => {
             let i = a.get("inhalt").and_then(|v| v.as_str()).ok_or("inhalt fehlt")?;

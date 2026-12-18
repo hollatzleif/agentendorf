@@ -560,6 +560,9 @@ const WERKZEUG = {
   pc_oeffnen: (e) => ['globus', `öffnet ${(e.adresse || '').replace(/^https?:\/\//, '').split(/[/?#]/)[0].slice(0, 60)} im Browser`],
   pc_fenster_holen: (e) => ['fenster', `${({ minimieren: 'minimiert', maximieren: 'maximiert', links: 'nach links:', rechts: 'nach rechts:', normal: 'normale Größe:' })[e.tat] || 'holt nach vorn:'} ${(e.fenster || '').slice(0, 40)}`],
   pc_folge: () => ['zeiger', 'mehrere Schritte am Stück'],
+  widget_lesen: (e) => ['raster', e.name ? `liest das Widget „${e.name}“` : 'liest die Widget-Anleitung'],
+  // E314
+  knopf_anlegen: (e) => ['plus', `schlägt einen Knopf vor: ${e.titel || ''}`],
   WebSearch: (e) => ['lupe', `sucht: ${e.query || ''}`],
   WebFetch: (e) => ['globus', `liest ${(e.url || '').replace(/^https?:\/\//, '').slice(0, 60)}`],
 };
@@ -715,14 +718,23 @@ function kuerzen() {
   letztesTop = verlauf.scrollTop; // das Wegschneiden oben ist kein Rollen von Leif
 }
 
-// woher Leifs Nachricht kam – E310: per Telegram (Leif war weg), E311: gesprochen bzw. mit Kopiertem
-const QUELLE = { telegram: ['flieger', 'per Telegram'], sprache: ['mikro', 'gesprochen'], ablage: ['kopie', 'mit Kopiertem'] };
+// woher Leifs Nachricht kam – E310: per Telegram (Leif war weg), E311: gesprochen bzw. mit Kopiertem,
+// E314: in einem seiner Knöpfe hinterlegt (nicht eben getippt)
+const QUELLE = { telegram: ['flieger', 'per Telegram'], sprache: ['mikro', 'gesprochen'], ablage: ['kopie', 'mit Kopiertem'], knopf: ['blitz', 'aus deinem Knopf'] };
 function quelleMarke(quelle) {
   const [symbol, text] = QUELLE[quelle] || [];
   if (!symbol) return null;
   const q = el('div', 'quelle');
   q.append(ikon(symbol), el('span', '', text));
   return q;
+}
+
+/** „nochmal“: eine frühere Karte wieder auf die Bühne */
+function nochmalKnopf(karte) {
+  const b = el('button', '', 'nochmal');
+  b.type = 'button';
+  b.addEventListener('click', () => versuche(() => karteVonLeif(karte)));
+  return b;
 }
 
 function eintragBauen(e) {
@@ -736,14 +748,12 @@ function eintragBauen(e) {
   else if (e.von === 'werkzeug') k = tatZeile(...werkzeugText(e.text, e.karte));
   else if (e.von === 'karte') {
     k = tatZeile('bild', `zeigt: ${e.text || KARTEN_TITEL[e.karte?.art] || 'etwas'}`);
-    const b = el('button', '', 'nochmal');
-    b.type = 'button';
-    b.addEventListener('click', () => versuche(() => {
-      // Leifs Klick gilt auch, wenn gerade das Live-Bild oder das Protokoll auf der Bühne steht
-      if (buehnenModus !== 'karte') { buehnenModus = 'karte'; pcBildName = ''; karteVorBild = letzterStand.haende?.letztes?.bild || ''; }
-      return aufruf('edgar_buehne', { karte: e.karte }).then(() => abfragen());
-    }));
-    k.append(b);
+    k.append(nochmalKnopf(e.karte));
+  } else if (e.von === 'sofort') {
+    // E314: vom Programm selbst erledigt (Sofort-Spur) – eine kurze Zeile, keine Sprechblase
+    k = tatZeile('blitz', e.text);
+    k.classList.add('sofort');
+    if (e.karte) k.append(nochmalKnopf(e.karte));
   } else if (e.von === 'fehler') k = el('div', 'nachricht fehler', e.text);
   else k = el('div', e.quelle === 'telegram' ? 'nachricht hinweis telegram' : 'nachricht hinweis', e.text);
   return k;
@@ -875,6 +885,8 @@ async function abfragen(warten = 0) {
       }
       if (e.von === 'karte') kurzerZustand('zeigt', 3500);
       if (e.von === 'fehler') kurzerZustand('fehler', 6000);
+      // E314: Die Sofort-Spur hat etwas getan – steht eine Karte dazu auf der Bühne (To-dos, Uhren), gleich nachsehen
+      if (e.von === 'sofort') { figur.d3?.stupsen(); karteBald(); }
       if (e.von === 'werkzeug') {
         figurStand.blasenText = werkzeugText(e.text, e.karte)[1];
         // der Eintrag kommt mit der Ankündigung der Tat: gleich einmal nachsehen – und noch einmal, wenn sie durch ist
@@ -899,6 +911,8 @@ async function abfragen(warten = 0) {
   $('wartet').textContent = n.wartend ? `Noch ${n.wartend} Nachricht${n.wartend > 1 ? 'en' : ''} in der Schlange` : '';
   wegZeigen(n.weg);
   still(() => hinweiseZeigen(n.hinweise || []));
+  still(() => knoepfeZeigen(n.knoepfe));
+  still(() => vorschlagZeigen(n.knopfVorschlag || null));
   still(() => ablageZeigen(n.ablage || null));
   still(() => sprechenZeigen(n));
   handZeigen(n.haende || {});
@@ -1099,8 +1113,8 @@ window.addEventListener('focus', () => { if ($('einrichtung').hidden && $('dialo
 $('eingabe').addEventListener('submit', (e) => { e.preventDefault(); senden(); });
 $('stopp').addEventListener('click', () => versuche(() => aufruf('edgar_stopp').then(() => abfragen())));
 $('schnell').addEventListener('click', (e) => {
-  const t = e.target.closest('button')?.dataset.text;
-  if (t) senden(t);
+  const b = e.target.closest('button');
+  if (b?.dataset.id) knopfDruecken(b);
 });
 // die schwebende Eingabe verdeckt nichts: der Verlauf bekommt unten so viel Platz, wie sie hoch ist
 new ResizeObserver(() => {
@@ -1108,13 +1122,131 @@ new ResizeObserver(() => {
   if (amEnde) verlauf.scrollTop = verlauf.scrollHeight;
 }).observe($('unten'));
 
+const ortszeit = () => new Date().toLocaleString('de-AT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+// E314 Griffbrett: Die Knöpfe über der Eingabe handeln ohne Edgar – das Programm führt ihre Schritte selbst aus.
+let knoepfeRoh = '';
+// welche Knöpfe gerade laufen – nach Kennung, nicht am Knoten: Die Leiste wird neu gebaut, sobald sich die Knöpfe ändern
+const knopfLaeuft = new Set();
+const knopfKnoten = (id) => [...$('schnell').children].find((x) => x.dataset.id === id);
+function knoepfeZeigen(liste) {
+  if (!Array.isArray(liste)) return; // ein Programm ohne Griffbrett: die vier festen Knöpfe bleiben stehen
+  const roh = JSON.stringify(liste);
+  if (roh === knoepfeRoh) return;
+  knoepfeRoh = roh;
+  $('schnell').replaceChildren(...liste.map((k) => {
+    const b = el('button', k.eigen ? 'eigen' : '', k.titel);
+    b.type = 'button';
+    b.dataset.id = k.id;
+    b.title = (k.schritte || []).join(' · ');
+    if (knopfLaeuft.has(k.id)) b.setAttribute('aria-disabled', 'true');
+    return b;
+  }));
+  griffbrettListe(liste);
+}
+async function knopfDruecken(b) {
+  const id = b.dataset.id;
+  if (knopfLaeuft.has(id)) return;
+  const k = (letzterStand.knoepfe || []).find((x) => x.id === id);
+  const mitBuehne = k ? k.buehne : ['heute', 'todos', 'pomodoro', 'buergermeister'].includes(id);
+  knopfLaeuft.add(id);
+  b.setAttribute('aria-disabled', 'true');
+  figurStand.letzteTat = Date.now();
+  const nrVorher = letzterStand.buehneNr;
+  try {
+    const text = await aufruf('edgar_knopf', { id, zeit: ortszeit() });
+    figur.d3?.nicken();
+    // was der Knopf getan hat, sagt Edgar kurz an (nur eine Karte gezeigt: Das Programm schickt dann nichts)
+    if (text) kurzerZustand('zeigt', 3200, String(text));
+    // legt der Knopf etwas auf die Bühne, gilt Leifs Tipp auch, wenn dort gerade das Live-Bild, das Protokoll oder
+    // das Regal steht (erst jetzt umschalten: Scheitert der Knopf, bleibt stehen, was da war)
+    const anders = mitBuehne && buehnenModus !== 'karte';
+    if (anders) { buehnenModus = 'karte'; pcBildName = ''; karteVorBild = letzterStand.haende?.letztes?.bild || ''; }
+    const nr = letzterStand.buehneNr;
+    await abfragen();
+    // hatte die Abfrage-Schleife den neuen Stand schon (vor dem Umschalten), zeichnet ihn sonst niemand mehr
+    if (anders && letzterStand.buehneNr === nr) buehneZeigen(letzterStand.buehne);
+    karteBald();
+  } catch (err) {
+    kurzerZustand('fehler', 5000);
+    // Die Schritte davor können schon gewirkt haben (Karte auf der Bühne, Uhr gestellt, To-do angelegt): nachsehen,
+    // damit das Fenster zeigt, was wirklich ist – und nicht den Stand von vor dem Tipp
+    try {
+      await abfragen();
+      if (mitBuehne && letzterStand.buehneNr !== nrVorher && letzterStand.buehne && buehnenModus !== 'karte') {
+        buehnenModus = 'karte'; pcBildName = ''; karteVorBild = letzterStand.haende?.letztes?.bild || '';
+        buehneZeigen(letzterStand.buehne);
+      }
+    } catch { /* die Meldung unten sagt, was los ist */ }
+    karteBald();
+    meldung('Das hat nicht geklappt', String(err?.message || err));
+  } finally {
+    knopfLaeuft.delete(id);
+    knopfKnoten(id)?.removeAttribute('aria-disabled');
+    b.removeAttribute('aria-disabled');
+  }
+}
+
+// Edgars Vorschlag für einen neuen Knopf: Was er tut, hat das Programm aus den geprüften Schritten beschrieben
+let vorschlagRoh = '';
+/** so lange nehmen „Nein“/„Anlegen“ nichts an, wenn der Vorschlag eben unter Leifs Finger gewechselt hat */
+const VORSCHLAG_RUHE_MS = 900;
+function vorschlagZeigen(v) {
+  const roh = JSON.stringify(v);
+  if (roh === vorschlagRoh) return;
+  const band = $('knopf-vorschlag');
+  const gewechselt = !!v && !band.hidden && vorschlagRoh !== '' && vorschlagRoh !== 'null';
+  vorschlagRoh = roh;
+  if (!v) { band.replaceChildren(); band.hidden = true; return; }
+  const kopf = el('div', 'kopf');
+  const anzahl = (v.schritte || []).length;
+  kopf.append(ikon('plus'), el('b', '', v.ersetzt ? `Knopf „${v.titel}“ ersetzen?` : `Neuer Knopf „${v.titel}“?`),
+    el('small', 'anzahl', anzahl === 1 ? '1 Schritt' : `${anzahl} Schritte`));
+  const schritte = el('ol', 'schritte');
+  for (const s of v.schritte || []) schritte.append(el('li', '', s));
+  // Die Kennung geht mit: Das Programm legt nur an, was Leif hier gesehen hat (tauscht Edgar den Vorschlag
+  // inzwischen aus, lehnt es ab und zeigt den neuen)
+  const frei = gewechselt ? Date.now() + VORSCHLAG_RUHE_MS : 0;
+  const entscheiden = async (ja) => {
+    if (Date.now() < frei) return;
+    try { await aufruf('edgar_knopf_entscheiden', { ja, kennung: v.kennung ?? 0 }); } finally { await abfragen(); }
+  };
+  const knoepfe = el('div', 'knoepfe');
+  knoepfe.append(knopf('Nein', '', () => entscheiden(false)), knopf('Anlegen', 'stark', () => entscheiden(true)));
+  if (gewechselt) {
+    knoepfe.classList.add('ruht');
+    setTimeout(() => knoepfe.classList.remove('ruht'), VORSCHLAG_RUHE_MS);
+  }
+  band.replaceChildren(kopf, schritte, knoepfe);
+  band.hidden = false;
+  if (!erstesMal) { kurzerZustand('zeigt', 4000, 'Ein Knopf für dich?'); figur.d3?.winken(); }
+}
+
+// Einstellungen: Leifs eigene Knöpfe (löschen)
+function griffbrettListe(liste) {
+  const eigene = liste.filter((k) => k.eigen);
+  const zeilen = eigene.map((k) => {
+    const z = el('div', 'reihe');
+    const was = el('span');
+    was.append(el('b', '', k.titel), el('small', 'leise', (k.schritte || []).join(' · ')));
+    z.append(was, knopf('Löschen', 'gefahr', async () => {
+      if (!(await frage(`Knopf „${k.titel}“ löschen?`, 'Edgar kann ihn dir jederzeit wieder anlegen.', { ja: 'Löschen', gefahr: true }))) return;
+      await aufruf('edgar_knopf_loeschen', { id: k.id });
+      await abfragen();
+    }));
+    return z;
+  });
+  if (!zeilen.length) zeilen.push(el('p', 'leise', 'Noch keine eigenen Knöpfe.'));
+  $('griffbrett-liste').replaceChildren(...zeilen);
+}
+
 async function senden(vorgabe) {
   const eingetippt = (vorgabe ?? textfeld.value).trim();
   // E311: mit Kopiertem auch ohne eigenen Text (nicht bei den Schnellknöpfen)
   const ablage = vorgabe === undefined && ablageDa;
   const text = eingetippt || (ablage ? '(Kopiertes)' : '');
   if (!text) return;
-  const zeit = new Date().toLocaleString('de-AT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const zeit = ortszeit();
   // sofort zeigen – bestätigt wird, wenn das Programm die Nachricht hat
   verlauf.querySelector('.leer-chat')?.remove();
   const marke = zeitmarke(Date.now());

@@ -13,6 +13,7 @@
     <!-- E299: eigene Symbole (Linien, 24er-Raster) – nur feste Zeichnungen, nie fremder Inhalt -->
     <svg class="symbole" aria-hidden="true">
       <defs>
+        <symbol id="i-blitz" viewBox="0 0 24 24"><path d="M13 3.5 5.5 13.5H11l-1 7 7.5-10.5H12z" /></symbol>
         <symbol id="i-haus" viewBox="0 0 24 24"><path d="M4 11.5 12 4l8 7.5M6.5 10v9.5h11V10M10 19.5v-5h4v5" /></symbol>
         <symbol id="i-regler" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="12" r="2" /><circle cx="17" cy="17" r="2" /></symbol>
         <symbol id="i-pfeil-hoch" viewBox="0 0 24 24"><path d="M12 19V5.5M6 11l6-6 6 6" /></symbol>
@@ -122,11 +123,14 @@
           <!-- E311: Kopiertes (Kürzel) wartet als Chip, Sprechen zeigt ein Band -->
           <div id="ablage" class="chip-band" hidden><svg class="ikon"><use href="#i-kopie" /></svg><span id="ablage-text"></span><button id="ablage-weg" class="rund" type="button" title="Nicht mitschicken" aria-label="Kopiertes nicht mitschicken"><svg class="ikon"><use href="#i-x" /></svg></button></div>
           <div id="sprechen" class="chip-band sprechen" role="status" hidden><span class="pegel" aria-hidden="true"><i></i><i></i><i></i></span><span id="sprechen-text"></span><button id="sprechen-los" type="button" hidden>Senden</button><button id="sprechen-weg" class="rund" type="button" title="Verwerfen" aria-label="Aufnahme verwerfen"><svg class="ikon"><use href="#i-x" /></svg></button></div>
-          <div class="schnell" id="schnell">
-            <button type="button" data-text="Was steht heute an?">Heute</button>
-            <button type="button" data-text="Zeig mir meine offenen To-dos.">To-dos</button>
-            <button type="button" data-text="Starte einen Pomodoro.">Pomodoro</button>
-            <button type="button" data-text="Was macht der Bürgermeister gerade?">Bürgermeister</button>
+          <!-- E314: Edgar schlägt einen Knopf vor – Leif sieht, was er tut (vom Programm beschrieben), und entscheidet -->
+          <div id="knopf-vorschlag" class="vorschlag" role="group" aria-label="Vorschlag für einen neuen Knopf" hidden></div>
+          <!-- E314 Griffbrett: Knöpfe, die ohne Edgar handeln (die vier festen stehen sofort da, Leifs eigene kommen dazu) -->
+          <div class="schnell" id="schnell" role="toolbar" aria-label="Griffbrett">
+            <button type="button" data-id="heute">Heute</button>
+            <button type="button" data-id="todos">To-dos</button>
+            <button type="button" data-id="pomodoro">Pomodoro</button>
+            <button type="button" data-id="buergermeister">Bürgermeister</button>
           </div>
           <form id="eingabe" class="eingabe">
             <textarea id="text" rows="1" placeholder="Nachricht an Edgar" spellcheck="true" enterkeyhint="send" aria-label="Nachricht an Edgar"></textarea>
@@ -210,6 +214,15 @@
               <label>Eigene Einträge (je Zeile ein Wort aus Fenstertitel oder Programmname)<textarea id="sperr-eigene" rows="4" spellcheck="false"></textarea></label>
               <div class="zeile"><button type="button" id="sperr-speichern">Sperrliste speichern</button></div>
             </details>
+          </div>
+
+          <h3 class="gruppen-titel">Griffbrett</h3>
+          <div class="gruppe" id="griffbrett">
+            <div class="schritt">
+              <p class="leise">Die Knöpfe über der Eingabe handeln sofort, ohne dass Edgar nachdenkt. Eigene legt Edgar für dich an – sag zum Beispiel: „Mach mir einen Knopf, der Spotify startet und die To-dos zeigt.“ Du siehst vorher, was der Knopf tut.</p>
+              <p class="leise">Sofort geht auch, was du als kurzen Befehl schreibst oder sprichst: „pause“, „lauter“, „Spotify leiser“, „timer 10“, „todo Milch kaufen“, „notiz …“, „start Steam“, „zeig Mixer“. Alles andere beantwortet Edgar wie bisher.</p>
+            </div>
+            <div id="griffbrett-liste"></div>
           </div>
 
           <h3 class="gruppen-titel">Aussehen</h3>
