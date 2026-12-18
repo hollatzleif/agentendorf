@@ -103,11 +103,19 @@ async function oeffnen(page: Page, stand: Stand) {
     w.__aufrufe = aufrufe;
     // E311: Hinweise, Kopiertes (Kürzel), Sprechen – wie im Programm
     let hinweise: Record<string, unknown>[] = [];
-    let ablage: { vorschau: string; laenge: number } | null = null;
+    let ablage: { vorschau: string; laenge: number; markiert: boolean } | null = null;
+    // E315 Der Kreis: das Fenster von Leifs Kürzel (dorthin geht „Einfügen“) und sein Schalter „Markiertes mitnehmen“
+    // (jedes neue Ziel hat eine neue Nummer – der Knopf schickt die mit, die auf ihm stand)
+    let ziel: { programm: string; titel: string; nr: number } | null = null;
+    let zielNr = 0;
+    let ablageHinweis: string | null = null;
+    let markiertes = true;
+    w.__ziel = (z: { programm: string; titel: string } | null) => { ziel = z ? { ...z, nr: ++zielNr } : null; };
+    w.__ablageHinweis = (t: string | null) => { ablageHinweis = t; };
     let sprechen = '';
     let sprechenFehler: string | null = null;
     w.__hinweis = (h: Record<string, unknown>) => { hinweise = [h, ...hinweise.filter((x) => x.schluessel !== h.schluessel)].slice(0, 3); };
-    w.__ablage = (t: string) => { ablage = { vorschau: t.slice(0, 140), laenge: t.length }; };
+    w.__ablage = (t: string, markiert = false) => { ablage = { vorschau: t.slice(0, 140), laenge: t.length, markiert }; };
     w.__sprechenFehler = (f: string) => { sprechenFehler = f; };
     w.__aufrufe = aufrufe;
     // Testhilfe: Edgar „schreibt“ gerade (entstehende Antwort) bzw. ist fertig
@@ -122,7 +130,7 @@ async function oeffnen(page: Page, stand: Stand) {
     let standNr = 0;
     let letztesBild = '';
     const kennung = () => {
-      const bild = JSON.stringify([nr, zustand, live, buehneNr, haende, weg, hinweise, ablage, sprechen, sprechenFehler, st.ohneGriffbrett ? null : [knopfAnzeige(), knopfVorschlag]]);
+      const bild = JSON.stringify([nr, zustand, live, buehneNr, haende, weg, hinweise, ablage, ablageHinweis, ziel, markiertes, sprechen, sprechenFehler, st.ohneGriffbrett ? null : [knopfAnzeige(), knopfVorschlag]]);
       if (bild !== letztesBild) { letztesBild = bild; standNr++; }
       return `${standNr}-${bild.length}`;
     };
@@ -205,7 +213,7 @@ async function oeffnen(page: Page, stand: Stand) {
               // eine offene Abfrage, die eine Änderung beendet hat (nicht die Wartezeit)
               if (gewartet && Date.now() < ende) w.__geweckt = ((w.__geweckt as number) ?? 0) + 1;
             }
-            const antwort: Record<string, unknown> = { eintraege: eintraege.filter((e) => (e.nr as number) > seit), neuBegonnen: false, nr, zustand, live, wartend: 0, buehne, buehneNr, haende, weg, hinweise, ablage, sprechen, sprechenFehler, faehig: { sprechen: true }, zeiten: w.__zeiten ?? [] };
+            const antwort: Record<string, unknown> = { eintraege: eintraege.filter((e) => (e.nr as number) > seit), neuBegonnen: false, nr, zustand, live, wartend: 0, buehne, buehneNr, haende, weg, hinweise, ablage, ablageHinweis, ziel, markiertes, sprechen, sprechenFehler, faehig: { sprechen: true }, zeiten: w.__zeiten ?? [] };
             if (!st.alt) antwort.kennung = kennung();
             // E314: ein Programm vor dem Griffbrett nennt keine Knöpfe
             if (!st.ohneGriffbrett) Object.assign(antwort, { knoepfe: knopfAnzeige(), knopfVorschlag: vorschlagAnzeige() });
@@ -222,10 +230,12 @@ async function oeffnen(page: Page, stand: Stand) {
           case 'edgar_senden': {
             if (st.langsamSenden) await pause(st.langsamSenden);
             if (String(args.text).includes('[kaputt]')) throw 'Edgar hat schon zehn Sachen vor sich – kurz warten.';
+            ablageHinweis = null;
             if (args.ablage) {
               if (!ablage) throw 'Das Kopierte ist nicht mehr da – Kürzel noch einmal drücken.';
+              const markiert = ablage.markiert;
               ablage = null;
-              eintraege.push({ nr: ++nr, von: 'leif', text: String(args.text) || '(Kopiertes)', zeit: Date.now(), quelle: 'ablage' });
+              eintraege.push({ nr: ++nr, von: 'leif', text: String(args.text) || (markiert ? '(Markiertes)' : '(Kopiertes)'), zeit: Date.now(), quelle: markiert ? 'markiert' : 'ablage' });
               zustand = 'denkt';
               setTimeout(() => { neu('edgar', 'Das ist ein Absatz über Tee.'); zustand = 'bereit'; }, 300);
               return null;
@@ -343,6 +353,32 @@ async function oeffnen(page: Page, stand: Stand) {
             return null;
           case 'edgar_ablage_weg':
             ablage = null;
+            ablageHinweis = null;
+            return null;
+          // E315: wie im Programm (Edgar::einfuegen, kreis::einfuegen) – ohne gemerktes Fenster nichts; steht auf dem
+          // Knopf noch die Nummer eines alten Ziels, nichts; ohne Zeilenende am Schluss; ist das Fenster zu, vergisst
+          // das Programm es; die Antwort nennt das Fenster mit seinem Titel von jetzt
+          case 'edgar_einfuegen': {
+            if (!ziel) throw 'Es gibt noch kein Fenster zum Einfügen – hol Edgar mit dem Kürzel aus dem Fenster, in das der Text soll.';
+            // Testhilfe: Leifs Kürzel kommt aus einem anderen Fenster, während sein Finger schon unterwegs ist
+            if (w.__zielSpringt) {
+              ziel = { ...(w.__zielSpringt as { programm: string; titel: string }), nr: ++zielNr };
+              w.__zielSpringt = null;
+            }
+            if (args.ziel !== ziel.nr) throw `Das Ziel hat gewechselt – der Knopf zeigt jetzt „${ziel.programm}“. Nichts eingefügt; tipp noch einmal, wenn das stimmt.`;
+            const t = String(args.text).replace(/\r\n/g, '\n').replace(/[\n \t]+$/, '');
+            if (!t.trim()) throw 'Da ist nichts zum Einfügen.';
+            await pause(120);
+            if (w.__fensterWeg) {
+              ziel = null;
+              throw 'Das Fenster von vorhin gibt es nicht mehr – hol Edgar noch einmal aus dem Fenster, in das der Text soll.';
+            }
+            ((w.__eingefuegt ??= []) as string[]).push(t);
+            return ziel.titel ? `In ${ziel.programm} eingefügt („${ziel.titel}“)` : `In ${ziel.programm} eingefügt`;
+          }
+          case 'edgar_markiertes':
+            if (w.__markiertesKaputt) throw 'Die Einstellung ließ sich nicht speichern.';
+            markiertes = !!args.an;
             return null;
           case 'edgar_sprechen':
             if (sprechen === 'hoert') {
@@ -2238,6 +2274,201 @@ test('E314: ein Programm ohne Griffbrett – die vier festen Knöpfe bleiben ste
   await expect(page.locator('#status')).toContainText('Mathe VO');
   await expect(page.locator('#schnell button')).toHaveText(['Heute', 'To-dos', 'Pomodoro', 'Bürgermeister']);
   await expect(page.locator('#knopf-vorschlag')).toBeHidden();
+});
+
+test('E315: Der Kreis – Markiertes kommt als Chip mit, Textblöcke haben „Einfügen“ in Leifs Fenster; Name und Titel des Fensters bleiben Text', async ({ page }) => {
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
+  // Edgar antwortet mit einem Block zum Weiterverwenden (gewöhnlicher Text) und einem Befehl
+  await hilfe(page, '__antwort', 'Hier ist die Mail:\n\n```text\nSehr geehrte Frau Huber,\n\nvielen Dank für Ihre Nachricht.\n```\n\nUnd der Befehl:\n\n```sh\nls -la\n```');
+  const bloecke = page.locator('#verlauf .nachricht.edgar').filter({ hasText: 'Hier ist die Mail' }).locator('.codeblock');
+  await expect(bloecke).toHaveCount(2);
+  // das Wort hinter ``` steht nicht im Block; „text“ ist Leseschrift, der Befehl bleibt Schreibmaschine
+  expect(await bloecke.nth(0).locator('pre').evaluate((p) => p.textContent)).toBe('Sehr geehrte Frau Huber,\n\nvielen Dank für Ihre Nachricht.');
+  expect(await bloecke.nth(1).locator('pre').evaluate((p) => p.textContent)).toBe('ls -la');
+  await expect(bloecke.nth(0)).toHaveClass(/prosa/);
+  await expect(bloecke.nth(1)).not.toHaveClass(/prosa/);
+  const schrift = (i: number) => bloecke.nth(i).locator('pre').evaluate((p) => getComputedStyle(p).fontFamily);
+  expect(await schrift(0)).not.toBe(await schrift(1));
+  // ohne gemerktes Fenster gibt es kein „Einfügen“ (Kopieren bleibt)
+  await expect(bloecke.locator('.einfuegen')).toHaveCount(2);
+  await expect(bloecke.nth(0).locator('.einfuegen')).toBeHidden();
+  await expect(bloecke.nth(1).locator('.einfuegen')).toBeHidden();
+  await expect(bloecke.nth(0).locator('.kopieren')).toBeAttached();
+
+  // Leifs Kürzel in Word: das Markierte als Chip, das Fenster gemerkt – Name und Titel sind fremder Text
+  await hilfe(page, '__ziel', { programm: 'Microsoft <b>Word</b>', titel: 'Bericht <img src=x onerror=alert(1)> – Word' });
+  await hilfe(page, '__ablage', 'Der markierte   Absatz', true);
+  await expect(page.locator('#ablage-text')).toHaveText('Markiertes mitschicken: „Der markierte Absatz“');
+  await expect(page.locator('#ablage-weg')).toHaveAttribute('aria-label', 'Markiertes nicht mitschicken');
+  const einfuegen = bloecke.nth(0).locator('.einfuegen');
+  await expect(einfuegen).toBeVisible();
+  await expect(bloecke.nth(1).locator('.einfuegen')).toBeVisible();
+  await expect(einfuegen).toHaveText('In Microsoft <b>Word</b> einfügen');
+  await expect(einfuegen).toHaveAttribute('title', 'Fenster: Bericht <img src=x onerror=alert(1)> – Word');
+  await expect(einfuegen.locator('b, img')).toHaveCount(0);
+  // gesendet wird „(Markiertes)“ – im Verlauf steht, woher es kam
+  await page.locator('#text').press('Enter');
+  const leif = page.locator('#verlauf .nachricht.leif').last();
+  await expect(leif).toContainText('(Markiertes)');
+  await expect(leif.locator('.quelle')).toContainText('mit Markiertem');
+  await expect(page.locator('#ablage')).toBeHidden();
+  await expect(page.locator('#verlauf .nachricht.edgar').last()).toContainText('Tee');
+  // das Fenster bleibt gemerkt, auch nachdem der Chip weg ist
+  await expect(einfuegen).toBeVisible();
+
+  // ein Tipp: genau der Block geht an das Programm – kein Drumherum, mit der Nummer des Ziels, das auf dem Knopf stand.
+  // Das Programm sagt, wo es gelandet ist (Fenstertitel von jetzt – auch der bleibt Text)
+  await einfuegen.click();
+  await expect(einfuegen).toHaveText('In Microsoft <b>Word</b> eingefügt („Bericht <img src=x onerror=alert(1)> – Word“)');
+  await expect(einfuegen.locator('b, img')).toHaveCount(0);
+  // ein zweiter Tipp, solange das dasteht, fügt nicht noch einmal ein
+  await einfuegen.click();
+  await einfuegen.click();
+  expect(await befehle(page, 'edgar_einfuegen')).toEqual([{ text: 'Sehr geehrte Frau Huber,\n\nvielen Dank für Ihre Nachricht.', ziel: 1 }]);
+  await expect(einfuegen).toHaveText('In Microsoft <b>Word</b> einfügen', { timeout: 15_000 });
+  // Leif holt Edgar aus einem anderen Fenster: Die Aufschrift aller Blöcke zieht mit
+  await hilfe(page, '__ziel', { programm: 'Notepad', titel: '' });
+  await expect(einfuegen).toHaveText('In Notepad einfügen');
+  await expect(bloecke.nth(1).locator('.einfuegen')).toHaveText('In Notepad einfügen');
+  await expect(einfuegen).not.toHaveAttribute('title');
+  // das Ziel wechselt, während Leifs Finger schon unterwegs ist (Kürzel in einem anderen Fenster): Der Knopf zeigte
+  // noch „Notepad“ – das Programm fügt nichts ein, und die Aufschrift zieht nach
+  await setze(page, '__zielSpringt', { programm: 'Firefox', titel: 'Forum – Firefox' });
+  await einfuegen.click();
+  await expect(page.locator('#d-titel')).toHaveText('Nicht eingefügt');
+  await expect(page.locator('#d-text')).toContainText('Das Ziel hat gewechselt – der Knopf zeigt jetzt „Firefox“');
+  await page.locator('#d-ja').click();
+  await expect(einfuegen).toHaveText('In Firefox einfügen');
+  expect(await page.evaluate(() => (window as unknown as { __eingefuegt: string[] }).__eingefuegt)).toHaveLength(1);
+  // … und der nächste Tipp trägt die neue Nummer
+  await einfuegen.click();
+  await expect(einfuegen).toHaveText('In Firefox eingefügt („Forum – Firefox“)');
+  expect((await befehle(page, 'edgar_einfuegen')).map((b) => b.ziel)).toEqual([1, 2, 3]);
+  await expect(einfuegen).toHaveText('In Firefox einfügen', { timeout: 15_000 });
+  // das Fenster ist inzwischen zu → Leif erfährt es, und „Einfügen“ verschwindet überall (Kopieren bleibt)
+  await setze(page, '__fensterWeg', true);
+  await bloecke.nth(1).locator('.einfuegen').click();
+  await expect(page.locator('#d-titel')).toHaveText('Nicht eingefügt');
+  await expect(page.locator('#d-text')).toContainText('gibt es nicht mehr');
+  await page.locator('#d-ja').click();
+  await expect(einfuegen).toBeHidden();
+  await expect(bloecke.nth(1).locator('.einfuegen')).toBeHidden();
+  expect(await page.evaluate(() => (window as unknown as { __eingefuegt: string[] }).__eingefuegt)).toEqual(Array(2).fill('Sehr geehrte Frau Huber,\n\nvielen Dank für Ihre Nachricht.'));
+
+  // Leifs Schalter „Markiertes mitnehmen“: springt sofort um; lässt es sich nicht speichern, springt er zurück
+  await page.locator('#knopf-einstellungen').click();
+  const [an, aus] = ['an', 'aus'].map((x) => page.locator(`#e-markiertes button[data-wert="${x}"]`));
+  await expect(an!).toHaveAttribute('aria-pressed', 'true');
+  await aus!.click();
+  await expect(aus!).toHaveAttribute('aria-pressed', 'true');
+  await expect(an!).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(() => befehle(page, 'edgar_markiertes')).toEqual([{ an: false }]);
+  await aus!.click(); // schon aus: kein zweiter Aufruf
+  await setze(page, '__markiertesKaputt', true);
+  await an!.click();
+  await expect(page.locator('#d-text')).toContainText('nicht speichern');
+  await page.locator('#d-ja').click();
+  await expect(aus!).toHaveAttribute('aria-pressed', 'true');
+  expect(await befehle(page, 'edgar_markiertes')).toEqual([{ an: false }, { an: true }]);
+  await page.locator('#e-schliessen').click();
+  if (process.env.E2E_BILDER) {
+    await setze(page, '__fensterWeg', false);
+    await hilfe(page, '__ziel', { programm: 'Microsoft Word', titel: 'Bericht – Word' });
+    await expect(einfuegen).toBeVisible();
+    await page.screenshot({ path: path.join(process.env.E2E_BILDER, 'edgar-kreis.png') });
+  }
+});
+
+test('E315: mit dem Finger – „Einfügen“ ist mindestens 44 px hoch, liegt nie unter der Fläche von „Kopieren“ und bleibt im Block', async ({ browser }) => {
+  const kontext = await browser.newContext({ hasTouch: true, viewport: { width: 1280, height: 720 } });
+  const page = await kontext.newPage();
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
+  // der kleinste Block (eine Zeile) mit dem längsten Namen, den das Programm durchlässt (40 Zeichen)
+  await hilfe(page, '__antwort', '```text\nKurz.\n```');
+  await hilfe(page, '__ziel', { programm: 'Ein Programm mit sehr langem Namen GmbH&', titel: 'x' });
+  const block = page.locator('#verlauf .codeblock').last();
+  const e = block.locator('.einfuegen');
+  await expect(e).toBeVisible();
+  const m = await block.evaluate((b) => {
+    const flaeche = (k: Element) => {
+      const r = k.getBoundingClientRect();
+      const f = getComputedStyle(k, '::before');
+      const [w, h] = [parseFloat(f.width), parseFloat(f.height)];
+      const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+      return { l: x - w / 2, r: x + w / 2, o: y - h / 2, u: y + h / 2, h };
+    };
+    const [ein, kop] = [flaeche(b.querySelector('.einfuegen')!), flaeche(b.querySelector('.kopieren')!)];
+    const [aussen, innen, chat] = [b.getBoundingClientRect(), b.querySelector('.einfuegen')!.getBoundingClientRect(), document.querySelector('#chat')!.getBoundingClientRect()];
+    return { hoch: ein.h >= 44, kopierenHoch: kop.h >= 44, getrennt: ein.r <= kop.l || kop.r <= ein.l || ein.u <= kop.o || kop.u <= ein.o, imBlock: innen.right <= aussen.right + 1, imChat: innen.right <= chat.right + 1 };
+  });
+  expect(m).toEqual({ hoch: true, kopierenHoch: true, getrennt: true, imBlock: true, imChat: true });
+  await e.tap();
+  await expect(e).toHaveText('In Ein Programm mit sehr langem Namen GmbH& eingefügt („x“)');
+  expect(await befehle(page, 'edgar_einfuegen')).toEqual([{ text: 'Kurz.', ziel: 1 }]);
+  // nach dem Fingertipp bleibt nichts „unter der Maus“ hängen – der Knopf findet zu seiner Aufschrift zurück
+  await expect(e).toHaveText('In Ein Programm mit sehr langem Namen GmbH& einfügen', { timeout: 15_000 });
+  await kontext.close();
+});
+
+test('E315: was im Block steht, kommt an – nichts Unsichtbares, kein „Einfügen“ an der Antwort, die noch fließt; der Chip sagt, warum nicht kopiert wurde', async ({ page }) => {
+  await oeffnen(page, { gekoppelt: true, claude: '/usr/bin/claude' });
+  await hilfe(page, '__ziel', { programm: 'Notepad', titel: 'Notiz' });
+  // die Antwort fließt noch: Der Block ist nicht fertig – „Kopieren“ ja, „Einfügen“ nein
+  await hilfe(page, '__live', 'Hier:\n\n```text\nSehr geehrte');
+  const fliesst = page.locator('#verlauf .nachricht.live .codeblock');
+  await expect(fliesst).toHaveCount(1);
+  await expect(fliesst.locator('.einfuegen')).toBeHidden();
+  await fliesst.locator('.einfuegen').dispatchEvent('click'); // selbst ein Klick am Stil vorbei tut nichts
+  // fertig: Zeichen, die man nicht sieht (Breite null, Richtungsumkehr, weicher Trennstrich, Tag-Zeichen), stehen
+  // weder im Block noch in dem, was kopiert oder eingefügt wird – Emoji-Verbinder bleiben
+  await hilfe(page, '__antwort', 'Hier:\n\n```text\npay\u200Bpal.com \u202Egpj.exe\u202C a\u00ADb\u{E0041}\uFEFF 👨\u200D👩\u200D👧\u2028Zeile zwei\n```');
+  const block = page.locator('#verlauf .nachricht.edgar:not(.live) .codeblock').last();
+  const erwartet = 'paypal.com gpj.exe ab 👨\u200D👩\u200D👧\nZeile zwei';
+  expect(await block.locator('pre').evaluate((p) => p.textContent)).toBe(erwartet);
+  await block.locator('.einfuegen').click();
+  await expect(block.locator('.einfuegen')).toHaveText('In Notepad eingefügt („Notiz“)');
+  expect(await befehle(page, 'edgar_einfuegen')).toEqual([{ text: erwartet, ziel: 1 }]);
+  // (die Testseite hat keine Zwischenablage – beim Kopieren mitlesen, wie im Test zur PC-Probe)
+  await page.evaluate(() => {
+    document.addEventListener('copy', () => {
+      (window as unknown as { __kopiert: string }).__kopiert = (document.activeElement as HTMLTextAreaElement | null)?.value ?? '';
+    });
+  });
+  await block.locator('.kopieren').click({ force: true });
+  await expect(block.locator('.kopieren')).toHaveClass(/ok/);
+  expect(await page.evaluate(() => (window as unknown as { __kopiert?: string }).__kopiert)).toBe(erwartet);
+
+  // der Chip sagt, warum das Kürzel nicht selbst kopiert hat (fremder Programmname darin bleibt Text)
+  await hilfe(page, '__ablage', 'schon kopiert');
+  await hilfe(page, '__ablageHinweis', 'In Visual <b>Studio</b> Code kopiert das Kürzel nicht selbst – markier und kopier dort selbst.');
+  await expect(page.locator('#ablage-text')).toHaveText('Kopiertes mitschicken: „schon kopiert“');
+  await expect(page.locator('#ablage-hinweis')).toHaveText('In Visual <b>Studio</b> Code kopiert das Kürzel nicht selbst – markier und kopier dort selbst.');
+  await expect(page.locator('#ablage-hinweis b')).toHaveCount(0);
+  await expect(page.locator('#ablage')).not.toHaveClass(/nur-hinweis/);
+  // der Hinweis bricht um, statt abgeschnitten zu werden, und bleibt im Chat
+  const passt = await page.locator('#ablage-hinweis').evaluate((h) => h.scrollWidth <= h.clientWidth + 1 && h.getBoundingClientRect().right <= document.querySelector('#chat')!.getBoundingClientRect().right);
+  expect(passt).toBe(true);
+  if (process.env.E2E_BILDER) await page.screenshot({ path: path.join(process.env.E2E_BILDER, 'edgar-kreis-hinweis.png') });
+  await page.locator('#ablage-weg').click();
+  await expect(page.locator('#ablage')).toBeHidden();
+  // bringt das Kürzel gar nichts mit (vertrauliche Zwischenablage), steht der Grund trotzdem da – ohne Chip, und
+  // ohne dass sich eine leere Nachricht schicken ließe
+  await hilfe(page, '__ablageHinweis', 'Die Zwischenablage ist als vertraulich markiert – das Programm hat sie nicht angefasst.');
+  await expect(page.locator('#ablage')).toBeVisible();
+  await expect(page.locator('#ablage')).toHaveClass(/nur-hinweis/);
+  await expect(page.locator('#ablage-text')).toBeHidden();
+  await expect(page.locator('#ablage-hinweis')).toContainText('vertraulich');
+  await expect(page.locator('#ablage-weg')).toHaveAttribute('aria-label', 'Hinweis schließen');
+  await expect(page.locator('#senden')).toBeDisabled();
+  await page.locator('#ablage-weg').click();
+  await expect(page.locator('#ablage')).toBeHidden();
+  expect(await befehle(page, 'edgar_ablage_weg')).toHaveLength(2);
+  // mit Leifs nächster Nachricht hat sich ein Hinweis erledigt
+  await hilfe(page, '__ablageHinweis', 'Gerade war Not-Aus.');
+  await expect(page.locator('#ablage')).toBeVisible();
+  await page.locator('#text').fill('Wie spät ist es?');
+  await page.locator('#text').press('Enter');
+  await expect(page.locator('#ablage')).toBeHidden();
 });
 
 test('E299: three.js liegt unverändert bei (Bytes wie im Paket)', () => {

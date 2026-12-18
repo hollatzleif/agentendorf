@@ -52,6 +52,9 @@ fn main() {
         "edgar_knopf",
         "edgar_knopf_entscheiden",
         "edgar_knopf_loeschen",
+        // E315: Der Kreis
+        "edgar_einfuegen",
+        "edgar_markiertes",
     ])))
     .expect("tauri-build");
 }

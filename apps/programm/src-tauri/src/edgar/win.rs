@@ -17,11 +17,12 @@ use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORI
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{eMultimedia, eRender, AudioSessionStateExpired, IAudioSessionControl2, IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator};
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED};
+use windows::Win32::System::DataExchange::{CountClipboardFormats, GetClipboardSequenceNumber, IsClipboardFormatAvailable, RegisterClipboardFormatW};
 use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
-use windows::Win32::UI::Input::KeyboardAndMouse::{keybd_event, KEYEVENTF_KEYUP, VK_MENU};
+use windows::Win32::UI::Input::KeyboardAndMouse::{keybd_event, GetAsyncKeyState, KEYEVENTF_KEYUP, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetAncestor, GetForegroundWindow, IsIconic, IsWindow, IsZoomed, SetForegroundWindow, SetWindowPos, ShowWindow, GA_ROOTOWNER, SWP_NOACTIVATE, SWP_NOZORDER, SW_MAXIMIZE, SW_MINIMIZE,
-    SW_RESTORE,
+    GetAncestor, GetClassNameW, GetForegroundWindow, IsIconic, IsWindow, IsZoomed, SetForegroundWindow, SetWindowPos, ShowWindow, GA_ROOTOWNER, SWP_NOACTIVATE, SWP_NOZORDER,
+    SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE,
 };
 
 use super::griffe::{programm_name, FensterTat, MedienStand, MedienTat, Mixer, Regler};
@@ -219,6 +220,43 @@ fn handle(id: u32) -> HWND {
 /// das vorderste Fenster (0 = keins) – für E315 „dorthin zurück“
 pub fn vorderstes() -> u32 {
     unsafe { GetForegroundWindow().0 as usize as u32 }
+}
+
+// ───────────────────────── E315: Zwischenablage und Tasten (kreis.rs) ─────────────────────────
+
+/// zählt bei jeder Änderung der Zwischenablage hoch – so merkt das Kürzel, ob „Kopieren“ etwas hineingelegt hat
+pub fn ablage_folge() -> u64 {
+    unsafe { GetClipboardSequenceNumber() as u64 }
+}
+
+/// liegt etwas in der Zwischenablage, das kein Text ist (Bild, Dateien)? Das könnte das Programm nicht zurücklegen.
+pub fn ablage_anderes() -> bool {
+    // CF_TEXT = 1, CF_UNICODETEXT = 13 (Winuser.h)
+    unsafe { CountClipboardFormats() > 0 && IsClipboardFormatAvailable(13).is_err() && IsClipboardFormatAvailable(1).is_err() }
+}
+
+/// trägt die Zwischenablage eine der Marken, mit denen ein Programm sagt „das ist vertraulich“ (Passwortmanager)?
+/// Namen laut Microsoft („Cloud Clipboard and Clipboard History Formats“). Schon das Vorhandensein zählt.
+pub fn ablage_geheim() -> bool {
+    use windows::core::w;
+    [w!("ExcludeClipboardContentFromMonitorProcessing"), w!("CanIncludeInClipboardHistory"), w!("CanUploadToCloudClipboard")].iter().any(|name| unsafe {
+        let nr = RegisterClipboardFormatW(*name);
+        nr != 0 && IsClipboardFormatAvailable(nr).is_ok()
+    })
+}
+
+/// die Fensterklasse – ein Konsolenfenster („ConsoleWindowClass“) trägt den Titel des Programms, das darin läuft
+pub fn fenster_klasse(id: u32) -> Option<String> {
+    let mut puffer = [0u16; 256];
+    let n = unsafe { GetClassNameW(handle(id), &mut puffer) };
+    (n > 0).then(|| String::from_utf16_lossy(&puffer[..(n as usize).min(puffer.len())]))
+}
+
+/// hat Leif Strg, Umschalt, Alt, die Windows-Taste UND die Buchstabentaste des Holen-Kürzels losgelassen? (Hält er das
+/// E noch, tippte dessen Wiederholung über die Markierung, bevor „Kopieren“ ankommt.)
+pub fn umschalter_los() -> bool {
+    // das oberste Bit = gerade gedrückt; 0x45 = die Taste E
+    [VK_CONTROL.0 as i32, VK_SHIFT.0 as i32, VK_MENU.0 as i32, VK_LWIN.0 as i32, VK_RWIN.0 as i32, 0x45].iter().all(|v| unsafe { GetAsyncKeyState(*v) } >= 0)
 }
 
 unsafe fn nach_vorn(h: HWND) -> Result<(), String> {

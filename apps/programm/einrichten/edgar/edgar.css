@@ -108,6 +108,27 @@ pre code { background: none; padding: 0; }
 .codeblock .kopieren .ikon { width: 1rem; height: 1rem; }
 @media (hover: none) { .codeblock .kopieren { opacity: 0.85; } }
 :root:not(.maus) .codeblock .kopieren { opacity: 0.85; }
+/* E315 Der Kreis: ein Block zum Weiterverwenden. Gewöhnlicher Text (```text) steht in der Leseschrift. „Einfügen“ gibt
+   es nur, solange das Programm das Fenster kennt, aus dem Leif Edgar geholt hat (#app[data-ziel]). Der Knopf sitzt
+   links unter dem Block – weit weg von „Kopieren“ oben rechts (Finger). */
+.codeblock { display: flex; flex-direction: column; align-items: flex-start; }
+.codeblock pre { align-self: stretch; }
+.codeblock.prosa pre { font-family: inherit; font-size: inherit; padding-right: 2.4rem; }
+.codeblock .einfuegen { display: none; align-items: center; gap: 0.4rem; max-width: 100%; margin-top: 0.4rem; padding: 0.32rem 0.85rem 0.32rem 0.65rem; font-size: 0.8rem; font-weight: 600;
+  background: color-mix(in srgb, var(--blau) 16%, transparent); color: var(--blau); }
+#app[data-ziel='an'] .codeblock .einfuegen { display: inline-flex; }
+/* an der Antwort, die noch fließt, gibt es ihn nicht: Der Block ist nicht fertig */
+#app[data-ziel='an'] .nachricht.live .codeblock .einfuegen { display: none; }
+.codeblock .einfuegen span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.codeblock .einfuegen .ikon { flex: none; width: 1.05em; height: 1.05em; }
+.codeblock .einfuegen:hover:where(.maus *) { background: color-mix(in srgb, var(--blau) 26%, transparent); }
+.codeblock .einfuegen.ok, .codeblock .einfuegen.ok:hover:where(.maus *) { background: color-mix(in srgb, var(--gruen) 20%, transparent); color: var(--gruen); }
+.codeblock .einfuegen[aria-disabled='true'] { opacity: 0.65; }
+/* Finger: Der Knopf selbst ist 44 px hoch (statt einer größeren unsichtbaren Fläche) – so reicht seine Trefferfläche
+   weder in „Kopieren“ darüber noch in einen Link in der Zeile darunter */
+@media (any-pointer: coarse) { .codeblock .einfuegen { min-height: 44px; margin-top: 0.5rem; padding-inline: 0.85rem 1.05rem; } }
+#markiertes-reihe { flex-wrap: nowrap; }
+#markiertes-reihe > span:first-child { min-width: 0; }
 
 /* ---------- Anordnung ---------- */
 #app { height: 100vh; display: grid; gap: 10px; padding: 10px; }
@@ -298,6 +319,13 @@ section { position: relative; background: var(--flaeche); border-radius: var(--r
 .vorschlag .knoepfe.ruht button { opacity: 0.45; }
 .chip-band > .ikon { flex: none; width: 1.05em; height: 1.05em; color: var(--blau); }
 .chip-band > span:not(.pegel) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* E315: unter dem Chip steht, warum das Kürzel nicht selbst kopiert hat – der Grund darf umbrechen, die Vorschau nicht */
+.chip-band > span.zeilen { display: flex; flex-direction: column; gap: 0.1rem; white-space: normal; }
+.chip-band .zeilen > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip-band .zeilen > span:empty, .chip-band .zeilen > span[hidden] { display: none; }
+.chip-band .zeilen > .grund { white-space: normal; overflow-wrap: anywhere; color: var(--text2); font-size: 0.76rem; line-height: 1.3; }
+.chip-band.nur-hinweis { background: var(--fuellung2); }
+.chip-band.nur-hinweis > .ikon { color: var(--text2); }
 .chip-band > button:not(.rund) { flex: none; font-size: 0.78rem; padding: 0.2rem 0.75rem; background: var(--blau); color: #fff; }
 .chip-band.sprechen[data-art="fehler"] { background: color-mix(in srgb, var(--rot) 14%, var(--flaeche)); }
 .pegel { flex: none; display: inline-flex; gap: 2px; align-items: center; height: 1em; }

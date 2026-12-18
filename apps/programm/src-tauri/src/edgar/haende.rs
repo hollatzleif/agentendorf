@@ -167,13 +167,14 @@ pub fn stand(o: &Ordner, t: u64) -> Value {
 /// Fenster/Programme, die Edgar nie anfasst (Teilwort im Titel oder Programmnamen, klein; „=x“ = genau)
 pub const SPERRLISTE: &[&str] = &[
     // Passwortmanager, Anmeldungen
-    "1password", "bitwarden", "keepass", "lastpass", "dashlane", "keeper", "enpass", "nordpass", "proton pass", "roboform", "passwort", "password", "kennwort",
+    "1password", "bitwarden", "keepass", "lastpass", "dashlane", "keeper", "enpass", "nordpass", "proton pass", "roboform", "passwort", "passwörter", "password", "kennwort",
+    "kennwörter",
     "anmeldeinformation", "credential manager",
     // Banken, Bezahlen, Börse
     "banking", "sparkasse", "volksbank", "raiffeisen", "n26", "comdirect", "ing-diba", "postbank", "deutsche bank", "commerzbank", "consorsbank", "dkb", "bank austria",
-    "bawag", "erste bank", "paypal", "revolut", "trade republic", "saxo", "klarna",
+    "bawag", "erste bank", "mein elba", "paypal", "revolut", "trade republic", "flatex", "saxo", "klarna",
     // Krypto
-    "metamask", "phantom", "solflare", "exodus", "ledger live", "trezor", "electrum", "wallet", "seed phrase",
+    "metamask", "phantom", "solflare", "exodus", "ledger live", "trezor", "electrum", "wallet", "seed phrase", "bitpanda", "binance", "coinbase",
     // Shell, System, Konten
     "powershell", "eingabeaufforderung", "command prompt", "cmd.exe", "terminal", "konsole", "regedit", "registrierungs-editor", "registry editor", "benutzerkonten",
     "user accounts", "windows-sicherheit", "windows security", "bitlocker", "gruppenrichtlinie", "group policy", "task-manager", "task manager", "=ausführen", "=run",
@@ -349,6 +350,20 @@ pub fn tasten_lesen(s: &str) -> Result<Vec<Taste>, String> {
     Ok(v)
 }
 
+/// E315: Tasten, die die Zwischenablage lesen oder überschreiben. Die gehört Leif: Für Edgar gibt es sie nicht – weder
+/// als Werkzeug noch über pc_taste (eingefügt und fotografiert läse er sonst, was Leif kopiert hat). Das Programm
+/// selbst drückt sie nur auf Leifs Kürzel bzw. Tipp (kreis.rs, an dieser Prüfung vorbei).
+pub const KEINE_ABLAGE: &str = "Kopieren, Ausschneiden und Einfügen drückst du nicht – die Zwischenablage gehört Leif. Text tippst du mit pc_tippen; soll etwas in sein Fenster, schreib es als ```text-Block (er hat dann „Einfügen“).";
+
+pub fn ablage_tasten(t: &[Taste]) -> bool {
+    let hat = |k: &Taste| t.contains(k);
+    let Some(letzte) = t.last() else { return false };
+    let befehl = hat(&Taste::Strg) || hat(&Taste::Meta);
+    (befehl && matches!(letzte, Taste::Zeichen('c' | 'v' | 'x')))
+        // Umschalt+Entf = ausschneiden (die Einfg-Taste kennt tasten_lesen gar nicht erst)
+        || (matches!(letzte, Taste::Entf) && hat(&Taste::Umschalt))
+}
+
 pub trait Pc {
     fn schirme(&mut self) -> Result<Vec<Schirm>, String>;
     fn foto(&mut self, s: &Schirm) -> Result<RgbaImage, String>;
@@ -373,6 +388,19 @@ pub trait Pc {
     /// geprüfte https-Adresse im Standardbrowser
     fn oeffnen(&mut self, adresse: &str) -> Result<(), String>;
     fn fenster_tat(&mut self, w: &Fenster, t: FensterTat) -> Result<(), String>;
+    /// E315: die Fensterklasse (nur Windows) – ein Konsolenfenster heißt wie das Programm, das darin läuft
+    fn fenster_klasse(&mut self, _w: &Fenster) -> Option<String> {
+        None
+    }
+    /// E315: Kennung des Fensters, das JETZT vorn ist – ein einzelner schneller Aufruf, unmittelbar vor einem
+    /// Tastendruck (die Fensterliste braucht länger). None = lässt sich hier nicht sagen.
+    fn vorderstes(&mut self) -> Option<u32> {
+        None
+    }
+    /// E315: Hat Leif Strg/Umschalt/Alt losgelassen? Wo sich das nicht fragen lässt: ja.
+    fn umschalter_los(&mut self) -> bool {
+        true
+    }
     fn pause(&mut self, d: Duration) {
         std::thread::sleep(d);
     }
@@ -503,7 +531,16 @@ impl Pc for Echt {
         for u in umschalter {
             e.key(enigo_taste(u), D::Press).map_err(fehler)?;
         }
-        let r = e.key(enigo_taste(letzte), D::Click).map_err(fehler);
+        // Windows: Kennt das Tastaturlayout des Fensters den Buchstaben nicht (kyrillisch, griechisch …), tippte enigo
+        // ihn als Text – aus „Strg+C“ würde ein „c“ über der Markierung. Mit Umschalter darum die Taste selbst.
+        #[cfg(windows)]
+        let taste = match letzte {
+            Taste::Zeichen(c) if !umschalter.is_empty() && c.is_ascii_alphanumeric() => enigo::Key::Other(c.to_ascii_uppercase() as u32),
+            t => enigo_taste(t),
+        };
+        #[cfg(not(windows))]
+        let taste = enigo_taste(letzte);
+        let r = e.key(taste, D::Click).map_err(fehler);
         for u in umschalter.iter().rev() {
             let _ = e.key(enigo_taste(u), D::Release);
         }
@@ -589,6 +626,24 @@ impl Pc for Echt {
             let _ = (w, t);
             Err("Fenster holen und anordnen geht nur unter Windows.".into())
         }
+    }
+    fn umschalter_los(&mut self) -> bool {
+        #[cfg(windows)]
+        return super::win::umschalter_los();
+        #[cfg(not(windows))]
+        true
+    }
+    fn fenster_klasse(&mut self, _w: &Fenster) -> Option<String> {
+        #[cfg(windows)]
+        return super::win::fenster_klasse(_w.id);
+        #[cfg(not(windows))]
+        None
+    }
+    fn vorderstes(&mut self) -> Option<u32> {
+        #[cfg(windows)]
+        return Some(super::win::vorderstes());
+        #[cfg(not(windows))]
+        None
     }
 }
 
@@ -1019,6 +1074,9 @@ impl Haende<'_> {
             "taste" => {
                 let roh = s(a, "tasten").ok_or("tasten fehlt")?;
                 let t = tasten_lesen(&roh)?;
+                if ablage_tasten(&t) {
+                    return Err(KEINE_ABLAGE.into());
+                }
                 self.pruefen()?;
                 self.sperre_pruefen(None, false)?;
                 self.pc.tasten(&t)?;
@@ -1058,6 +1116,10 @@ impl Haende<'_> {
         }
         // erst alles lesen, dann anfangen: Ein Tippfehler im letzten Schritt soll nicht auffallen, wenn die ersten schon liefen
         for (i, schritt) in schritte.iter().enumerate() {
+            // E315: Die Zwischenablage gehört Leif – dieselbe Antwort wie bei pc_taste, aber bevor irgendetwas läuft
+            if s(schritt, "tat").as_deref() == Some("taste") && s(schritt, "tasten").and_then(|t| tasten_lesen(&t).ok()).is_some_and(|t| ablage_tasten(&t)) {
+                return Err(format!("Schritt {}: {KEINE_ABLAGE} Nichts davon ausgeführt.", i + 1));
+            }
             match s(schritt, "tat").as_deref() {
                 Some("klicken") if zahl(schritt, "x").is_some() && zahl(schritt, "y").is_some() => {}
                 Some("tippen") if schritt.get("text").and_then(|v| v.as_str()).is_some_and(|t| !t.is_empty() && t.chars().count() <= MAX_TIPPEN) => {}
@@ -1206,6 +1268,16 @@ pub mod tests {
         pub mixer: Option<Mixer>,
         /// E314: weitere Programme auf diesem PC (zu den zwei festen)
         pub mehr_programme: Vec<Programm>,
+        /// E315: so viele Abfragen lang hält Leif die Tasten des Kürzels noch
+        pub gedrueckt: u32,
+        /// E315: ein Fenster kommt trotz „nach vorn“ nicht nach vorn
+        pub traege: bool,
+        /// E315: Fensterklassen (Kennung → Klasse), wie Windows sie nennt
+        pub klassen: Vec<(u32, String)>,
+        /// E315: Some = DIESES Fenster ist im letzten Moment vorn (ein anderes hat sich vorgedrängt)
+        pub vorgedraengt: Option<u32>,
+        /// E315: so sieht die Fensterliste nach dem ersten Warten aus (Leif hat geklickt, ein Reiter hat gewechselt)
+        pub fenster_nach_pause: Option<Vec<Fenster>>,
     }
 
     impl Pc for Attrappe {
@@ -1285,11 +1357,32 @@ pub mod tests {
         }
         fn fenster_tat(&mut self, w: &Fenster, t: FensterTat) -> Result<(), String> {
             self.log.borrow_mut().push(format!("fenster_tat {} {t:?}", w.id));
+            if t == FensterTat::Vorn && !self.traege {
+                for f in self.fenster.iter_mut() {
+                    f.vorn = f.id == w.id;
+                }
+            }
             Ok(())
+        }
+        fn umschalter_los(&mut self) -> bool {
+            if self.gedrueckt == 0 {
+                return true;
+            }
+            self.gedrueckt -= 1;
+            false
+        }
+        fn fenster_klasse(&mut self, w: &Fenster) -> Option<String> {
+            self.klassen.iter().find(|(id, _)| *id == w.id).map(|(_, k)| k.clone())
+        }
+        fn vorderstes(&mut self) -> Option<u32> {
+            self.vorgedraengt.or_else(|| self.fenster.iter().find(|w| w.vorn).map(|w| w.id))
         }
         fn pause(&mut self, _d: Duration) {
             if let Some(mut f) = self.beim_warten.take() {
                 f();
+            }
+            if let Some(f) = self.fenster_nach_pause.take() {
+                self.fenster = f;
             }
         }
     }
@@ -1463,6 +1556,15 @@ pub mod tests {
         pc.fenster = vec![fenster("Neuer Tab – Google Chrome", "chrome", true, 5)];
         h(&mut pc, &o).aufrufen("pc_tippen", &json!({"text": "wetter konstanz", "ansehen": false})).unwrap();
         assert!(pc.log.borrow().iter().any(|l| l == "tippen wetter konstanz"));
+        // E315: Die Zwischenablage gehört Leif – Edgar drückt weder Kopieren noch Einfügen, auch nicht mitten in einer Folge
+        pc.log.borrow_mut().clear();
+        for t in ["strg+v", "strg+c", "strg+x", "strg+shift+v", "shift+entf"] {
+            assert!(h(&mut pc, &o).aufrufen("pc_taste", &json!({"tasten": t})).unwrap_err().contains("Zwischenablage gehört Leif"), "{t}");
+        }
+        let f = h(&mut pc, &o).aufrufen("pc_folge", &json!({"schritte": [{"tat": "klicken", "x": 100, "y": 100}, {"tat": "taste", "tasten": "strg+v"}]})).unwrap_err();
+        assert!(f.contains("Schritt 2") && f.contains("Zwischenablage gehört Leif") && f.contains("Nichts davon ausgeführt"), "{f}");
+        assert!(pc.log.borrow().is_empty(), "nichts gedrückt, nichts geklickt: {:?}", pc.log.borrow());
+        h(&mut pc, &o).aufrufen("pc_taste", &json!({"tasten": "strg+a", "ansehen": false})).unwrap();
         // E304: Edgars eigenes Fenster ist vorn (Leif hat dort eben „Erlauben“ getippt) – ein Klick in ein anderes Fenster
         // geht, ins eigene nie; Tasten und Tippen gehen erst, wenn ein anderes Fenster vorn ist
         let edgar = Fenster { id: 3, titel: "Edgar".into(), app: "agentendorf".into(), x: 1280, y: 0, breite: 1280, hoehe: 1440, z: 9, vorn: true, minimiert: false };
@@ -1536,6 +1638,15 @@ pub mod tests {
         assert!(tasten_lesen("a+b").is_err());
         assert!(tasten_lesen("strg+").is_err());
         assert!(tasten_lesen("f13").is_err());
+        // E315: Tasten, die Leifs Zwischenablage lesen oder überschreiben
+        // (cmd+c/cmd+v am Mac; win+v öffnet unter Windows den Verlauf der Zwischenablage)
+        for t in ["strg+c", "Strg+V", "ctrl+x", "strg+shift+v", "strg+alt+v", "shift+entf", "umschalt+delete", "cmd+c", "cmd+v", "win+v"] {
+            assert!(ablage_tasten(&tasten_lesen(t).unwrap()), "{t}");
+        }
+        assert!(tasten_lesen("strg+einfg").is_err() && tasten_lesen("shift+einfg").is_err(), "die Einfg-Taste gibt es gar nicht erst");
+        for t in ["strg+s", "strg+a", "c", "v", "entf", "strg+entf", "alt+c", "strg+z"] {
+            assert!(!ablage_tasten(&tasten_lesen(t).unwrap()), "{t}");
+        }
         assert!(gesperrt("Online-Banking – Sparkasse", "chrome", &[]).is_some());
         assert!(gesperrt("Edgar", "agentendorf", &[]).is_some());
         assert!(gesperrt("Ausführen", "explorer", &[]).is_some());

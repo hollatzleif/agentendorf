@@ -149,20 +149,55 @@ pub fn edgar_sprechen_abbrechen(e: State<'_, Arc<Edgar>>) {
     e.sprechen_abbrechen();
 }
 
-/// E311: Kürzel „Edgar holen“ – Fenster nach vorn und, was Leif gerade kopiert hat, als Chip mitgeben. Die
-/// Zwischenablage liest das Programm NUR hier, auf Leifs Tastendruck (nie Edgar selbst, nie im Takt).
+/// läuft das Kürzel gerade? (Eine gehaltene Taste wiederholt sich – ein zweites „Kopieren“ soll es nicht geben.)
+static HOLT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+struct HoltEnde;
+
+impl Drop for HoltEnde {
+    fn drop(&mut self) {
+        HOLT.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// Kürzel „Edgar holen“ – Edgars Fenster nach vorn. E311: Was Leif kopiert hat, kommt als Chip mit. E315: Vorher
+/// merkt sich das Programm das Fenster, in dem Leif gerade arbeitet, und holt das dort Markierte selbst
+/// (edgar/kreis.rs). Die Zwischenablage fasst das Programm NUR hier und bei Leifs Tipp auf „Einfügen“ an – nie
+/// Edgar selbst, nie im Takt.
 pub fn holen(app: &AppHandle) {
+    if HOLT.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
     let h = app.clone();
     std::thread::spawn(move || {
-        let text = arboard::Clipboard::new().and_then(|mut c| c.get_text()).unwrap_or_default();
+        let ende = HoltEnde;
         if let Some(e) = h.try_state::<Arc<Edgar>>() {
-            e.ablage_setzen(&text);
+            // erst holen, dann Edgars Fenster zeigen: Danach wäre Edgar vorn und „Kopieren“ landete bei ihm.
+            // Nie gleichzeitig mit „Einfügen“ – die Sperre hält, bis das neue Ziel gemerkt ist.
+            let _kreis = edgar::kreis::sperre();
+            let g = edgar::kreis::holen(&mut edgar::haende::Echt::default(), &mut edgar::kreis::EchteAblage, &e.ordner);
+            e.geholt(g);
         }
+        drop(ende);
         let h2 = h.clone();
         let _ = h.run_on_main_thread(move || {
             let _ = oeffnen(&h2);
         });
     });
+}
+
+/// E315: Leifs Tipp auf „Einfügen“ an einem Block – das Programm holt das gemerkte Fenster nach vorn und setzt den
+/// Text dort ein. Nur dieser Befehl fügt ein; für Edgar gibt es kein Werkzeug dafür.
+#[tauri::command]
+pub async fn edgar_einfuegen(text: String, ziel: u64, e: State<'_, Arc<Edgar>>) -> Result<String, String> {
+    let e = e.inner().clone();
+    blockierend(move || e.einfuegen(&text, ziel, &mut edgar::haende::Echt::default(), &mut edgar::kreis::EchteAblage)).await
+}
+
+/// E315: Leifs Schalter – soll das Kürzel das Markierte selbst holen?
+#[tauri::command]
+pub fn edgar_markiertes(an: bool, e: State<'_, Arc<Edgar>>) -> Result<(), String> {
+    e.markiertes_setzen(an)
 }
 
 #[tauri::command]
@@ -293,7 +328,8 @@ pub async fn edgar_pc_probe(e: State<'_, Arc<Edgar>>) -> Result<Value, String> {
     blockierend(move || {
         let mut pc = edgar::haende::Echt::default();
         let claude = edgar::kopf::claude_finden().map(|p| p.to_string_lossy().into_owned());
-        Ok(edgar::griffe::probe(&mut pc, &e.ordner, &e.zeiten(), claude.as_deref(), &KAEFIG.stand()))
+        let kreis = edgar::kreis::probe(&mut pc, &mut edgar::kreis::EchteAblage, &e.ordner);
+        Ok(edgar::griffe::probe(&mut pc, &e.ordner, &e.zeiten(), claude.as_deref(), &KAEFIG.stand(), Some(kreis)))
     })
     .await
 }

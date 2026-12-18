@@ -26,6 +26,7 @@
         <symbol id="i-kreis-haken" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" /><path d="M8.3 12.3l2.5 2.5 4.9-5.3" /></symbol>
         <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></symbol>
         <symbol id="i-kopie" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2.8" /><path d="M15.5 8.5V7A2.5 2.5 0 0 0 13 4.5H7A2.5 2.5 0 0 0 4.5 7v6A2.5 2.5 0 0 0 7 15.5h1.5" /></symbol>
+        <symbol id="i-einfuegen" viewBox="0 0 24 24"><path d="M9 5.5H7.5A2.5 2.5 0 0 0 5 8v9.5A2.5 2.5 0 0 0 7.5 20h9a2.5 2.5 0 0 0 2.5-2.5V8a2.5 2.5 0 0 0-2.5-2.5H15" /><rect x="9" y="3.5" width="6" height="4" rx="1.6" /><path d="M12 10.5v6M9.5 14l2.5 2.5 2.5-2.5" /></symbol>
         <symbol id="i-uhr" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></symbol>
         <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7" /><path d="M12 9.5v4M10 3.5h4M12 6.5v-3" /></symbol>
         <symbol id="i-saeulen" viewBox="0 0 24 24"><path d="M4 9.5 12 4l8 5.5M5 9.5h14M7 12.5v5M12 12.5v5M17 12.5v5M4.5 20h15" /></symbol>
@@ -120,8 +121,8 @@
           <!-- E311: Edgar meldet sich von selbst – höchstens drei Hinweise, sie verschwinden wieder -->
           <div id="hinweise" class="hinweise" role="status" aria-live="polite" hidden></div>
           <div id="wartet" class="wartet" hidden></div>
-          <!-- E311: Kopiertes (Kürzel) wartet als Chip, Sprechen zeigt ein Band -->
-          <div id="ablage" class="chip-band" hidden><svg class="ikon"><use href="#i-kopie" /></svg><span id="ablage-text"></span><button id="ablage-weg" class="rund" type="button" title="Nicht mitschicken" aria-label="Kopiertes nicht mitschicken"><svg class="ikon"><use href="#i-x" /></svg></button></div>
+          <!-- E311: Kopiertes (Kürzel) wartet als Chip, Sprechen zeigt ein Band. E315: darunter, warum das Kürzel nicht selbst kopiert hat -->
+          <div id="ablage" class="chip-band" hidden><svg class="ikon"><use href="#i-kopie" /></svg><span class="zeilen"><span id="ablage-text"></span><span id="ablage-hinweis" class="grund" hidden></span></span><button id="ablage-weg" class="rund" type="button" title="Nicht mitschicken" aria-label="Kopiertes nicht mitschicken"><svg class="ikon"><use href="#i-x" /></svg></button></div>
           <div id="sprechen" class="chip-band sprechen" role="status" hidden><span class="pegel" aria-hidden="true"><i></i><i></i><i></i></span><span id="sprechen-text"></span><button id="sprechen-los" type="button" hidden>Senden</button><button id="sprechen-weg" class="rund" type="button" title="Verwerfen" aria-label="Aufnahme verwerfen"><svg class="ikon"><use href="#i-x" /></svg></button></div>
           <!-- E314: Edgar schlägt einen Knopf vor – Leif sieht, was er tut (vom Programm beschrieben), und entscheidet -->
           <div id="knopf-vorschlag" class="vorschlag" role="group" aria-label="Vorschlag für einen neuen Knopf" hidden></div>
@@ -190,7 +191,14 @@
           <div class="gruppe">
             <div class="schritt">
               <p class="leise">Programme starten, Musik und Lautstärke, eine Seite öffnen, ein Fenster nach vorn holen: Das macht Edgar direkt. Ansehen, Klicken und Tippen nur, wenn du sein Vorhaben erlaubst. Not-Aus: <b id="notaus-kuerzel">Strg+Umschalt+Alt+Leertaste</b>, Maus in die Ecke oben links oder Stopp.</p>
-              <p class="leise">Von überall: <b id="holen-kuerzel">Strg+Umschalt+Alt+E</b> holt Edgar nach vorn und gibt ihm mit, was du gerade kopiert hast (nur dann liest er die Zwischenablage). <span id="sprechen-hilfe"><b id="sprechen-kuerzel">Strg+Umschalt+Alt+S</b> – sprechen, noch einmal drücken zum Senden.</span></p>
+              <p class="leise">Von überall: <b id="holen-kuerzel">Strg+Umschalt+Alt+E</b> holt Edgar nach vorn und gibt ihm mit, was du gerade markiert hast – ist nichts markiert, was du zuletzt kopiert hast. Unter Edgars Textblöcken steht danach „Einfügen“: Ein Tipp setzt den Block in das Fenster, aus dem du ihn geholt hast. Die Zwischenablage fasst das Programm nur beim Kürzel und bei diesem Tipp an – Edgar selbst nie. <span id="sprechen-hilfe"><b id="sprechen-kuerzel">Strg+Umschalt+Alt+S</b> – sprechen, noch einmal drücken zum Senden.</span></p>
+            </div>
+            <div class="reihe" id="markiertes-reihe">
+              <span>Markiertes mitnehmen<small class="leise">Das Kürzel kopiert selbst, was du markiert hast – deine Zwischenablage bleibt, wie sie war. Aus: Es nimmt nur mit, was du schon kopiert hast.</small></span>
+              <span class="segment" id="e-markiertes">
+                <button type="button" data-wert="an">An</button>
+                <button type="button" data-wert="aus">Aus</button>
+              </span>
             </div>
             <div class="reihe">
               <span>Freie Hand</span>

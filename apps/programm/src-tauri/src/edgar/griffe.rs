@@ -429,7 +429,7 @@ impl Haende<'_> {
 /// Leif tippt sie in den Einstellungen an (nie Edgar) und kann den Bericht kopieren. Bewusst ohne Fenstertitel und
 /// ohne Liedtitel: nur Programmnamen und Zahlen. `ok`: true/false, oder null für reine Angaben.
 /// `kaefig` = Stand der Widget-Prüfung (widgets::Kaefig::stand): None = noch nicht geprüft, leer = dicht
-pub fn probe(pc: &mut dyn haende::Pc, o: &konfig::Ordner, zeiten: &[Value], claude: Option<&str>, kaefig: &Option<Vec<String>>) -> Value {
+pub fn probe(pc: &mut dyn haende::Pc, o: &konfig::Ordner, zeiten: &[Value], claude: Option<&str>, kaefig: &Option<Vec<String>>, kreis: Option<(Option<bool>, String)>) -> Value {
     let mut z: Vec<Value> = Vec::new();
     let mut zeile = |teil: &str, ok: Option<bool>, text: String| z.push(json!({ "teil": teil, "ok": ok, "text": text }));
     let eigene = eigene_sperrliste(o);
@@ -480,6 +480,10 @@ pub fn probe(pc: &mut dyn haende::Pc, o: &konfig::Ordner, zeiten: &[Value], clau
             }
         }
         Err(e) => zeile("Mixer", Some(false), e),
+    }
+    // E315: Markiertes holen und einfügen (kreis.rs) – ohne die Zwischenablage zu lesen
+    if let Some((ok, text)) = kreis {
+        zeile("Markiertes", ok, text);
     }
     match kaefig {
         None => zeile("Widgets", None, "Käfig noch nicht geprüft (Edgars Fenster muss einmal offen gewesen sein)".into()),
@@ -687,11 +691,12 @@ mod tests {
         pc.medien = Some(MedienStand { titel: "Geheimes Lied".into(), interpret: "Band".into(), programm: "Spotify".into(), spielt: Some(true) });
         pc.mixer = Some(Mixer { gesamt: Some(Regler { id: "gesamt".into(), name: "Gesamt".into(), wert: 40, stumm: false }), programme: vec![Regler { id: "spotify".into(), name: "Spotify".into(), wert: 80, stumm: false }] });
         let zeiten = [json!({"laeuftMs": 1200, "wortMs": 3400, "fertigMs": 8100, "werkzeuge": 2})];
-        let p = probe(&mut pc, &o, &zeiten, Some("/usr/bin/claude"), &Some(Vec::new()));
+        let p = probe(&mut pc, &o, &zeiten, Some("/usr/bin/claude"), &Some(Vec::new()), Some((Some(true), "Änderungszähler da".into())));
         let b = p["bericht"].as_str().unwrap();
         for wort in ["[ok] Bildschirme: 2560×1440 bei 0/0 (Haupt)", "[ok] Fenster: 2 offen (2 mit Kennung, 1 gesperrt), vorn: Notepad", "[ok] Medien: Spotify, spielt, Titel lesbar", "[ok] Mixer lesen: Gesamt 40 % · 1 Programme mit Ton: Spotify", "[ok] Mixer setzen", "erstes Wort nach 3,4 s", "[ok] claude: gefunden", "[ok] Widgets: Käfig dicht"] {
             assert!(b.contains(wort), "{wort}\n{b}");
         }
+        assert!(b.contains("[ok] Markiertes: Änderungszähler da"), "{b}");
         // nichts Privates: keine Titel, kein Pfad
         assert!(!b.contains("Geheim") && !b.contains("Bitwarden") && !b.contains("/usr/bin"), "{b}");
         // der Schreibweg wurde mit demselben Wert geprüft
@@ -699,11 +704,11 @@ mod tests {
         assert_eq!(p["zeilen"].as_array().unwrap().len(), b.lines().count() - 1);
         // ein Gerät ohne Mixer und ohne Fensterliste sagt das ehrlich
         let mut pc = Attrappe { blind: true, ..Default::default() };
-        let b = probe(&mut pc, &o, &[], None, &Some(vec!["abruf/netz-bild".into()]))["bericht"].as_str().unwrap().to_string();
+        let b = probe(&mut pc, &o, &[], None, &Some(vec!["abruf/netz-bild".into()]), None)["bericht"].as_str().unwrap().to_string();
         assert!(b.contains("[FEHLER] Fenster") && b.contains("[FEHLER] Mixer") && b.contains("[FEHLER] claude") && b.contains("noch keine Antwort"), "{b}");
         // E313: ein offener Käfig steht als Fehler da (mit der Stelle), ein ungeprüfter ohne Urteil
         assert!(b.contains("[FEHLER] Widgets: aus") && b.contains("abruf/netz-bild"), "{b}");
-        let b = probe(&mut pc, &o, &[], None, &None)["bericht"].as_str().unwrap().to_string();
+        let b = probe(&mut pc, &o, &[], None, &None, None)["bericht"].as_str().unwrap().to_string();
         assert!(b.contains("Widgets: Käfig noch nicht geprüft") && !b.contains("[ok] Widgets") && !b.contains("[FEHLER] Widgets"), "{b}");
         let _ = std::fs::remove_dir_all(&o.0);
     }

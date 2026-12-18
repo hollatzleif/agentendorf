@@ -33,9 +33,38 @@ async function kopieren(text) {
     return ok;
   }
 }
-/** Codeblock mit Knopf „Kopieren“ (erscheint beim Darüberfahren) */
-function codeBlock(text) {
-  const huelle = el('div', 'codeblock');
+// E315 Der Kreis: das Fenster, aus dem Leif Edgar zuletzt per Kürzel geholt hat ({programm, titel, nr}) – dorthin setzt
+// „Einfügen“ einen Block. Name und Titel sind fremder Text: nur als Text bzw. Attribut.
+let zielFenster = null;
+let zielSchluessel = '';
+/** Der Knopf merkt sich die Nummer des Ziels, das auf ihm steht: Wechselt das Ziel, während Leifs Finger schon
+ *  unterwegs ist, lehnt das Programm die alte Nummer ab – eingefügt wird nur, wohin der Knopf gezeigt hat. */
+function einfuegenBeschriften(b) {
+  b.lastChild.textContent = zielFenster?.programm ? `In ${zielFenster.programm} einfügen` : 'Einfügen';
+  b.dataset.ziel = String(zielFenster?.nr || 0);
+  if (zielFenster?.titel) b.title = `Fenster: ${zielFenster.titel}`;
+  else b.removeAttribute('title');
+}
+/** Was man nicht sieht, steht auch nicht im Block: Steuerzeichen, Breite-null-Zeichen, Richtungsmarken (sie könnten
+ *  einen Block anders aussehen lassen, als er im Zielfenster ankommt). Derselbe Filter wie `einfuege_text` in kreis.rs –
+ *  Anzeige, „Kopieren“ und „Einfügen“ arbeiten mit demselben Text. Emoji-Verbinder (U+200C/U+200D) bleiben. */
+const UNSICHTBAR = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u00AD\u061C\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u206F\uFEFF\uFFF9-\uFFFB\u{E0000}-\u{E007F}]/gu;
+function sichtbar(text) {
+  return String(text).replace(/\r\n/g, '\n').replace(/[\u2028\u2029]/g, '\n').replace(UNSICHTBAR, '');
+}
+function zielZeigen(z) {
+  const s = z ? `${z.nr}\n${z.programm}\n${z.titel}` : '';
+  if (s === zielSchluessel) return;
+  zielSchluessel = s;
+  zielFenster = z || null;
+  app.dataset.ziel = z ? 'an' : 'aus';
+  document.querySelectorAll('.codeblock .einfuegen:not(.ok)').forEach(einfuegenBeschriften);
+}
+/** Codeblock mit Knopf „Kopieren“ (erscheint beim Darüberfahren) und – E315 – „Einfügen“ in Leifs Fenster.
+ *  `sprache` = das Wort hinter ```; „text“ ist gewöhnlicher Text (eine Mail, ein Absatz) und steht in der Leseschrift. */
+function codeBlock(roh, sprache) {
+  const text = sichtbar(roh);
+  const huelle = el('div', 'codeblock' + (['text', 'txt', 'plain', 'plaintext'].includes(sprache) ? ' prosa' : ''));
   const k = el('button', 'kopieren');
   k.type = 'button';
   k.title = 'Kopieren';
@@ -48,7 +77,30 @@ function codeBlock(text) {
     clearTimeout(k.uhr);
     k.uhr = setTimeout(() => { k.replaceChildren(ikon('kopie')); k.classList.remove('ok'); }, 1400);
   });
-  huelle.append(el('pre', '', text), k);
+  // nur Leifs Tipp fügt ein (Befehl edgar_einfuegen) – das Programm holt das Fenster nach vorn und drückt „Einfügen“
+  const e = knopf('', 'einfuegen', async () => {
+    // ein zweiter Tipp, solange „Eingefügt“ dasteht, fügt nicht noch einmal ein; an der Antwort, die noch fließt,
+    // gibt es den Knopf nicht (der Block ist nicht fertig und wird 30-mal je Sekunde neu gesetzt)
+    if (e.classList.contains('ok') || e.closest('.nachricht.live')) return;
+    let wo;
+    try {
+      wo = await aufruf('edgar_einfuegen', { text, ziel: Number(e.dataset.ziel) || 0 });
+    } catch (err) {
+      // das Fenster kann inzwischen zu sein oder das Ziel gewechselt haben – der Stand sagt es, der Knopf zieht nach
+      await abfragen().catch(() => {});
+      meldung('Nicht eingefügt', String(err));
+      return;
+    }
+    e.classList.add('ok');
+    e.firstChild.replaceWith(ikon('haken'));
+    // das Programm sagt, wo es gelandet ist (mit dem Fenstertitel von jetzt – fremder Text, nur als Text)
+    e.lastChild.textContent = typeof wo === 'string' && wo.trim() ? wo.trim() : 'Eingefügt';
+    clearTimeout(e.uhr);
+    e.uhr = setTimeout(() => { e.classList.remove('ok'); e.firstChild.replaceWith(ikon('einfuegen')); einfuegenBeschriften(e); }, 2600);
+  });
+  e.append(ikon('einfuegen'), el('span'));
+  einfuegenBeschriften(e);
+  huelle.append(el('pre', '', text), k, e);
   return huelle;
 }
 function ikon(name, klasse) {
@@ -130,11 +182,12 @@ function markdown(text) {
     const z = zeilen[i];
     if (!z.trim()) { i++; continue; }
     if (z.startsWith('```')) {
+      const sprache = z.slice(3).trim().toLowerCase();
       const code = [];
       i++;
       while (i < zeilen.length && !zeilen[i].startsWith('```')) code.push(zeilen[i++]);
       i++;
-      wurzel.append(codeBlock(code.join('\n')));
+      wurzel.append(codeBlock(code.join('\n'), sprache));
       continue;
     }
     const h = /^(#{1,3})\s+(.*)$/.exec(z);
@@ -720,7 +773,7 @@ function kuerzen() {
 
 // woher Leifs Nachricht kam – E310: per Telegram (Leif war weg), E311: gesprochen bzw. mit Kopiertem,
 // E314: in einem seiner Knöpfe hinterlegt (nicht eben getippt)
-const QUELLE = { telegram: ['flieger', 'per Telegram'], sprache: ['mikro', 'gesprochen'], ablage: ['kopie', 'mit Kopiertem'], knopf: ['blitz', 'aus deinem Knopf'] };
+const QUELLE = { telegram: ['flieger', 'per Telegram'], sprache: ['mikro', 'gesprochen'], ablage: ['kopie', 'mit Kopiertem'], markiert: ['kopie', 'mit Markiertem'], knopf: ['blitz', 'aus deinem Knopf'] };
 function quelleMarke(quelle) {
   const [symbol, text] = QUELLE[quelle] || [];
   if (!symbol) return null;
@@ -913,7 +966,9 @@ async function abfragen(warten = 0) {
   still(() => hinweiseZeigen(n.hinweise || []));
   still(() => knoepfeZeigen(n.knoepfe));
   still(() => vorschlagZeigen(n.knopfVorschlag || null));
-  still(() => ablageZeigen(n.ablage || null));
+  still(() => ablageZeigen(n.ablage || null, n.ablageHinweis || ''));
+  still(() => zielZeigen(n.ziel || null));
+  still(() => markiertesZeigen(n.markiertes));
   still(() => sprechenZeigen(n));
   handZeigen(n.haende || {});
   const steuer = !!n.haende?.erlaubnis;
@@ -1021,14 +1076,42 @@ function hinweiseZeigen(liste) {
 }
 
 // E311: Kopiertes (Kürzel „Edgar holen“) – wartet als Chip, geht mit der nächsten Nachricht mit
+// E315: `markiert` = das Programm hat es beim Kürzel selbst aus Leifs Fenster geholt (sonst lag es schon in der Zwischenablage)
 let ablageDa = false;
-function ablageZeigen(a) {
+let ablageMarkiert = false;
+/** `hinweis` (E315) = warum das Kürzel nicht selbst kopiert hat oder nichts mitbringt – steht auch ohne Chip da */
+function ablageZeigen(a, hinweis) {
   ablageDa = !!a;
-  $('ablage').hidden = !a;
-  $('ablage-text').textContent = a ? `Kopiertes mitschicken: „${a.vorschau.replace(/\s+/g, ' ').trim()}${a.laenge > a.vorschau.length ? ' …' : ''}“` : '';
+  ablageMarkiert = !!a?.markiert;
+  const wort = ablageMarkiert ? 'Markiertes' : 'Kopiertes';
+  $('ablage').hidden = !a && !hinweis;
+  $('ablage').classList.toggle('nur-hinweis', !a && !!hinweis);
+  $('ablage-text').textContent = a ? `${wort} mitschicken: „${a.vorschau.replace(/\s+/g, ' ').trim()}${a.laenge > a.vorschau.length ? ' …' : ''}“` : '';
+  $('ablage-hinweis').textContent = hinweis || '';
+  $('ablage-hinweis').hidden = !hinweis;
+  $('ablage-weg').title = a ? 'Nicht mitschicken' : 'Schließen';
+  $('ablage-weg').setAttribute('aria-label', a ? `${wort} nicht mitschicken` : 'Hinweis schließen');
   hoeheAnpassen();
 }
-$('ablage-weg').addEventListener('click', () => versuche(() => { ablageZeigen(null); return aufruf('edgar_ablage_weg').then(() => abfragen()); }));
+// E315: Leifs Schalter „Markiertes mitnehmen“ (Einstellungen → Am PC) – springt sofort um, bei Fehler zurück
+let markiertesAn;
+function markiertesZeigen(an) {
+  $('markiertes-reihe').hidden = an === undefined;
+  if (an === markiertesAn) return;
+  markiertesAn = an;
+  $('e-markiertes').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.wert === 'an') === !!an)));
+}
+$('e-markiertes').addEventListener('click', (e) => {
+  const w = e.target.closest('button')?.dataset.wert;
+  if (!w || (w === 'an') === markiertesAn) return;
+  const vorher = markiertesAn;
+  markiertesZeigen(w === 'an');
+  versuche(async () => {
+    try { await aufruf('edgar_markiertes', { an: w === 'an' }); } catch (err) { markiertesZeigen(vorher); throw err; }
+    await abfragen();
+  });
+});
+$('ablage-weg').addEventListener('click', () => versuche(() => { ablageZeigen(null, ''); return aufruf('edgar_ablage_weg').then(() => abfragen()); }));
 
 // E311: Sprechen – Knopf oder Kürzel: drücken, sprechen, noch einmal drücken
 let sprechenFaehig = false;
@@ -1244,7 +1327,7 @@ async function senden(vorgabe) {
   const eingetippt = (vorgabe ?? textfeld.value).trim();
   // E311: mit Kopiertem auch ohne eigenen Text (nicht bei den Schnellknöpfen)
   const ablage = vorgabe === undefined && ablageDa;
-  const text = eingetippt || (ablage ? '(Kopiertes)' : '');
+  const text = eingetippt || (ablage ? (ablageMarkiert ? '(Markiertes)' : '(Kopiertes)') : '');
   if (!text) return;
   const zeit = ortszeit();
   // sofort zeigen – bestätigt wird, wenn das Programm die Nachricht hat
@@ -1876,6 +1959,7 @@ const TAT_TEXT = {
   vorhaben: ['hand', 'Vorhaben'], ansehen: ['auge', 'angesehen'], klicken: ['zeiger', ''], tippen: ['tastatur', ''], taste: ['tastatur', ''],
   scrollen: ['rollen', 'scrollt'], starten: ['start', 'gestartet'], notaus: ['stopp', 'Not-Aus'],
   medien: ['start', 'Wiedergabe:'], lautstaerke: ['ton', 'Lautstärke:'], oeffnen: ['globus', 'geöffnet:'], fenster: ['fenster', 'Fenster:'], folge: ['zeiger', ''],
+  holen: ['kopie', 'Kürzel:'], einfuegen: ['einfuegen', 'Dein Tipp:'],
 };
 async function protokollZeigen() {
   einrichtungZeigen(false);

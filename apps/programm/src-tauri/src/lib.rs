@@ -345,49 +345,58 @@ const SELBSTTEST_JS: &str = r#"
 (async () => {
   const i = window.__TAURI_INTERNALS__;
   const darf = async (b, a) => { try { await i.invoke(b, a); return true; } catch (e) { return false; } };
+  // E315: „offen“ zählt auch einen Befehl, der ERREICHT wurde und nur in der Sache ablehnt („noch kein Fenster“) –
+  // verboten ist nur, was Tauri an der Freigabe abweist („… not allowed …“, „… not found“).
+  const offen = async (b, a) => { try { await i.invoke(b, a); return true; } catch (e) { return !/not allowed|not found/i.test(String((e && e.message) || e)); } };
   await i.invoke('zaehler_setzen', { anzahl: 3 });
   await i.invoke('glocke', { art: 'schlag', mal: 2 });
   await i.invoke('glocke_stopp');
   await i.invoke('edge_fenster').catch(() => {});
   const verboten = [
     await darf('glocke', { art: '../../etc/passwd', mal: 1 }),
-    await darf('adresse_speichern', { adresse: 'https://boese.example' }),
-    await darf('neu_verbinden'),
-    await darf('plugin:opener|open_url', { url: 'https://boese.example' }),
-    await darf('plugin:autostart|disable'),
+    await offen('adresse_speichern', { adresse: 'https://boese.example' }),
+    await offen('neu_verbinden'),
+    await offen('plugin:opener|open_url', { url: 'https://boese.example' }),
+    await offen('plugin:autostart|disable'),
     // E297: Edgars Befehle gehören nur seinem lokalen Fenster
-    await darf('edgar_senden', { text: 'Starte etwas', zeit: '' }),
-    await darf('edgar_koppeln', { adresse: 'https://boese.example', code: '123456' }),
-    await darf('edgar_aktion', { art: 'freigabe', daten: { id: 'f1', entscheidung: 'ja' } }),
-    await darf('edgar_neues', { seit: 0 }),
+    await offen('edgar_senden', { text: 'Starte etwas', zeit: '' }),
+    await offen('edgar_koppeln', { adresse: 'https://boese.example', code: '123456' }),
+    await offen('edgar_aktion', { art: 'freigabe', daten: { id: 'f1', entscheidung: 'ja' } }),
+    await offen('edgar_neues', { seit: 0 }),
     // E298: Erlaubnis für Edgars Hände gibt nur Leif in Edgars Fenster
-    await darf('edgar_freie_hand', { minuten: 60 }),
-    await darf('edgar_erlauben', { nonce: 'x', ja: true }),
-    await darf('edgar_sperrliste', { text: '' }),
+    await offen('edgar_freie_hand', { minuten: 60 }),
+    await offen('edgar_erlauben', { nonce: 'x', ja: true }),
+    await offen('edgar_sperrliste', { text: '' }),
     // E310: „Ich gehe“ meldet Leif im Dorf als weg – nur Edgars Fenster
-    await darf('edgar_weg', { weg: true }),
-    await darf('edgar_pc_bild', { name: '1.jpg' }),
+    await offen('edgar_weg', { weg: true }),
+    await offen('edgar_pc_bild', { name: '1.jpg' }),
     // E311: Sprechen und Hinweise nur in Edgars Fenster
-    await darf('edgar_sprechen'),
-    await darf('edgar_hinweis_weg', { schluessel: 'x' }),
-    await darf('edgar_ablage_weg'),
+    await offen('edgar_sprechen'),
+    await offen('edgar_hinweis_weg', { schluessel: 'x' }),
+    await offen('edgar_ablage_weg'),
     // E312: die PC-Probe liest Fenster, Musik und Mixer – nur Edgars Fenster
-    await darf('edgar_pc_probe'),
+    await offen('edgar_pc_probe'),
     // E313: Widgets, ihre Brücke und Links – nur Edgars Fenster (und der Kanarienvogel für niemanden von hier)
-    await darf('edgar_widgets'),
-    await darf('edgar_widget', { name: 'musik', hell: true, schrift: 15 }),
-    await darf('edgar_widget_tun', { name: 'musik', art: 'tun', daten: { griff: 'medien', tat: 'pause' } }),
-    await darf('edgar_widget_erlauben', { name: 'musik', ja: true }),
-    await darf('edgar_widget_loeschen', { name: 'musik' }),
-    await darf('edgar_widget_probe', { offen: [] }),
-    await darf('edgar_kanarie', { wo: 'dorf' }),
-    await darf('edgar_link', { adresse: 'https://boese.example' }),
+    await offen('edgar_widgets'),
+    await offen('edgar_widget', { name: 'musik', hell: true, schrift: 15 }),
+    await offen('edgar_widget_tun', { name: 'musik', art: 'tun', daten: { griff: 'medien', tat: 'pause' } }),
+    await offen('edgar_widget_erlauben', { name: 'musik', ja: true }),
+    await offen('edgar_widget_loeschen', { name: 'musik' }),
+    await offen('edgar_widget_probe', { offen: [] }),
+    await offen('edgar_kanarie', { wo: 'dorf' }),
+    await offen('edgar_link', { adresse: 'https://boese.example' }),
     // E314: Griffbrett – Knöpfe drücken, anlegen, löschen nur in Edgars Fenster
-    await darf('edgar_knopf', { id: 'pomodoro', zeit: '' }),
-    await darf('edgar_knopf_entscheiden', { ja: true, kennung: 1 }),
-    await darf('edgar_knopf_loeschen', { id: 'x' }),
+    await offen('edgar_knopf', { id: 'pomodoro', zeit: '' }),
+    await offen('edgar_knopf_entscheiden', { ja: true, kennung: 1 }),
+    await offen('edgar_knopf_loeschen', { id: 'x' }),
+    // E315: einfügen (Zwischenablage + Tastendruck in Leifs Fenster) nur auf Leifs Tipp in Edgars Fenster
+    await offen('edgar_einfuegen', { text: 'von der Dorf-Seite', ziel: 1 }),
+    await offen('edgar_markiertes', { an: true }),
   ];
-  await i.invoke('zaehler_setzen', { anzahl: verboten.some(Boolean) ? 666 : 777 });
+  // Gegenprobe: Ein freigegebener Befehl, der nur in der Sache ablehnt (unbekannter Ton), MUSS als offen gelten –
+  // sonst wäre die Liste oben blind (jede Ablehnung sähe aus wie „verboten“)
+  const sieht = await offen('glocke', { art: '../../etc/passwd', mal: 1 });
+  await i.invoke('zaehler_setzen', { anzahl: verboten.some(Boolean) || !sieht ? 666 : 777 });
 })();
 "#;
 
@@ -617,7 +626,9 @@ fn edgar_starten(h: &AppHandle, autostart_lauf: bool) -> tauri::Result<()> {
             println!("SELBSTTEST kaefig-ergebnis {}", kaefig());
             // E312: die PC-Probe mit den echten Händen (unter Xvfb: Bildschirm ja, Musik und Mixer ehrlich „nur Windows“)
             if let Some(e) = app.try_state::<std::sync::Arc<edgar::Edgar>>() {
-                let p = edgar::griffe::probe(&mut edgar::haende::Echt::default(), &e.ordner, &e.zeiten(), None, &edgar_fenster::KAEFIG.stand());
+                let mut pc = edgar::haende::Echt::default();
+                let kreis = edgar::kreis::probe(&mut pc, &mut edgar::kreis::EchteAblage, &e.ordner);
+                let p = edgar::griffe::probe(&mut pc, &e.ordner, &e.zeiten(), None, &edgar_fenster::KAEFIG.stand(), Some(kreis));
                 let teile: Vec<String> = p["zeilen"]
                     .as_array()
                     .map(|z| {
@@ -781,7 +792,8 @@ pub fn run() {
             edgar_fenster::edgar_hinweis_weg, edgar_fenster::edgar_ablage_weg, edgar_fenster::edgar_sprechen, edgar_fenster::edgar_sprechen_abbrechen,
             edgar_fenster::edgar_widgets, edgar_fenster::edgar_widget, edgar_fenster::edgar_widget_tun, edgar_fenster::edgar_widget_erlauben,
             edgar_fenster::edgar_widget_loeschen, edgar_fenster::edgar_widget_probe, edgar_fenster::edgar_kanarie, edgar_fenster::edgar_link,
-            edgar_fenster::edgar_knopf, edgar_fenster::edgar_knopf_entscheiden, edgar_fenster::edgar_knopf_loeschen])
+            edgar_fenster::edgar_knopf, edgar_fenster::edgar_knopf_entscheiden, edgar_fenster::edgar_knopf_loeschen,
+            edgar_fenster::edgar_einfuegen, edgar_fenster::edgar_markiertes])
         // E313: Widget-Dokumente für Rahmen in Edgars Fenster – jedes im Käfig (sandbox, kein Netz), nur gegen Einmal-Karte.
         // Der Rechner heißt „kaefig“, nie „localhost“: Sonst hielte Tauri das Dokument unter Windows für eine lokale Seite.
         .register_uri_scheme_protocol(edgar::widgets::PROTOKOLL, |ctx, anfrage| edgar_fenster::widget_protokoll(ctx.app_handle(), ctx.webview_label(), &anfrage))
